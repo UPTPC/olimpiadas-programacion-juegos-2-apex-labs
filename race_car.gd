@@ -811,6 +811,25 @@ func _build_camera() -> void:
 	add_child(camera)
 	camera.position = Vector3(0.0, 2.55, 6.4)
 
+var touch_left: bool = false
+var touch_right: bool = false
+var touch_steer_analog: float = 0.0
+var touch_gas: bool = false
+var touch_auto_gas: bool = false
+var touch_brake: bool = false
+var touch_nitro: bool = false
+var touch_handbrake: bool = false
+
+func reset_onto_track() -> void:
+	if track_ref and track_ref.has_method("get_point_at"):
+		var d_reset: float = track_ref.get_closest_distance(global_position)
+		global_position = track_ref.get_point_at(d_reset) + Vector3(0, 0.08, 0)
+		var f_reset: Vector3 = track_ref.get_flat_forward_at(d_reset)
+		look_at(global_position + f_reset, Vector3.UP)
+		current_speed = 0.0
+		velocity = Vector3.ZERO
+		_cam_initialized = false
+
 func _physics_process(delta: float) -> void:
 	if not controls_enabled:
 		velocity = Vector3.ZERO
@@ -898,15 +917,9 @@ func _physics_process(delta: float) -> void:
 			if _rewind_buf.size() > 180:
 				_rewind_buf.pop_front()
 
-	var r_down: bool = Input.is_physical_key_pressed(KEY_R)
-	if r_down and not _r_prev and track_ref and track_ref.has_method("get_point_at"):
-		var d_reset: float = track_ref.get_closest_distance(global_position)
-		global_position = track_ref.get_point_at(d_reset) + Vector3(0, 0.08, 0)
-		var f_reset: Vector3 = track_ref.get_flat_forward_at(d_reset)
-		look_at(global_position + f_reset, Vector3.UP)
-		current_speed = 0.0
-		velocity = Vector3.ZERO
-		_cam_initialized = false
+	var r_down: bool = Input.is_physical_key_pressed(KEY_R) or Input.is_joy_button_pressed(0, JOY_BUTTON_LEFT_SHOULDER)
+	if r_down and not _r_prev:
+		reset_onto_track()
 	_r_prev = r_down
 
 	var throttle: float = 0.0
@@ -944,31 +957,37 @@ func _physics_process(delta: float) -> void:
 			handbrake = Input.is_physical_key_pressed(KEY_M) or Input.is_physical_key_pressed(KEY_KP_0)
 			nitro_key = Input.is_physical_key_pressed(KEY_KP_ENTER) or Input.is_physical_key_pressed(KEY_SHIFT) or Input.is_physical_key_pressed(KEY_CTRL)
 		else:
-			if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
+			if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP) or touch_gas or (touch_auto_gas and not touch_brake):
 				throttle += 1.0
-			if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):
+			if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN) or touch_brake:
 				throttle -= 1.0
-			if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT):
+			if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT) or touch_left:
 				steer += 1.0
-			if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
+			if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT) or touch_right:
 				steer -= 1.0
-			# Full Analog Mando / Gamepad USB Gamepad Support!
+			if absf(touch_steer_analog) > 0.04:
+				steer = clampf(steer - touch_steer_analog, -1.0, 1.0)
+			# Full Analog Mando / Gamepad USB & Bluetooth Support (R2/L2 + Stick + D-Pad + ✕/○/△/□)!
 			var joy_rt: float = Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT)
 			var joy_lt: float = Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT)
 			var joy_lx: float = Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
 			if joy_rt > 0.08: throttle = maxf(throttle, joy_rt)
-			if joy_lt > 0.08: throttle -= joy_lt
+			if joy_lt > 0.08 or Input.is_joy_button_pressed(0, JOY_BUTTON_X): throttle -= maxf(joy_lt, 0.85 if Input.is_joy_button_pressed(0, JOY_BUTTON_X) else 0.0)
 			if absf(joy_lx) > 0.12: steer = clampf(steer - joy_lx, -1.0, 1.0)
+			if Input.is_joy_button_pressed(0, JOY_BUTTON_DPAD_LEFT): steer += 1.0
+			if Input.is_joy_button_pressed(0, JOY_BUTTON_DPAD_RIGHT): steer -= 1.0
+			steer = clampf(steer, -1.0, 1.0)
 			throttle = clampf(throttle, -1.0, 1.0)
 
-			handbrake = Input.is_physical_key_pressed(KEY_SPACE) or Input.is_joy_button_pressed(0, JOY_BUTTON_B)
-			# Activate NITRO with INTRO (Enter / Numpad Enter), SHIFT, N, or Gamepad [A/Cross]!
+			handbrake = Input.is_physical_key_pressed(KEY_SPACE) or Input.is_joy_button_pressed(0, JOY_BUTTON_B) or touch_handbrake
+			# Activate NITRO with INTRO (Enter / Numpad Enter), SHIFT, N, Touch NITRO, or Gamepad [A/Cross]!
 			nitro_key = (
 				Input.is_physical_key_pressed(KEY_ENTER)
 				or Input.is_physical_key_pressed(KEY_KP_ENTER)
 				or Input.is_physical_key_pressed(KEY_SHIFT)
 				or Input.is_physical_key_pressed(KEY_N)
 				or Input.is_joy_button_pressed(0, JOY_BUTTON_A)
+				or touch_nitro
 			)
 	var want_nitro: bool = nitro_key and nitro > 1.5
 	if want_nitro:
@@ -1021,6 +1040,8 @@ func _physics_process(delta: float) -> void:
 		current_speed = move_toward(current_speed, top_spd, nitro_accel * delta)
 	elif _throttle_phys > 0.02:
 		var acc_mult: float = 1.14 if is_slipstreaming else 1.0
+		if absf(current_speed) > 50.0:
+			nitro = minf(100.0, nitro + delta * (7.5 if is_slipstreaming else 3.2))
 		current_speed = move_toward(current_speed, top_spd, eff_accel * _throttle_phys * acc_mult * delta)
 	elif throttle < 0.0:
 		if current_speed > 0.5:

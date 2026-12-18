@@ -21,6 +21,8 @@ const BASS_NOTES: Array[float] = [55.0, 55.0, 65.41, 73.42, 55.0, 55.0, 82.41, 7
 const ARP_NOTES: Array[float]  = [220.0, 261.63, 329.63, 440.0, 329.63, 261.63, 293.66, 392.0]
 
 func _ready() -> void:
+	if OS.has_feature("web"):
+		return
 	var gen := AudioStreamGenerator.new()
 	gen.mix_rate = _sample_rate
 	gen.buffer_length = 0.12

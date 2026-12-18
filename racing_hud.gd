@@ -33,6 +33,10 @@ signal photo_capture_requested()
 signal replay_tv_requested()
 signal showroom_rev_requested()
 signal restart_requested()
+signal touch_input_changed(left: bool, right: bool, gas: bool, brake: bool, nitro: bool, drift: bool, steer_analog: float, auto_gas: bool)
+signal touch_cam_requested()
+signal touch_reset_requested()
+signal touch_pause_requested()
 
 const CAR_SPECS: Array = [
 	["APEX GT3",       "Concept GT3 · Equilibrado",   86, 84, 85],
@@ -215,6 +219,10 @@ func _ready() -> void:
 	_garage_panel.visible = false
 	_login_panel.visible = true
 	_load_saved_session()
+	var vp := get_viewport()
+	if vp:
+		vp.size_changed.connect(_apply_responsive_layout)
+	_apply_responsive_layout()
 
 func _process(delta: float) -> void:
 	if _event_toast_timer > 0.0:
@@ -1244,8 +1252,10 @@ func _build_racing_hud() -> void:
 
 	_mirror_vp = SubViewport.new()
 	_mirror_vp.size = Vector2i(300, 74)
-	_mirror_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_mirror_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED if OS.has_feature("web") else SubViewport.UPDATE_ALWAYS
 	_mirror_vp.msaa_3d = Viewport.MSAA_DISABLED
+	if OS.has_feature("web"):
+		_mirror_panel.visible = false
 	svc.add_child(_mirror_vp)
 
 	mirror_cam = Camera3D.new()
@@ -1611,6 +1621,8 @@ func _build_racing_hud() -> void:
 	_turn_alert_lbl.add_theme_font_size_override("font_size", 14)
 	_turn_alert_lbl.add_theme_color_override("font_color", Color(1.0, 0.84, 0.22))
 	_turn_alert_panel.add_child(_turn_alert_lbl)
+
+	_build_mobile_touch_controls()
 
 func _build_countdown_and_finish() -> void:
 	_countdown_lbl = Label.new()
@@ -2377,7 +2389,7 @@ func update_telemetry(pos_rank: int, total_cars: int, lap: int, total_laps: int,
 	if _post_mat:
 		_post_mat.set_shader_parameter("speed_amount", _speed_intensity)
 		_post_mat.set_shader_parameter("nitro_amount", _nitro_fx)
-	if _speed_overlay:
+	if _speed_overlay and not OS.has_feature("web"):
 		_speed_overlay.queue_redraw()
 
 	if _drift_lbl:
@@ -2405,7 +2417,7 @@ func show_finish(rank: int, total_time: float, best_lap: float, top_speed: int, 
 	if _post_mat:
 		_post_mat.set_shader_parameter("speed_amount", 0.0)
 		_post_mat.set_shader_parameter("nitro_amount", 0.0)
-	if _speed_overlay:
+	if _speed_overlay and not OS.has_feature("web"):
 		_speed_overlay.queue_redraw()
 	set_wrong_way(false)
 	_save_record(driver_name, rank, total_time)
@@ -2510,3 +2522,302 @@ func _format_records() -> String:
 		var ts: float = float(r.get("time", 0.0))
 		out += "0%d.  %s  —  %02d:%04.1f  (P%d)\n" % [i + 1, str(r.get("driver", "PILOTO")), int(ts / 60.0), fmod(ts, 60.0), int(r.get("rank", 1))]
 	return out.strip_edges()
+
+# ============================================================
+# MANDO TÁCTIL MULTI-TOUCH PRO ESTILO PS5 (VOLANTE DESLIZABLE + GATILLOS + DIAMANTE)
+# ============================================================
+var _touch_root: Control = null
+var _touch_state: Dictionary = {"left": false, "right": false, "gas": false, "brake": false, "nitro": false, "drift": false}
+var _touch_steer_analog: float = 0.0
+var _touch_auto_gas: bool = false
+var _steer_finger_id: int = -1
+var _steer_pad: Control = null
+var _pad_fingers: Dictionary = {} # key_name -> Array[int] active touch finger IDs
+
+func _emit_touch_state() -> void:
+	touch_input_changed.emit(
+		bool(_touch_state["left"]),
+		bool(_touch_state["right"]),
+		bool(_touch_state["gas"]),
+		bool(_touch_state["brake"]),
+		bool(_touch_state["nitro"]),
+		bool(_touch_state["drift"]),
+		_touch_steer_analog,
+		_touch_auto_gas
+	)
+
+func _set_pad_finger(key_name: String, finger_id: int, pressed: bool) -> void:
+	if not _pad_fingers.has(key_name):
+		_pad_fingers[key_name] = []
+	var arr: Array = _pad_fingers[key_name]
+	if pressed:
+		if not arr.has(finger_id):
+			arr.append(finger_id)
+	else:
+		arr.erase(finger_id)
+	_touch_state[key_name] = not arr.is_empty()
+	_emit_touch_state()
+
+func _make_ps5_pad(label_txt: String, sub_txt: String, accent: Color, key_name: String, al: float, ar: float, at: float, ab: float, is_circle: bool = false, is_trigger: bool = false, on_click_cb: Callable = Callable()) -> Button:
+	var btn := Button.new()
+	btn.text = label_txt if sub_txt.is_empty() else ("%s\n%s" % [label_txt, sub_txt])
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
+	btn.anchor_left = al; btn.anchor_right = ar
+	btn.anchor_top = at; btn.anchor_bottom = ab
+	btn.offset_left = 0; btn.offset_right = 0; btn.offset_top = 0; btn.offset_bottom = 0
+	btn.add_theme_font_override("font", AAAType.get_bold_font())
+	btn.add_theme_font_size_override("font_size", 16 if (is_circle and not sub_txt.is_empty()) else (22 if is_circle else (14 if is_trigger else 24)))
+	btn.add_theme_color_override("font_color", accent if is_circle else Color(0.95, 0.97, 1.0))
+
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.07, 0.085, 0.125, 0.74) if not is_trigger else Color(0.13, 0.155, 0.22, 0.80)
+	sb.border_width_left = 2; sb.border_width_right = 2
+	sb.border_width_top = 3 if is_trigger else 2
+	sb.border_width_bottom = 2
+	sb.border_color = Color(accent.r, accent.g, accent.b, 0.90)
+	var rad: int = 52 if is_circle else (22 if is_trigger else 16)
+	sb.corner_radius_top_left = rad; sb.corner_radius_top_right = rad
+	sb.corner_radius_bottom_left = 10 if is_trigger else rad
+	sb.corner_radius_bottom_right = 10 if is_trigger else rad
+	sb.shadow_color = Color(accent.r, accent.g, accent.b, 0.25)
+	sb.shadow_size = 7
+	btn.add_theme_stylebox_override("normal", sb)
+	btn.add_theme_stylebox_override("hover", sb)
+
+	var sb_p := sb.duplicate() as StyleBoxFlat
+	sb_p.bg_color = Color(accent.r, accent.g, accent.b, 0.52)
+	sb_p.border_color = Color(1.0, 1.0, 1.0, 1.0)
+	sb_p.shadow_size = 14
+	btn.add_theme_stylebox_override("pressed", sb_p)
+
+	if on_click_cb.is_valid():
+		btn.pressed.connect(on_click_cb)
+	elif not key_name.is_empty():
+		btn.button_down.connect(func():
+			_set_pad_finger(key_name, -100, true)
+		)
+		btn.button_up.connect(func():
+			_set_pad_finger(key_name, -100, false)
+		)
+		btn.gui_input.connect(func(ev: InputEvent):
+			if ev is InputEventScreenTouch:
+				var te := ev as InputEventScreenTouch
+				_set_pad_finger(key_name, te.index, te.pressed)
+		)
+	return btn
+
+func _draw_ps5_steer_pad() -> void:
+	if not _steer_pad:
+		return
+	var sz: Vector2 = _steer_pad.size
+	if sz.x < 10.0 or sz.y < 10.0:
+		return
+	var bg := Color(0.07, 0.085, 0.125, 0.72)
+	var rim := Color(0.24, 0.62, 1.0, 0.92)
+	var r := Rect2(Vector2.ZERO, sz)
+	_steer_pad.draw_rect(r, bg, true)
+	_steer_pad.draw_rect(r, rim, false, 2.5)
+	# Center track rail
+	var cy: float = sz.y * 0.5
+	_steer_pad.draw_line(Vector2(sz.x * 0.14, cy), Vector2(sz.x * 0.86, cy), Color(0.28, 0.36, 0.48, 0.65), 4.0, true)
+	# Center notch
+	_steer_pad.draw_line(Vector2(sz.x * 0.5, cy - 10.0), Vector2(sz.x * 0.5, cy + 10.0), Color(0.55, 0.72, 0.95, 0.60), 2.0, true)
+	# Left & Right directional chevrons
+	var l_col := Color(0.32, 0.88, 1.0, 1.0) if _touch_steer_analog < -0.15 else Color(0.62, 0.72, 0.86, 0.72)
+	var r_col := Color(0.32, 0.88, 1.0, 1.0) if _touch_steer_analog > 0.15 else Color(0.62, 0.72, 0.86, 0.72)
+	var fnt: Font = AAAType.get_bold_font()
+	_steer_pad.draw_string(fnt, Vector2(sz.x * 0.12, cy + 9.0), "◀", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, l_col)
+	_steer_pad.draw_string(fnt, Vector2(sz.x * 0.78, cy + 9.0), "▶", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, r_col)
+	_steer_pad.draw_string(fnt, Vector2(sz.x * 0.25, sz.y - 8.0), "DESLIZA PARA GIRAR", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.66, 0.76, 0.88, 0.78))
+	# Glowing DualSense analog thumbstick knob
+	var knob_x: float = clampf(sz.x * (0.5 + _touch_steer_analog * 0.34), sz.x * 0.16, sz.x * 0.84)
+	var knob_c := Vector2(knob_x, cy)
+	var knob_r: float = minf(sz.y * 0.28, 28.0)
+	_steer_pad.draw_circle(knob_c, knob_r + 4.0, Color(0.20, 0.62, 1.0, 0.28 if absf(_touch_steer_analog) > 0.05 else 0.12))
+	_steer_pad.draw_circle(knob_c, knob_r, Color(0.14, 0.18, 0.26, 0.95))
+	_steer_pad.draw_arc(knob_c, knob_r, 0.0, TAU, 24, Color(0.32, 0.82, 1.0, 0.98) if absf(_touch_steer_analog) > 0.05 else Color(0.75, 0.84, 0.96, 0.80), 2.5, true)
+
+func _handle_steer_pad_input(ev: InputEvent) -> void:
+	if not _steer_pad:
+		return
+	var w: float = maxf(_steer_pad.size.x, 1.0)
+	if ev is InputEventScreenTouch:
+		var te := ev as InputEventScreenTouch
+		if te.pressed:
+			_steer_finger_id = te.index
+			var norm: float = clampf((te.position.x / w) * 2.0 - 1.0, -1.0, 1.0)
+			_touch_steer_analog = norm
+			_emit_touch_state()
+			_steer_pad.queue_redraw()
+		elif te.index == _steer_finger_id:
+			_steer_finger_id = -1
+			_touch_steer_analog = 0.0
+			_emit_touch_state()
+			_steer_pad.queue_redraw()
+	elif ev is InputEventScreenDrag:
+		var de := ev as InputEventScreenDrag
+		if de.index == _steer_finger_id or _steer_finger_id == -1:
+			_steer_finger_id = de.index
+			var norm: float = clampf((de.position.x / w) * 2.0 - 1.0, -1.0, 1.0)
+			_touch_steer_analog = norm
+			_emit_touch_state()
+			_steer_pad.queue_redraw()
+	elif ev is InputEventMouseButton:
+		var mb := ev as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				_steer_finger_id = -99
+				_touch_steer_analog = clampf((mb.position.x / w) * 2.0 - 1.0, -1.0, 1.0)
+			else:
+				_steer_finger_id = -1
+				_touch_steer_analog = 0.0
+			_emit_touch_state()
+			_steer_pad.queue_redraw()
+	elif ev is InputEventMouseMotion and _steer_finger_id == -99:
+		var mm := ev as InputEventMouseMotion
+		_touch_steer_analog = clampf((mm.position.x / w) * 2.0 - 1.0, -1.0, 1.0)
+		_emit_touch_state()
+		_steer_pad.queue_redraw()
+
+func _build_mobile_touch_controls() -> void:
+	var show_by_default: bool = OS.has_feature("web") or DisplayServer.is_touchscreen_available()
+	_touch_root = Control.new()
+	_touch_root.name = "MobileTouchControls"
+	_touch_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_touch_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_touch_root.z_index = 50
+	_touch_root.visible = show_by_default
+	_hud_root.add_child(_touch_root)
+
+	var ps_blue := Color(0.24, 0.62, 1.0, 0.95)
+	var ps_pink := Color(0.96, 0.42, 0.72, 0.95)
+	var ps_red  := Color(1.0, 0.32, 0.34, 0.95)
+	var ps_grn  := Color(0.22, 0.92, 0.62, 0.95)
+	var ps_wht  := Color(0.86, 0.90, 0.96, 0.92)
+
+	# === LADO IZQUIERDO: GATILLO L2 (FRENO) + STICK DESLIZABLE ANALÓGICO DUALSENSE ===
+	_touch_root.add_child(_make_ps5_pad("L2", "FRENO", ps_red, "brake", 0.020, 0.165, 0.50, 0.63, false, true))
+
+	_steer_pad = Control.new()
+	_steer_pad.name = "DualSenseAnalogSteerPad"
+	_steer_pad.anchor_left = 0.020; _steer_pad.anchor_right = 0.310
+	_steer_pad.anchor_top = 0.67; _steer_pad.anchor_bottom = 0.95
+	_steer_pad.mouse_filter = Control.MOUSE_FILTER_STOP
+	_steer_pad.draw.connect(_draw_ps5_steer_pad)
+	_steer_pad.gui_input.connect(_handle_steer_pad_input)
+	_touch_root.add_child(_steer_pad)
+
+	# === LADO DERECHO: GATILLO R2 (ACELERAR) + DIAMANTE DE 4 BOTONES CIRCULARES (△ ○ ✕ □) ===
+	_touch_root.add_child(_make_ps5_pad("R2", "ACELERAR", ps_grn, "gas", 0.825, 0.980, 0.46, 0.61, false, true))
+
+	# Diamante circular ergonómico con etiquetas claras (△ Cám, □ Reubicar, ○ Drift, ✕ Nitro)
+	_touch_root.add_child(_make_ps5_pad("△", "CÁM",    ps_grn,  "",      0.795, 0.880, 0.61, 0.75, true, false, func(): touch_cam_requested.emit()))
+	_touch_root.add_child(_make_ps5_pad("□", "PISTA",  ps_pink, "",      0.705, 0.790, 0.72, 0.86, true, false, func(): touch_reset_requested.emit()))
+	_touch_root.add_child(_make_ps5_pad("○", "DRIFT",  ps_red,  "drift", 0.885, 0.970, 0.72, 0.86, true, false))
+	_touch_root.add_child(_make_ps5_pad("✕", "NITRO",  ps_blue, "nitro", 0.795, 0.880, 0.83, 0.97, true, false))
+
+	# === BARRA SUPERIOR ESTILO MANDO: AUTO-GAS + OPTIONS (PAUSA) + MOSTRAR/OCULTAR MANDO ===
+	var top_bar := HBoxContainer.new()
+	top_bar.anchor_left = 0.56; top_bar.anchor_right = 0.985
+	top_bar.anchor_top = 0.02; top_bar.anchor_bottom = 0.095
+	top_bar.alignment = BoxContainer.ALIGNMENT_END
+	top_bar.add_theme_constant_override("separation", 8)
+	top_bar.z_index = 51
+	top_bar.visible = show_by_default
+	_hud_root.add_child(top_bar)
+
+	var pill_sb := StyleBoxFlat.new()
+	pill_sb.bg_color = Color(0.08, 0.10, 0.15, 0.84)
+	pill_sb.border_width_left = 1; pill_sb.border_width_right = 1
+	pill_sb.border_width_top = 1; pill_sb.border_width_bottom = 2
+	pill_sb.border_color = ps_wht
+	pill_sb.corner_radius_top_left = 12; pill_sb.corner_radius_top_right = 12
+	pill_sb.corner_radius_bottom_left = 12; pill_sb.corner_radius_bottom_right = 12
+	pill_sb.content_margin_left = 11; pill_sb.content_margin_right = 11
+
+	var pill_on := pill_sb.duplicate() as StyleBoxFlat
+	pill_on.bg_color = Color(0.10, 0.42, 0.24, 0.92)
+	pill_on.border_color = ps_grn
+
+	var b_auto := Button.new()
+	b_auto.text = "AUTO-GAS: OFF"
+	b_auto.focus_mode = Control.FOCUS_NONE
+	b_auto.add_theme_font_override("font", AAAType.get_bold_font())
+	b_auto.add_theme_font_size_override("font_size", 11)
+	b_auto.add_theme_stylebox_override("normal", pill_sb)
+	b_auto.pressed.connect(func():
+		_touch_auto_gas = not _touch_auto_gas
+		b_auto.text = "AUTO-GAS: ON" if _touch_auto_gas else "AUTO-GAS: OFF"
+		b_auto.add_theme_stylebox_override("normal", pill_on if _touch_auto_gas else pill_sb)
+		_emit_touch_state()
+	)
+	top_bar.add_child(b_auto)
+
+	var b_pause := Button.new()
+	b_pause.text = "OPTIONS  II"
+	b_pause.focus_mode = Control.FOCUS_NONE
+	b_pause.add_theme_font_override("font", AAAType.get_bold_font())
+	b_pause.add_theme_font_size_override("font_size", 11)
+	b_pause.add_theme_stylebox_override("normal", pill_sb)
+	b_pause.pressed.connect(func(): touch_pause_requested.emit())
+	top_bar.add_child(b_pause)
+
+	var b_tog := Button.new()
+	b_tog.text = "MANDO"
+	b_tog.focus_mode = Control.FOCUS_NONE
+	b_tog.add_theme_font_override("font", AAAType.get_bold_font())
+	b_tog.add_theme_font_size_override("font_size", 11)
+	b_tog.add_theme_stylebox_override("normal", pill_sb)
+	b_tog.pressed.connect(func():
+		if _touch_root:
+			_touch_root.visible = not _touch_root.visible
+	)
+	top_bar.add_child(b_tog)
+
+func _apply_responsive_layout() -> void:
+	var vp := get_viewport()
+	if not vp:
+		return
+	var sz: Vector2 = vp.get_visible_rect().size
+	var is_portrait: bool = sz.y > sz.x
+	var is_mobile_landscape: bool = (not is_portrait) and (sz.y < 620.0 or sz.x < 960.0)
+	if is_portrait:
+		if _login_panel:
+			_login_panel.anchor_left = 0.04; _login_panel.anchor_right = 0.96
+			_login_panel.anchor_top = 0.05; _login_panel.anchor_bottom = 0.95
+		if _garage_panel:
+			_garage_panel.anchor_left = 0.03; _garage_panel.anchor_right = 0.97
+			_garage_panel.anchor_top = 0.03; _garage_panel.anchor_bottom = 0.97
+		if _finish_panel:
+			_finish_panel.anchor_left = 0.04; _finish_panel.anchor_right = 0.96
+			_finish_panel.anchor_top = 0.08; _finish_panel.anchor_bottom = 0.92
+		if _pause_panel:
+			_pause_panel.anchor_left = 0.06; _pause_panel.anchor_right = 0.94
+			_pause_panel.anchor_top = 0.12; _pause_panel.anchor_bottom = 0.88
+	elif is_mobile_landscape:
+		if _login_panel:
+			_login_panel.anchor_left = 0.03; _login_panel.anchor_right = 0.56
+			_login_panel.anchor_top = 0.04; _login_panel.anchor_bottom = 0.96
+		if _garage_panel:
+			_garage_panel.anchor_left = 0.02; _garage_panel.anchor_right = 0.58
+			_garage_panel.anchor_top = 0.02; _garage_panel.anchor_bottom = 0.98
+		if _finish_panel:
+			_finish_panel.anchor_left = 0.10; _finish_panel.anchor_right = 0.90
+			_finish_panel.anchor_top = 0.06; _finish_panel.anchor_bottom = 0.94
+		if _pause_panel:
+			_pause_panel.anchor_left = 0.18; _pause_panel.anchor_right = 0.82
+			_pause_panel.anchor_top = 0.08; _pause_panel.anchor_bottom = 0.92
+	else:
+		if _login_panel:
+			_login_panel.anchor_left = 0.04; _login_panel.anchor_right = 0.35
+			_login_panel.anchor_top = 0.12; _login_panel.anchor_bottom = 0.88
+		if _garage_panel:
+			_garage_panel.anchor_left = 0.025; _garage_panel.anchor_right = 0.375
+			_garage_panel.anchor_top = 0.03; _garage_panel.anchor_bottom = 0.97
+		if _finish_panel:
+			_finish_panel.anchor_left = 0.28; _finish_panel.anchor_right = 0.72
+			_finish_panel.anchor_top = 0.18; _finish_panel.anchor_bottom = 0.82
+		if _pause_panel:
+			_pause_panel.anchor_left = 0.34; _pause_panel.anchor_right = 0.66
+			_pause_panel.anchor_top = 0.18; _pause_panel.anchor_bottom = 0.82
