@@ -1,0 +1,64 @@
+[gd_scene format=3 uid="uid://cqfjhq67i6yby"]
+
+[ext_resource type="Script" path="res://race_main.gd" id="1_race_main"]
+[ext_resource type="Shader" path="res://racing_sky.gdshader" id="2_racing_sky"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_racing_sky"]
+shader = ExtResource("2_racing_sky")
+shader_parameter/time_mode = 0.0
+
+[sub_resource type="Sky" id="Sky_racing"]
+sky_material = SubResource("ShaderMaterial_racing_sky")
+
+[sub_resource type="Environment" id="Environment_racing"]
+background_mode = 2
+sky = SubResource("Sky_racing")
+ambient_light_source = 3
+ambient_light_color = Color(0.26, 0.36, 0.54, 1)
+ambient_light_sky_contribution = 0.65
+ambient_light_energy = 0.58
+reflected_light_source = 2
+tonemap_mode = 3
+tonemap_exposure = 0.88
+tonemap_white = 5.5
+ssr_enabled = false
+ssao_enabled = false
+ssil_enabled = false
+glow_enabled = true
+glow_normalized = true
+glow_levels/2 = 0.22
+glow_levels/3 = 0.28
+glow_levels/4 = 0.12
+glow_intensity = 0.34
+glow_bloom = 0.02
+glow_blend_mode = 1
+glow_hdr_threshold = 1.45
+fog_enabled = true
+fog_light_color = Color(0.62, 0.70, 0.82, 1)
+fog_sun_scatter = 0.28
+fog_density = 0.00020
+fog_aerial_perspective = 0.38
+fog_sky_affect = 0.15
+adjustment_enabled = true
+adjustment_brightness = 0.98
+adjustment_contrast = 1.10
+adjustment_saturation = 1.12
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_race_main")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_racing")
+
+[node name="SunLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.819152, -0.40558, 0.40558, 0, 0.707107, 0.707107, -0.573576, -0.579228, 0.579228, 0, 80, 0)
+light_color = Color(0.86, 0.88, 0.94, 1)
+light_energy = 0.78
+light_specular = 0.65
+shadow_enabled = false
+shadow_bias = 0.04
+shadow_normal_bias = 1.2
+shadow_blur = 0.8
+directional_shadow_mode = 0
+directional_shadow_blend_splits = false
+directional_shadow_max_distance = 58.0
