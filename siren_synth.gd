@@ -11,6 +11,8 @@ var _phase: float = 0.0
 var _lfo: float = 0.0
 
 func _ready() -> void:
+	if OS.has_feature("web"):
+		return
 	var gen := AudioStreamGenerator.new()
 	gen.mix_rate = _sample_rate
 	gen.buffer_length = 0.10

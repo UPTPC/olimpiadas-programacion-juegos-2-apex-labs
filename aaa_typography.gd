@@ -9,6 +9,8 @@ static var _bold_font: SystemFont = null
 static var _reg_font: SystemFont = null
 
 static func get_title_font() -> Font:
+	if OS.has_feature("web"):
+		return ThemeDB.fallback_font
 	if not _title_font:
 		_title_font = SystemFont.new()
 		_title_font.font_names = PackedStringArray(["Bahnschrift", "Segoe UI", "Arial Black", "Impact"])
@@ -19,6 +21,8 @@ static func get_title_font() -> Font:
 	return _title_font
 
 static func get_bold_font() -> Font:
+	if OS.has_feature("web"):
+		return ThemeDB.fallback_font
 	if not _bold_font:
 		_bold_font = SystemFont.new()
 		_bold_font.font_names = PackedStringArray(["Bahnschrift", "Segoe UI", "Arial"])
@@ -29,6 +33,8 @@ static func get_bold_font() -> Font:
 	return _bold_font
 
 static func get_regular_font() -> Font:
+	if OS.has_feature("web"):
+		return ThemeDB.fallback_font
 	if not _reg_font:
 		_reg_font = SystemFont.new()
 		_reg_font.font_names = PackedStringArray(["Segoe UI", "Bahnschrift", "Arial"])

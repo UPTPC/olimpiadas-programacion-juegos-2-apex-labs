@@ -40,6 +40,8 @@ var _wind_lp: float = 0.0
 var _sample_rate: float = 22050.0
 
 func _ready() -> void:
+	if OS.has_feature("web"):
+		return
 	var gen := AudioStreamGenerator.new()
 	gen.mix_rate = _sample_rate
 	gen.buffer_length = 0.10

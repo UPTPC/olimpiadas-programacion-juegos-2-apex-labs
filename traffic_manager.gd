@@ -108,8 +108,8 @@ func _spawn_speed_traps() -> void:
 
 		var post := Node3D.new()
 		post.position = pos + right * (float(track_ref.ROAD_WIDTH) * 0.5 + 2.0)
-		post.look_at(post.position - fwd, Vector3.UP)
 		add_child(post)
+		post.look_at(post.global_position - fwd, Vector3.UP)
 
 		_add_mesh(post, Vector3(0, 2.2, 0), Vector3(0.28, 4.4, 0.28), pole_mat)
 		# Real Poly Haven Blender 3D Security/Radar Camera atop Speed Trap Pole!
