@@ -7,51 +7,11 @@
 build/
 build_web/
 
-# OS, temporary & API download artifacts
+# OS & temporary artifacts
 .DS_Store
 Thumbs.db
 *.tmp
 *.bak
 *.log
 *.zip
-code_search.json
-shorepine_tree.json
-repos.json
-repos2.json
-repo_tree.json
-
-# Legacy unused prototype files (excluded from production repository)
-Textures/
-arms_*
-m4a1*
-p226*
-tactical_rifle*
-tactical_drop*
-helicopter.gd*
-player.tscn
-hud.tscn
-main.gd*
-energy_waterfall*
-waterfall_shader*
-ammo_pickup*
-barrel*
-burnt_car*
-cargo-container*
-cargo_container*
-military_crate*
-shotgun*
-sniper*
-soldier*
-train_container*
-build_sniper*
 scratch_*.py
-collapsing_segment*
-crosshair_drawer*
-destroyed_buildings*
-destructible_glass*
-explosive_barrel*
-leaderboard_manager*
-minimap_drawer*
-nextgen_controller*
-pause_menu*
-world_atmosphere*
