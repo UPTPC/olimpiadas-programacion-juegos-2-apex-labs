@@ -1,13 +1,35 @@
-﻿# APEX VELOCITY: GRAND PRIX
+﻿# Nombre del Proyecto
+**APEX VELOCITY: GRAND PRIX**
 
-Simulador de carreras urbano 3D desarrollado en **Godot 4.7** (Forward+ en escritorio con respaldo automático **WebGL2 / GL Compatibility** para navegadores), diseñado para ofrecer máxima calidad visual, telemetría de ingeniería GP y fluidez optimizada en computadoras **sin tarjeta gráfica dedicada (iGPU)**.
+# Nombre del Equipo
+**Apex Labs**
+
+# Integrantes
+- Deivis Oviedo (`@oviedodeivis194-debug`) — Capitán / Líder Técnico
+
+# Descripción del Proyecto
+Simulador de carreras urbano 3D desarrollado en **Godot 4.7** (Forward+ en escritorio con respaldo automático **WebGL2 / GL Compatibility** para navegadores), diseñado para ofrecer alta calidad visual, telemetría de ingeniería GP, 3 superdeportivos 3D, 3 circuitos urbanos, 8 modos de juego (incluyendo 2P local y multijugador LAN), Modo Foto y rendimiento fluido en computadoras **sin tarjeta gráfica dedicada (iGPU)**. Software libre bajo **GNU GPL v3.0**.
+
+# Despliegue
+- **Repositorio oficial:** https://github.com/UPTPC/olimpiadas-programacion-juegos-2-apex-labs
+- **Olimpiada:** Olimpiadas de Programación de Juegos 2027
+- **Rama de despliegue en tiempo real:** `produccion`
+- **URL de despliegue en vivo (Vercel):** https://buildweb-iota.vercel.app
+
+# Tecnologia Utilizada
+- **Motor 3D:** Godot Engine 4.7 (`Forward+` en escritorio / `GL Compatibility · WebGL2` en navegador)
+- **Lenguajes:** GDScript y Shaders GLSL (`.gdshader`)
+- **Física 3D:** Jolt Physics
+- **Audio:** Síntesis procedural en tiempo real (V10/V12/V8, Turbo BOV, Doppler, sirena, música dinámica) + efectos UI WAV
+- **Red / Multijugador:** ENet UDP (LAN / Online en escritorio)
+- **Despliegue Web:** HTML5 / WebAssembly / WebGL2 hospedado en Vercel (`vercel.json`)
 
 ---
 
 ## Características Principales
 
-### 1. Flota de Superdeportivos 3D Reales y Física Vehicular
-- **3 Superdeportivos GLB fotorealistas:** *APEX GT3*, *Valkyrie V12* y *Stradale 458 RS*, compartidos por el jugador, rivales IA, Interceptor Policial, tráfico urbano y coche fantasma holográfico.
+### 1. Flota de Superdeportivos 3D y Física Vehicular
+- **3 Superdeportivos GLB:** *APEX GT3*, *Valkyrie V12* y *Stradale 458 RS*, compartidos por el jugador, rivales IA, Interceptor Policial, tráfico urbano y coche fantasma holográfico.
 - **Garaje Showroom 360° Interactivo:** arrastra con el mouse para inspeccionar el vehículo, cambia pintura y acabados (*Estándar*, *Cromo*, *Camaleón*, *Carbono Tejido*), monta el **Alerón GT3 de Carbono**, ajusta el **Setup de Ingeniería GP/GT3** (*Caja de Cambios*, *Suspensión*, *Carga Aerodinámica*) y usa **`PROBAR MOTOR`** para escuchar el V10/V12/V8 con llamaradas y válvula Turbo BOV.
 - **Dinámica realista:** dirección progresiva sensible a la velocidad (25° a baja velocidad → 8° a 300 km/h), asistente de estabilidad configurable (`[ESC]`), suspensión coilover con cabeceo y balanceo, discos de freno incandescentes, vórtices aerodinámicos (>265 km/h), estelas 3D de rebufo y transmisión **Automática / Manual (`[T]`)** con barra **10-LED Shift Light estilo F1**.
 
@@ -15,7 +37,7 @@ Simulador de carreras urbano 3D desarrollado en **Godot 4.7** (Forward+ en escri
 - **Costa Dorada · Avenida:** arquitectura Art Decó turquesa/coral, letreros `COSTA DORADA` y palmeras costeras.
 - **Neo Distrito · Autopista:** rascacielos oscuros y neones verticales (`NEO BAY`, `WANGAN`, `APEX GT`, `TURBO`).
 - **Riviera · Circuito GP:** estética Riviera mediterránea con carteles `RIVIERA GP` y vegetación europea.
-- **10 Props 3D de Fotogrametría (Poly Haven CC0)** + **5 Modos de Clima (`[F3]`):** *Crepúsculo HDRI 2K*, *Ocaso Dorado*, *Día Costero*, *Tormenta Urbana* (lluvia 3D, relámpagos, truenos procedurales, gotas en el lente y spray de agua) y **Ciclo Dinámico en Vivo** con encendido progresivo de neones y luminarias.
+- **Props 3D de Fotogrametría (Poly Haven CC0)** + **5 Modos de Clima (`[F3]`):** *Crepúsculo HDRI 2K*, *Ocaso Dorado*, *Día Costero*, *Tormenta Urbana* (lluvia 3D, relámpagos, truenos procedurales, gotas en el lente y spray de agua) y **Ciclo Dinámico en Vivo** con encendido progresivo de neones y luminarias.
 
 ### 3. 8 Disciplinas de Competición
 1. **Gran Premio (`GP`):** carrera contra 3 rivales IA con personalidades reales (*Trazada Defensiva*, *Especialista Nitro*, *Frenada Agresiva*), radio del ingeniero, tráfico urbano y policía.
@@ -35,42 +57,46 @@ Simulador de carreras urbano 3D desarrollado en **Godot 4.7** (Forward+ en escri
 - **Estudio Modo Foto (`[P]`):** cámara libre (`WASD / Q / E`), 4 filtros cinematográficos (*Original, Cine 35mm, Neón Urbano, B&N Alto Contraste*) y captura limpia `.PNG` en `user://fotos/`.
 - **Reporte Oficial Exportable (`.HTML`):** ficha técnica de telemetría guardada en `user://reportes/` lista para el jurado + **Licencia Progresiva de Piloto** y **Récords/Medallas por Ciudad**.
 - **Monitor de Ingeniería (`[F8]`):** FPS, Frame Time (ms), Draw Calls, Primitivas, RAM y VRAM en tiempo real.
-- **Multijugador LAN / Online:** pestaña `ONLINE / INFO` para alojar o unirse por IP.
+- **Multijugador LAN / Online (Escritorio):** pestaña `ONLINE / INFO` para alojar o unirse por IP.
 
 ---
 
 ## Controles Principales
 
-| Acción | Teclado (1P) | Mando (Mando / Gamepad USB) |
-| :--- | :--- | :--- |
-| Acelerar / Frenar | `W / S` o `↑ / ↓` | `RT / LT` (`R2 / L2`) |
-| Dirección | `A / D` o `← / →` | Stick Izquierdo |
-| Nitro Overdrive | `INTRO`, `SHIFT` o `N` | Botón `A` / `X` |
-| Derrape / Freno de Mano | `ESPACIO` | Botón `B` / `○` |
-| Onda de Choque / Campo ESF | `F` / `X` | — |
-| Speedbreaker / Rebobinar | `Q` / `B` | `LB` (`L1`) |
-| Transmisión Manual + Cambios | `T` (`E` subir / `Z` bajar) | — |
-| Cámaras / Retrovisor / Foto | `C` / `M` / `P` | — |
-| Ayuda / Gráficos / Clima | `F1` / `F2` / `F3` | — |
-| Telemetría GP / Piloto Auto / Monitor | `F4` / `F6` / `F8` | — |
-| Clasificación en Vivo / Pausa | `TAB` / `ESC` | `Start` |
+| Acción | Teclado (1P) | Mando / Gamepad USB | Táctil (Móvil / Web) |
+| :--- | :--- | :--- | :--- |
+| Acelerar / Frenar | `W / S` o `↑ / ↓` | `RT / LT` (`R2 / L2`) | Gatillos `R2 / L2` (`AUTO-GAS`) |
+| Dirección | `A / D` o `← / →` | Stick Izquierdo | Pad analógico deslizable |
+| Nitro Overdrive | `INTRO`, `SHIFT` o `N` | Botón `A` / `✕` | Botón `✕ NITRO` |
+| Derrape / Freno de Mano | `ESPACIO` | Botón `B` / `○` | Botón `○ DRIFT` |
+| Onda de Choque / Campo ESF | `F` / `X` | — | — |
+| Speedbreaker / Rebobinar | `Q` / `B` | `LB` (`L1`) | — |
+| Transmisión Manual + Cambios | `T` (`E` subir / `Z` bajar) | — | — |
+| Cámaras / Retrovisor / Foto | `C` / `M` / `P` | — | Botón `△ CÁM` |
+| Ayuda / Gráficos / Clima | `F1` / `F2` / `F3` | — | — |
+| Telemetría GP / Piloto Auto / Monitor | `F4` / `F6` / `F8` | — | — |
+| Clasificación en Vivo / Pausa | `TAB` / `ESC` | `Start` | Botón `OPTIONS II` |
+
+> En navegadores de escritorio el mando táctil inicia oculto para mantener el HUD limpio; puede activarse o desactivarse en cualquier momento desde el botón **`MANDO`** ubicado debajo de la barra `GT3`.
 
 ---
 
 ## Ejecución y Despliegue
 
-1. **En Escritorio (Godot 4.7+):**
+1. **En Navegador Web (Producción en Vivo):**
+   - Abre directamente https://buildweb-iota.vercel.app (WebGL2 / GL Compatibility, sin instalación).
+2. **En Escritorio (Godot 4.7+):**
    - Clona el repositorio, abre `project.godot` en Godot 4 y presiona **`F5`**.
    - El perfil por defecto (`ALTO OPTIMIZADO iGPU`) corre fluido sin GPU dedicada; con **`[F2]`** puedes alternar entre `ALTO iGPU`, `ULTRA (SSR+SSAO)`, `MEDIO` y `ULTRA-LIGERO`.
-2. **En Navegador Web (HTML5 / WebGL2):**
-   - `project.godot` ya incluye `renderer/rendering_method.web="gl_compatibility"`.
-   - Exporta desde **Proyecto → Exportar → Web** usando `export_presets.cfg` y súbelo a itch.io o cualquier servidor estático (Netlify, GitHub Pages, Apache/Nginx).
+3. **Exportación Web para Vercel (`produccion`):**
+   - `project.godot` incluye `renderer/rendering_method.web="gl_compatibility"`.
+   - Exporta desde **Proyecto → Exportar → Web** usando `export_presets.cfg` hacia `build_web/index.html` y despliega junto a `vercel.json` en Vercel.
 
 ---
 
-## Licencia y Propiedad Intelectual
+## Licencia y Créditos de Recursos
 
 - **Licencia del Código Fuente:** Este proyecto está distribuido bajo la licencia **GNU General Public License v3.0 (GNU GPL v3.0)**. Consulta el archivo [LICENSE](LICENSE) en la raíz del repositorio para el texto completo.
-- **Propiedad Intelectual 100% Original / Libre:** Todo el código GDScript, shaders GLSL, interfaz de usuario, síntesis de audio procedural y marcas ficticias (*APEX GT3*, *VALKYRIE V12*, *STRADALE 458 RS*, *Costa Dorada*, *Neo Distrito*, *Riviera GP*) son originales del proyecto.
-- **Recursos 3D y HDRI de Terceros:** Los props urbanos 3D y el cielo HDRI 2K provienen de **Poly Haven** bajo licencia de Dominio Público (**CC0 1.0**), 100% compatible con GNU GPL v3.0 y libre de propiedad intelectual restringida.
-
+- **Código y Sistemas Originales:** Todo el código GDScript, shaders GLSL, interfaz de usuario, telemetría GP y síntesis de audio procedural son originales del equipo **Apex Labs**.
+- **Texturas PBR, Props 3D y HDRI:** Los props urbanos 3D y el cielo HDRI 2K provienen de **Poly Haven** (**CC0 1.0**) y las texturas PBR arquitectónicas/asfalto provienen de **ambientCG** (**CC0 1.0**), compatibles con GNU GPL v3.0.
+- **Modelos 3D de Vehículos:** El proyecto emplea 3 modelos `.glb` en `assets_pro/` (`supercar_real.glb`, `valkyrie_v12.glb`, `stradale_rs.glb`) con materiales automotrices procedurales en tiempo real (`real_car_factory.gd`).
