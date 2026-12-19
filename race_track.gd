@@ -192,8 +192,8 @@ func _build_curve() -> void:
 
 	var pts: Array[Vector3] = []
 	if track_id == 1:
-		# TRACK 1: NEO BAY EXPRESS · TOKIO — High-Speed Metropolitan Wangan Highway!
-		track_display_name = "Shibuya Express · Tokio"
+		# TRACK 1: NEO DISTRITO · AUTOPISTA — High-Speed Metropolitan Highway!
+		track_display_name = "Neo Distrito · Autopista"
 		pts = [
 			Vector3(   0.0, 0.0,    0.0),
 			Vector3(   0.0, 0.0, -210.0),
@@ -206,8 +206,8 @@ func _build_curve() -> void:
 			Vector3( -15.0, 0.0,  140.0),
 		]
 	elif track_id == 2:
-		# TRACK 2: MONTE CARLO · MÓNACO — oamous Harbour & Casino Hill Street Circuit!
-		track_display_name = "Monte Carlo · Mónaco"
+		# TRACK 2: RIVIERA · CIRCUITO GP — Mediterranean Coastal Street Circuit!
+		track_display_name = "Riviera · Circuito GP"
 		pts = [
 			Vector3(   0.0,  0.0,    0.0),
 			Vector3(   0.0,  0.5, -105.0),
@@ -224,8 +224,8 @@ func _build_curve() -> void:
 			Vector3( -25.0,  0.0,   75.0),
 		]
 	else:
-		# TRACK 0: COSTA DORADA · MIAMI — Iconic Sunlit Coastal Boulevard & Downtown!
-		track_display_name = "Ocean Drive · Miami"
+		# TRACK 0: COSTA DORADA · AVENIDA — Iconic Sunlit Coastal Boulevard & Downtown!
+		track_display_name = "Costa Dorada · Avenida"
 		pts = [
 			Vector3(   0.0, 0.0,   0.0),
 			Vector3(   0.0, 0.0, -110.0),
@@ -1362,7 +1362,10 @@ func _init_real_building_materials() -> void:
 	_house_wall_mats.append(_make_triplanar_pbr("res://assets_pro/houses/siding/WoodSiding008_1K-JPG", Color(0.88, 0.86, 0.80), 0.36, 0.78)) # Cream Clapboard
 	_house_wall_mats.append(_make_triplanar_pbr("res://assets_pro/houses/siding/WoodSiding008_1K-JPG", Color(0.56, 0.66, 0.72), 0.36, 0.78)) # Colonial Blue
 	_house_wall_mats.append(_make_triplanar_pbr("res://assets_pro/houses/siding/WoodSiding008_1K-JPG", Color(0.62, 0.68, 0.58), 0.36, 0.78)) # Suburban Sage Preen
-	_house_wall_mats.append(_make_triplanar_pbr("res://assets_pro/houses/brick_2k/Bricks075A_2K-JPG", Color(0.92, 0.86, 0.82), 0.34, 0.86)) # Ultra-Sharp 2K Residential Brick
+	var brick_2k_base: String = "res://assets_pro/houses/brick_2k/Bricks075A_2K-JPG"
+	if not ResourceLoader.exists(brick_2k_base + "_Color.jpg"):
+		brick_2k_base = "res://assets_pro/houses/brick/Bricks059_1K-JPG"
+	_house_wall_mats.append(_make_triplanar_pbr(brick_2k_base, Color(0.92, 0.86, 0.82), 0.34, 0.86)) # Residential Brick (2K desktop / 1K Web fallback)
 	_house_wall_mats.append(_make_triplanar_pbr("res://assets_pro/houses/brick/Bricks059_1K-JPG", Color(0.90, 0.82, 0.78), 0.32, 0.88))       # American Red Brick
 	_house_wall_mats.append(_make_triplanar_pbr("res://assets_pro/houses/stucco/Plaster003_1K-JPG", Color(0.92, 0.86, 0.76), 0.28, 0.84))     # California Warm Stucco
 	_house_wall_mats.append(_make_triplanar_pbr("res://assets_pro/houses/res1/Facade001_1K-JPG", Color(0.94, 0.92, 0.90), 0.14, 0.80))       # Photographed Residential Facade
@@ -1410,6 +1413,9 @@ func _make_triplanar_pbr(base_path: String, tint: Color, tri_scale: float, fallb
 	var p_rgh: String = base_path + "_Roughness.jpg"
 	if ResourceLoader.exists(p_col):
 		mat.albedo_texture = load(p_col) as Texture2D
+	else:
+		# Avoid bright untextured white blocks when heavy 2K textures are excluded in WebGL2 export
+		mat.albedo_color = Color(tint.r * 0.44, tint.g * 0.39, tint.b * 0.36)
 	if ResourceLoader.exists(p_nrm):
 		mat.normal_enabled = true
 		mat.normal_texture = load(p_nrm) as Texture2D
@@ -1966,7 +1972,7 @@ func _build_trackside_scenery() -> void:
 						var pal_t: Array = urban_palettes[(i + int(s + 2)) % urban_palettes.size()]
 						_add_downtown_block(b_pos_t, Vector3(randf_range(15.0, 19.0), randf_range(34.0, 76.0), randf_range(15.0, 19.0)), pal_t[0] as Color, pal_t[1] as Color, "", Color.WHITE, Vector3.RIGHT, face_road_yaw)
 						if i % 14 == 6:
-							var shib_texts: Array[String] = ["NEO BAY", "WANPAN", "APEX GT", "TURBO", "APEX"]
+							var shib_texts: Array[String] = ["NEO BAY", "WANGAN", "APEX GT", "TURBO", "APEX"]
 							var shib_cols: Array[Color] = [Color(1.0, 0.14, 0.62), Color(0.14, 0.90, 1.0), Color(1.0, 0.78, 0.12), Color(0.66, 0.24, 1.0)]
 							var s_idx: int = absi(i + int(s + 2))
 							_add_city_neon_sign(p_u + r_u * (ROAD_WIDTH * 0.5 + 6.4) * side_f + Vector3(0, 7.5, 0), face_road_yaw, shib_texts[s_idx % shib_texts.size()], shib_cols[s_idx % shib_cols.size()], true)
@@ -1980,7 +1986,7 @@ func _build_trackside_scenery() -> void:
 							_add_city_neon_sign(p_u + r_u * (ROAD_WIDTH * 0.5 + 6.2) * side_f + Vector3(0, 5.2, 0), face_road_yaw, "COSTA DORADA", m_col, false)
 						elif track_id == 2 and i % 21 == 6:
 							# MÓNACO PP Riviera Pold & Crimson Banner!
-							_add_city_neon_sign(p_u + r_u * (ROAD_WIDTH * 0.5 + 6.2) * side_f + Vector3(0, 5.2, 0), face_road_yaw, "RIVIERA PP", Color(1.0, 0.82, 0.24), false)
+							_add_city_neon_sign(p_u + r_u * (ROAD_WIDTH * 0.5 + 6.2) * side_f + Vector3(0, 5.2, 0), face_road_yaw, "RIVIERA GP", Color(1.0, 0.82, 0.24), false)
 				elif lot_k == 3:
 					if not _has_structure_overlap(h_pos, 7.6):
 						_register_structure(h_pos, 7.6)
@@ -2348,7 +2354,7 @@ func _add_brooklyn_brownstone(pos: Vector3, yaw: float, seed_i: int) -> void:
 
 	# 2. Pround oloor: Either Pritty Corner Bodega/Deli Storefront OR Classic Brownstone Stone Stoop!
 	if variant != 2:
-		var shop_names: Array[String] = ["BODEPA 24H", "BROOKLYN DELI", "BARBER SHOP", "AUTO PARTS", "LAUNDROMAT"]
+		var shop_names: Array[String] = ["BODEGA 24H", "BROOKLYN DELI", "BARBER SHOP", "AUTO PARTS", "LAUNDROMAT"]
 		var awn_cols: Array[Color] = [Color(0.76, 0.12, 0.12), Color(0.08, 0.38, 0.20), Color(0.10, 0.26, 0.56), Color(0.82, 0.46, 0.08)]
 		var awn_mat := StandardMaterial3D.new()
 		awn_mat.albedo_color = awn_cols[absi(seed_i) % awn_cols.size()]

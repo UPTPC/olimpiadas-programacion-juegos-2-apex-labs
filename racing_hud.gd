@@ -2681,7 +2681,8 @@ func _handle_steer_pad_input(ev: InputEvent) -> void:
 		_steer_pad.queue_redraw()
 
 func _build_mobile_touch_controls() -> void:
-	var show_by_default: bool = OS.has_feature("web") or DisplayServer.is_touchscreen_available()
+	var show_by_default: bool = DisplayServer.is_touchscreen_available()
+	var show_toggle_bar: bool = OS.has_feature("web") or show_by_default
 	_touch_root = Control.new()
 	_touch_root.name = "MobileTouchControls"
 	_touch_root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -2696,35 +2697,38 @@ func _build_mobile_touch_controls() -> void:
 	var ps_grn  := Color(0.22, 0.92, 0.62, 0.95)
 	var ps_wht  := Color(0.86, 0.90, 0.96, 0.92)
 
-	# === LADO IZQUIERDO: GATILLO L2 (FRENO) + STICK DESLIZABLE ANALÓGICO DUALSENSE ===
-	_touch_root.add_child(_make_ps5_pad("L2", "FRENO", ps_red, "brake", 0.020, 0.165, 0.50, 0.63, false, true))
+	# === LADO IZQUIERDO: GATILLO L2 (FRENO) SOBRE TELEMETRÍA + STICK ANALÓGICO A LA DERECHA DEL MINIMAPA ===
+	_touch_root.add_child(_make_ps5_pad("L2", "FRENO", ps_red, "brake", 0.015, 0.125, 0.42, 0.54, false, true))
 
 	_steer_pad = Control.new()
 	_steer_pad.name = "DualSenseAnalogSteerPad"
-	_steer_pad.anchor_left = 0.020; _steer_pad.anchor_right = 0.310
-	_steer_pad.anchor_top = 0.67; _steer_pad.anchor_bottom = 0.95
+	_steer_pad.anchor_left = 0.140; _steer_pad.anchor_right = 0.355
+	_steer_pad.anchor_top = 0.72; _steer_pad.anchor_bottom = 0.96
 	_steer_pad.mouse_filter = Control.MOUSE_FILTER_STOP
 	_steer_pad.draw.connect(_draw_ps5_steer_pad)
 	_steer_pad.gui_input.connect(_handle_steer_pad_input)
 	_touch_root.add_child(_steer_pad)
 
-	# === LADO DERECHO: GATILLO R2 (ACELERAR) + DIAMANTE DE 4 BOTONES CIRCULARES (△ ○ ✕ □) ===
-	_touch_root.add_child(_make_ps5_pad("R2", "ACELERAR", ps_grn, "gas", 0.825, 0.980, 0.46, 0.61, false, true))
+	# === LADO DERECHO: GATILLO R2 (ACELERAR) + BOTONES SIN SOLAPAR VELOCÍMETRO NI NITRO ===
+	_touch_root.add_child(_make_ps5_pad("R2", "ACELERAR", ps_grn, "gas", 0.855, 0.985, 0.38, 0.51, false, true))
 
-	# Diamante circular ergonómico con etiquetas claras (△ Cám, □ Reubicar, ○ Drift, ✕ Nitro)
-	_touch_root.add_child(_make_ps5_pad("△", "CÁM",    ps_grn,  "",      0.795, 0.880, 0.61, 0.75, true, false, func(): touch_cam_requested.emit()))
-	_touch_root.add_child(_make_ps5_pad("□", "PISTA",  ps_pink, "",      0.705, 0.790, 0.72, 0.86, true, false, func(): touch_reset_requested.emit()))
-	_touch_root.add_child(_make_ps5_pad("○", "DRIFT",  ps_red,  "drift", 0.885, 0.970, 0.72, 0.86, true, false))
-	_touch_root.add_child(_make_ps5_pad("✕", "NITRO",  ps_blue, "nitro", 0.795, 0.880, 0.83, 0.97, true, false))
+	# Botones ergonómicos ubicados por encima y a la izquierda del tacómetro
+	_touch_root.add_child(_make_ps5_pad("△", "CÁM",    ps_grn,  "",      0.820, 0.895, 0.53, 0.64, true, false, func(): touch_cam_requested.emit()))
+	_touch_root.add_child(_make_ps5_pad("□", "PISTA",  ps_pink, "",      0.735, 0.810, 0.61, 0.72, true, false, func(): touch_reset_requested.emit()))
+	_touch_root.add_child(_make_ps5_pad("○", "DRIFT",  ps_red,  "drift", 0.905, 0.980, 0.61, 0.72, true, false))
+	_touch_root.add_child(_make_ps5_pad("✕", "NITRO",  ps_blue, "nitro", 0.645, 0.765, 0.76, 0.95, true, false))
 
-	# === BARRA SUPERIOR ESTILO MANDO: AUTO-GAS + OPTIONS (PAUSA) + MOSTRAR/OCULTAR MANDO ===
+	# === BARRA SUPERIOR ESTILO MANDO: DEBAJO DE LA BARRA GT3 (SIN SOLAPAMIENTO) ===
 	var top_bar := HBoxContainer.new()
-	top_bar.anchor_left = 0.56; top_bar.anchor_right = 0.985
-	top_bar.anchor_top = 0.02; top_bar.anchor_bottom = 0.095
+	top_bar.anchor_left = 1.0; top_bar.anchor_right = 1.0
+	top_bar.anchor_top = 0.0; top_bar.anchor_bottom = 0.0
+	top_bar.offset_left = -360; top_bar.offset_right = -24
+	top_bar.offset_top = 68; top_bar.offset_bottom = 100
 	top_bar.alignment = BoxContainer.ALIGNMENT_END
 	top_bar.add_theme_constant_override("separation", 8)
+	top_bar.mouse_filter = Control.MOUSE_FILTER_PASS
 	top_bar.z_index = 51
-	top_bar.visible = show_by_default
+	top_bar.visible = show_toggle_bar
 	_hud_root.add_child(top_bar)
 
 	var pill_sb := StyleBoxFlat.new()
@@ -2743,13 +2747,17 @@ func _build_mobile_touch_controls() -> void:
 	var b_auto := Button.new()
 	b_auto.text = "AUTO-GAS: OFF"
 	b_auto.focus_mode = Control.FOCUS_NONE
+	b_auto.visible = show_by_default
 	b_auto.add_theme_font_override("font", AAAType.get_bold_font())
 	b_auto.add_theme_font_size_override("font_size", 11)
 	b_auto.add_theme_stylebox_override("normal", pill_sb)
+	b_auto.add_theme_stylebox_override("hover", pill_sb)
+	b_auto.add_theme_stylebox_override("pressed", pill_on)
 	b_auto.pressed.connect(func():
 		_touch_auto_gas = not _touch_auto_gas
 		b_auto.text = "AUTO-GAS: ON" if _touch_auto_gas else "AUTO-GAS: OFF"
 		b_auto.add_theme_stylebox_override("normal", pill_on if _touch_auto_gas else pill_sb)
+		b_auto.add_theme_stylebox_override("hover", pill_on if _touch_auto_gas else pill_sb)
 		_emit_touch_state()
 	)
 	top_bar.add_child(b_auto)
@@ -2757,21 +2765,32 @@ func _build_mobile_touch_controls() -> void:
 	var b_pause := Button.new()
 	b_pause.text = "OPTIONS  II"
 	b_pause.focus_mode = Control.FOCUS_NONE
+	b_pause.visible = show_by_default
 	b_pause.add_theme_font_override("font", AAAType.get_bold_font())
 	b_pause.add_theme_font_size_override("font_size", 11)
 	b_pause.add_theme_stylebox_override("normal", pill_sb)
+	b_pause.add_theme_stylebox_override("hover", pill_sb)
+	b_pause.add_theme_stylebox_override("pressed", pill_on)
 	b_pause.pressed.connect(func(): touch_pause_requested.emit())
 	top_bar.add_child(b_pause)
 
 	var b_tog := Button.new()
-	b_tog.text = "MANDO"
+	b_tog.text = "MANDO: ON" if show_by_default else "MANDO: OFF"
 	b_tog.focus_mode = Control.FOCUS_NONE
 	b_tog.add_theme_font_override("font", AAAType.get_bold_font())
 	b_tog.add_theme_font_size_override("font_size", 11)
-	b_tog.add_theme_stylebox_override("normal", pill_sb)
+	b_tog.add_theme_stylebox_override("normal", pill_on if show_by_default else pill_sb)
+	b_tog.add_theme_stylebox_override("hover", pill_on if show_by_default else pill_sb)
+	b_tog.add_theme_stylebox_override("pressed", pill_on)
 	b_tog.pressed.connect(func():
 		if _touch_root:
 			_touch_root.visible = not _touch_root.visible
+			var is_on: bool = _touch_root.visible
+			b_auto.visible = is_on
+			b_pause.visible = is_on
+			b_tog.text = "MANDO: ON" if is_on else "MANDO: OFF"
+			b_tog.add_theme_stylebox_override("normal", pill_on if is_on else pill_sb)
+			b_tog.add_theme_stylebox_override("hover", pill_on if is_on else pill_sb)
 	)
 	top_bar.add_child(b_tog)
 
