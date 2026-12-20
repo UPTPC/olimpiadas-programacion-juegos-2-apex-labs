@@ -501,10 +501,10 @@ func _save_session(u_name: String) -> void:
 # ============================================================
 func _build_garage_login() -> void:
 	_garage_panel = PanelContainer.new()
-	_garage_panel.anchor_left = 0.025
-	_garage_panel.anchor_right = 0.375
-	_garage_panel.anchor_top = 0.03
-	_garage_panel.anchor_bottom = 0.97
+	_garage_panel.anchor_left = 0.02
+	_garage_panel.anchor_right = 0.48
+	_garage_panel.anchor_top = 0.02
+	_garage_panel.anchor_bottom = 0.98
 	_garage_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.86, 0.12, 0.14, 0.92), 0.89))
 	_garage_panel.theme = _aaa_theme
 	add_child(_garage_panel)
@@ -539,22 +539,22 @@ func _build_garage_login() -> void:
 	var title := Label.new()
 	title.text = "GARAJE · CONFIGURA TU COCHE"
 	title.add_theme_font_override("font", AAAType.get_title_font())
-	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_font_size_override("font_size", 32)
 	title.add_theme_color_override("font_color", Color(0.98, 0.99, 1.0))
 	vbox.add_child(title)
 
 	var guide_lbl := Label.new()
 	guide_lbl.text = "1. Elige tu coche y color  ·  2. Elige pista y modo  ·  3. Pulsa INICIAR CARRERA"
 	guide_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	guide_lbl.add_theme_font_size_override("font_size", 11)
-	guide_lbl.add_theme_color_override("font_color", Color(0.56, 0.84, 1.0, 0.92))
+	guide_lbl.add_theme_font_size_override("font_size", 15)
+	guide_lbl.add_theme_color_override("font_color", Color(0.56, 0.84, 1.0, 0.95))
 	vbox.add_child(guide_lbl)
 
 	vbox.add_child(HSeparator.new())
 
-	# 3-Tab Professional Garage Navigation (Clear, readable on both Desktop & Mobile!)
+	# 3-Tab Professional Garage Navigation (Large, readable on Desktop & Mobile!)
 	var tab_row := HBoxContainer.new()
-	tab_row.add_theme_constant_override("separation", 8)
+	tab_row.add_theme_constant_override("separation", 10)
 	vbox.add_child(tab_row)
 	_tab_btns.clear()
 	_tab_pages.clear()
@@ -563,9 +563,9 @@ func _build_garage_login() -> void:
 		var tb := Button.new()
 		tb.text = tab_titles[tbi]
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tb.custom_minimum_size = Vector2(0, 38)
+		tb.custom_minimum_size = Vector2(0, 48)
 		tb.add_theme_font_override("font", AAAType.get_bold_font())
-		tb.add_theme_font_size_override("font_size", 12)
+		tb.add_theme_font_size_override("font_size", 15)
 		_style_subtle_button(tb)
 		var tbi_copy: int = tbi
 		tb.pressed.connect(func(): _select_garage_tab(tbi_copy))
@@ -581,48 +581,48 @@ func _build_garage_login() -> void:
 
 	var scroll_host := VBoxContainer.new()
 	scroll_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll_host.add_theme_constant_override("separation", 12)
+	scroll_host.add_theme_constant_override("separation", 14)
 	scroll.add_child(scroll_host)
 
 	# ==================== TAB 0: VEHÍCULO & TUNING ====================
 	var page_veh := VBoxContainer.new()
 	page_veh.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	page_veh.add_theme_constant_override("separation", 11)
+	page_veh.add_theme_constant_override("separation", 13)
 	scroll_host.add_child(page_veh)
 	_tab_pages.append(page_veh)
 
 	var car_hdr_row := HBoxContainer.new()
-	car_hdr_row.add_theme_constant_override("separation", 8)
+	car_hdr_row.add_theme_constant_override("separation", 10)
 	page_veh.add_child(car_hdr_row)
 
 	var car_lbl := Label.new()
 	car_lbl.text = "ELIGE TU SUPERDEPORTIVO"
 	car_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	car_lbl.add_theme_font_override("font", AAAType.get_bold_font())
-	car_lbl.add_theme_font_size_override("font_size", 12)
-	car_lbl.add_theme_color_override("font_color", Color(0.86, 0.92, 0.98))
+	car_lbl.add_theme_font_size_override("font_size", 16)
+	car_lbl.add_theme_color_override("font_color", Color(0.90, 0.95, 1.0))
 	car_hdr_row.add_child(car_lbl)
 
 	var rev_btn := Button.new()
 	rev_btn.text = "PROBAR MOTOR"
-	rev_btn.custom_minimum_size = Vector2(118, 28)
+	rev_btn.custom_minimum_size = Vector2(146, 36)
 	rev_btn.add_theme_font_override("font", AAAType.get_bold_font())
-	rev_btn.add_theme_font_size_override("font_size", 10)
+	rev_btn.add_theme_font_size_override("font_size", 13)
 	_style_subtle_button(rev_btn)
 	rev_btn.pressed.connect(func(): emit_signal("showroom_rev_requested"))
 	car_hdr_row.add_child(rev_btn)
 
 	var car_row := HBoxContainer.new()
-	car_row.add_theme_constant_override("separation", 8)
+	car_row.add_theme_constant_override("separation", 10)
 	page_veh.add_child(car_row)
 	_car_btns.clear()
 	for ci in range(CAR_SPECS.size()):
 		var cbtn := Button.new()
 		cbtn.text = str(CAR_SPECS[ci][0])
 		cbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		cbtn.custom_minimum_size = Vector2(0, 38)
+		cbtn.custom_minimum_size = Vector2(0, 48)
 		cbtn.add_theme_font_override("font", AAAType.get_bold_font())
-		cbtn.add_theme_font_size_override("font_size", 12)
+		cbtn.add_theme_font_size_override("font_size", 15)
 		_style_subtle_button(cbtn)
 		var idx_c: int = ci
 		cbtn.pressed.connect(func():
@@ -635,14 +635,14 @@ func _build_garage_login() -> void:
 		_car_btns.append(cbtn)
 
 	_car_stats_lbl = Label.new()
-	_car_stats_lbl.add_theme_font_size_override("font_size", 12)
-	_car_stats_lbl.add_theme_color_override("font_color", Color(0.88, 0.92, 0.96))
+	_car_stats_lbl.add_theme_font_size_override("font_size", 15)
+	_car_stats_lbl.add_theme_color_override("font_color", Color(0.90, 0.94, 0.98))
 	page_veh.add_child(_car_stats_lbl)
 
 	var stat_grid := GridContainer.new()
 	stat_grid.columns = 2
-	stat_grid.add_theme_constant_override("h_separation", 10)
-	stat_grid.add_theme_constant_override("v_separation", 6)
+	stat_grid.add_theme_constant_override("h_separation", 12)
+	stat_grid.add_theme_constant_override("v_separation", 8)
 	page_veh.add_child(stat_grid)
 	_stat_spd_bar = _add_stat_row(stat_grid, "VELOCIDAD", Color(0.92, 0.94, 0.96))
 	_stat_acc_bar = _add_stat_row(stat_grid, "ACELERACIÓN", Color(0.92, 0.22, 0.24))
@@ -652,12 +652,12 @@ func _build_garage_login() -> void:
 	var paint_lbl := Label.new()
 	paint_lbl.text = "COLOR DE PINTURA"
 	paint_lbl.add_theme_font_override("font", AAAType.get_bold_font())
-	paint_lbl.add_theme_font_size_override("font_size", 12)
-	paint_lbl.add_theme_color_override("font_color", Color(0.86, 0.92, 0.98))
+	paint_lbl.add_theme_font_size_override("font_size", 16)
+	paint_lbl.add_theme_color_override("font_color", Color(0.90, 0.95, 1.0))
 	page_veh.add_child(paint_lbl)
 
 	var paint_row := HBoxContainer.new()
-	paint_row.add_theme_constant_override("separation", 6)
+	paint_row.add_theme_constant_override("separation", 8)
 	page_veh.add_child(paint_row)
 	for opt in PAINT_OPTIONS:
 		var p_name: String = opt[0]
@@ -665,9 +665,9 @@ func _build_garage_login() -> void:
 		var btn := Button.new()
 		btn.text = p_name
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2(0, 36)
+		btn.custom_minimum_size = Vector2(0, 44)
 		btn.add_theme_font_override("font", AAAType.get_bold_font())
-		btn.add_theme_font_size_override("font_size", 11)
+		btn.add_theme_font_size_override("font_size", 14)
 		btn.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.08, 0.09, 0.12, 0.95), p_col.lightened(0.20), 3))
 		btn.add_theme_stylebox_override("hover", _make_pro_button_style(Color(0.14, 0.16, 0.20, 0.98), p_col.lightened(0.35), 3))
 		btn.pressed.connect(func():
@@ -680,12 +680,12 @@ func _build_garage_login() -> void:
 	var fin_lbl := Label.new()
 	fin_lbl.text = "ACABADO Y ALERÓN GT3"
 	fin_lbl.add_theme_font_override("font", AAAType.get_bold_font())
-	fin_lbl.add_theme_font_size_override("font_size", 12)
-	fin_lbl.add_theme_color_override("font_color", Color(0.86, 0.92, 0.98))
+	fin_lbl.add_theme_font_size_override("font_size", 16)
+	fin_lbl.add_theme_color_override("font_color", Color(0.90, 0.95, 1.0))
 	page_veh.add_child(fin_lbl)
 
 	var fin_row := HBoxContainer.new()
-	fin_row.add_theme_constant_override("separation", 6)
+	fin_row.add_theme_constant_override("separation", 8)
 	page_veh.add_child(fin_row)
 	_finish_btns.clear()
 	var fin_names: Array[String] = ["ESTÁNDAR", "CROMO", "CAMALEÓN", "CARBONO"]
@@ -693,9 +693,9 @@ func _build_garage_login() -> void:
 		var fbtn := Button.new()
 		fbtn.text = fin_names[fi]
 		fbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		fbtn.custom_minimum_size = Vector2(0, 34)
+		fbtn.custom_minimum_size = Vector2(0, 44)
 		fbtn.add_theme_font_override("font", AAAType.get_bold_font())
-		fbtn.add_theme_font_size_override("font_size", 11)
+		fbtn.add_theme_font_size_override("font_size", 14)
 		_style_subtle_button(fbtn)
 		var fi_copy: int = fi
 		fbtn.pressed.connect(func():
@@ -708,9 +708,9 @@ func _build_garage_login() -> void:
 
 	_wing_btn = Button.new()
 	_wing_btn.text = "ALERÓN TRASERO GT3: DESACTIVADO"
-	_wing_btn.custom_minimum_size = Vector2(0, 34)
+	_wing_btn.custom_minimum_size = Vector2(0, 44)
 	_wing_btn.add_theme_font_override("font", AAAType.get_bold_font())
-	_wing_btn.add_theme_font_size_override("font_size", 11)
+	_wing_btn.add_theme_font_size_override("font_size", 14)
 	_style_subtle_button(_wing_btn)
 	_wing_btn.pressed.connect(func():
 		selected_wing = not selected_wing
@@ -726,8 +726,8 @@ func _build_garage_login() -> void:
 	var ug_lbl := Label.new()
 	ug_lbl.text = "PINZAS DE FRENO Y NEÓN"
 	ug_lbl.add_theme_font_override("font", AAAType.get_bold_font())
-	ug_lbl.add_theme_font_size_override("font_size", 12)
-	ug_lbl.add_theme_color_override("font_color", Color(0.86, 0.92, 0.98))
+	ug_lbl.add_theme_font_size_override("font_size", 16)
+	ug_lbl.add_theme_color_override("font_color", Color(0.90, 0.95, 1.0))
 	page_veh.add_child(ug_lbl)
 
 	var ug_row := HBoxContainer.new()
@@ -2949,14 +2949,14 @@ func _apply_responsive_layout() -> void:
 		return
 	var sz: Vector2 = vp.get_visible_rect().size
 	var is_portrait: bool = sz.y > sz.x
-	var is_mobile_landscape: bool = (not is_portrait) and (sz.y < 620.0 or sz.x < 960.0)
+	var is_mobile_landscape: bool = (not is_portrait) and (DisplayServer.is_touchscreen_available() or sz.y < 620.0 or sz.x < 960.0)
 	if is_portrait:
 		if _login_panel:
-			_login_panel.anchor_left = 0.04; _login_panel.anchor_right = 0.96
-			_login_panel.anchor_top = 0.05; _login_panel.anchor_bottom = 0.95
+			_login_panel.anchor_left = 0.03; _login_panel.anchor_right = 0.97
+			_login_panel.anchor_top = 0.04; _login_panel.anchor_bottom = 0.96
 		if _garage_panel:
-			_garage_panel.anchor_left = 0.03; _garage_panel.anchor_right = 0.97
-			_garage_panel.anchor_top = 0.03; _garage_panel.anchor_bottom = 0.97
+			_garage_panel.anchor_left = 0.02; _garage_panel.anchor_right = 0.98
+			_garage_panel.anchor_top = 0.02; _garage_panel.anchor_bottom = 0.98
 		if _finish_panel:
 			_finish_panel.anchor_left = 0.04; _finish_panel.anchor_right = 0.96
 			_finish_panel.anchor_top = 0.08; _finish_panel.anchor_bottom = 0.92
@@ -2965,10 +2965,10 @@ func _apply_responsive_layout() -> void:
 			_pause_panel.anchor_top = 0.12; _pause_panel.anchor_bottom = 0.88
 	elif is_mobile_landscape:
 		if _login_panel:
-			_login_panel.anchor_left = 0.03; _login_panel.anchor_right = 0.56
-			_login_panel.anchor_top = 0.04; _login_panel.anchor_bottom = 0.96
+			_login_panel.anchor_left = 0.02; _login_panel.anchor_right = 0.62
+			_login_panel.anchor_top = 0.03; _login_panel.anchor_bottom = 0.97
 		if _garage_panel:
-			_garage_panel.anchor_left = 0.02; _garage_panel.anchor_right = 0.58
+			_garage_panel.anchor_left = 0.02; _garage_panel.anchor_right = 0.66
 			_garage_panel.anchor_top = 0.02; _garage_panel.anchor_bottom = 0.98
 		if _finish_panel:
 			_finish_panel.anchor_left = 0.10; _finish_panel.anchor_right = 0.90
@@ -2978,11 +2978,11 @@ func _apply_responsive_layout() -> void:
 			_pause_panel.anchor_top = 0.08; _pause_panel.anchor_bottom = 0.92
 	else:
 		if _login_panel:
-			_login_panel.anchor_left = 0.04; _login_panel.anchor_right = 0.35
-			_login_panel.anchor_top = 0.12; _login_panel.anchor_bottom = 0.88
+			_login_panel.anchor_left = 0.03; _login_panel.anchor_right = 0.42
+			_login_panel.anchor_top = 0.10; _login_panel.anchor_bottom = 0.90
 		if _garage_panel:
-			_garage_panel.anchor_left = 0.025; _garage_panel.anchor_right = 0.375
-			_garage_panel.anchor_top = 0.03; _garage_panel.anchor_bottom = 0.97
+			_garage_panel.anchor_left = 0.02; _garage_panel.anchor_right = 0.48
+			_garage_panel.anchor_top = 0.02; _garage_panel.anchor_bottom = 0.98
 		if _finish_panel:
 			_finish_panel.anchor_left = 0.28; _finish_panel.anchor_right = 0.72
 			_finish_panel.anchor_top = 0.18; _finish_panel.anchor_bottom = 0.82
