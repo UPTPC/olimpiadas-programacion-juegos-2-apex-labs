@@ -121,7 +121,8 @@ var _replay_last_cam_idx: int = -1
 var _f8_prev: bool = false
 var _prof_accum: float = 0.0
 var _web_auto_enabled: bool = true
-var _web_auto_tier: int = 2 # Start at full ALTO (100% + MSAA 2x + Shadows + Glow), auto-drops cleanly if FPS < 50
+var _is_mobile_web: bool = false
+var _web_auto_tier: int = 2 # PC Web starts at ALTO (100% + MSAA 2x + Shadows + Glow); Mobile Web auto-starts at fast Tier 0!
 var _web_downgrades: int = 0
 var _web_fps_accum: float = 0.0
 var _web_fps_frames: int = 0
@@ -155,6 +156,9 @@ var _whoosh_cd: float = 0.0
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_is_mobile_web = OS.has_feature("web") and (OS.has_feature("web_android") or OS.has_feature("web_ios") or DisplayServer.is_touchscreen_available())
+	if _is_mobile_web:
+		_web_auto_tier = 0
 
 	var we := get_node_or_null("WorldEnvironment") as WorldEnvironment
 	if we:
@@ -163,8 +167,8 @@ func _ready() -> void:
 			_sky_mat = _env.sky.sky_material as ShaderMaterial
 	_sun = get_node_or_null("SunLight") as DirectionalLight3D
 
-	# Load real photographic 2K Dusk Sky HDRI from Poly Haven if imported!
-	if ResourceLoader.exists(REAL_HDRI_PATH):
+	# Load real photographic 2K Dusk Sky HDRI on Desktop/PC Web (skip on Mobile Web to save VRAM & boot time!)
+	if not _is_mobile_web and ResourceLoader.exists(REAL_HDRI_PATH):
 		var hdr_tex := load(REAL_HDRI_PATH) as Texture2D
 		if hdr_tex:
 			_hdri_sky_mat = PanoramaSkyMaterial.new()
@@ -1256,22 +1260,22 @@ func _apply_web_auto_tier(tier: int) -> void:
 	var use_msaa: bool = false
 	var use_glow: bool = false
 	var use_shadow: bool = false
-	if _web_auto_tier == 2:
-		# AUTO ALTO WEB (Punto Dulce Máximo): 100% nativo + MSAA 2x + Sombras reales + Glow!
+	if _web_auto_tier == 2 and not _is_mobile_web:
+		# AUTO ALTO WEB (PC): 100% nativo + MSAA 2x + Sombras reales + Glow!
 		sc = 1.0
 		far_d = 560.0
 		use_msaa = true
 		use_glow = true
 		use_shadow = true
-	elif _web_auto_tier == 1:
-		# AUTO MEDIO WEB: 85% nítido + Glow (sin sombras/MSAA si bajan los FPS)
-		sc = 0.85
-		far_d = 460.0
-		use_glow = true
+	elif _web_auto_tier >= 1:
+		# AUTO MEDIO WEB (PC fallback / Móvil gama alta): nítido + rápido sin sombras/MSAA
+		sc = 0.78 if _is_mobile_web else 0.85
+		far_d = 340.0 if _is_mobile_web else 460.0
+		use_glow = not _is_mobile_web
 	else:
-		# AUTO LIGERO WEB: 68% máxima fluidez en iGPU/móvil
-		sc = 0.68
-		far_d = 360.0
+		# AUTO LIGERO WEB (Móvil rápido / iGPU débil): arranque y FPS máximos!
+		sc = 0.60 if _is_mobile_web else 0.68
+		far_d = 280.0 if _is_mobile_web else 360.0
 
 	if vp:
 		vp.msaa_3d = Viewport.MSAA_2X if use_msaa else Viewport.MSAA_DISABLED
@@ -1314,7 +1318,8 @@ func _update_web_adaptive_quality(delta: float) -> void:
 	_web_fps_accum = 0.0
 	_web_fps_frames = 0
 
-	if avg_fps >= 58.0 and _web_auto_tier < 2 and _web_downgrades < 2:
+	var max_tier: int = 1 if _is_mobile_web else 2
+	if avg_fps >= 58.0 and _web_auto_tier < max_tier and _web_downgrades < 2:
 		# Upgrade only after a sustained ~4s of rock-solid FPS (and never after repeated drops -> no ping-pong stutter)
 		_web_good_streak += 1
 		if _web_good_streak >= 3:

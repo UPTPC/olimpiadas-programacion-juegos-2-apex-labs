@@ -1366,13 +1366,14 @@ func _init_real_building_materials() -> void:
 			var sm := ShaderMaterial.new()
 			sm.shader = BuildingShader
 			sm.set_shader_parameter("use_pbr_tex", true)
-			var has_detail: bool = ResourceLoader.exists(p_nrm)
+			var is_mob_web: bool = is_web_tex and (OS.has_feature("web_android") or OS.has_feature("web_ios") or DisplayServer.is_touchscreen_available())
+			var has_detail: bool = (not is_mob_web) and ResourceLoader.exists(p_nrm)
 			sm.set_shader_parameter("has_pbr_detail", has_detail)
 			sm.set_shader_parameter("tile_size", float(pk[1]))
 			sm.set_shader_parameter("tex_albedo", load(p_col))
 			if has_detail: sm.set_shader_parameter("tex_normal", load(p_nrm))
-			if ResourceLoader.exists(p_rgh): sm.set_shader_parameter("tex_roughness", load(p_rgh))
-			if ResourceLoader.exists(p_met): sm.set_shader_parameter("tex_metalness", load(p_met))
+			if not is_mob_web and ResourceLoader.exists(p_rgh): sm.set_shader_parameter("tex_roughness", load(p_rgh))
+			if not is_mob_web and ResourceLoader.exists(p_met): sm.set_shader_parameter("tex_metalness", load(p_met))
 			if bool(pk[2]) and ResourceLoader.exists(p_emi):
 				sm.set_shader_parameter("tex_emission", load(p_emi))
 				sm.set_shader_parameter("has_emission", true)
