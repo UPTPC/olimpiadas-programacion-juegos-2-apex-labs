@@ -77,7 +77,8 @@ void sky() {
 
 	// Soft realistic evening/day clouds
 	if (y > 0.02) {
-		vec2 cuv = dir.xz / (y + 0.24) * 1.15 + vec2(TIME * 0.004, TIME * 0.0015);
+		// Static clouds: using TIME forced the sky + radiance cubemap to re-render EVERY frame (very slow on WebGL2)
+		vec2 cuv = dir.xz / (y + 0.24) * 1.15;
 		float n = fbm(cuv);
 		float cm = smoothstep(0.45, 0.78, n) * smoothstep(0.02, 0.16, y);
 		vec3 cl = vec3(0.56, 0.66, 0.80) * w_dusk

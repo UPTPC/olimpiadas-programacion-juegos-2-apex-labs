@@ -6,6 +6,7 @@ render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 // mapped in true world-space meters (zero stretching on any building size!) with ground-level AO.
 
 uniform bool use_pbr_tex = false;
+uniform bool has_pbr_detail = true;
 uniform bool has_emission = false;
 uniform float tile_size = 14.0;
 uniform sampler2D tex_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -49,8 +50,8 @@ void fragment() {
 			// Razor-sharp photographic PBR facade + Zero-Cost Ground Contact AO + Grazing Fresnel Sky Reflection on Glass!
 			vec2 uv = vec2(horiz / tile_size, -world_pos.y / tile_size);
 			vec3 alb = texture(tex_albedo, uv).rgb;
-			float rgh = texture(tex_roughness, uv).r;
-			float met = texture(tex_metalness, uv).r;
+			float rgh = has_pbr_detail ? texture(tex_roughness, uv).r : 0.42;
+			float met = has_pbr_detail ? texture(tex_metalness, uv).r : 0.18;
 
 			// Free Contact Ambient Occlusion at sidewalk base (anchors buildings realistically without heavy SSAO!)
 			alb *= mix(0.60, 1.0, ground_ao);

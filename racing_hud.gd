@@ -96,6 +96,7 @@ var _tune_btns: Array[Button] = []
 var _fia_panel: Control = null
 var _mirror_panel: PanelContainer = null
 var _mirror_vp: SubViewport = null
+var _mirror_accum: float = 0.0
 var mirror_cam: Camera3D = null
 var _flash_rect: ColorRect = null
 var _flash_alpha: float = 0.0
@@ -235,6 +236,12 @@ func _process(delta: float) -> void:
 		_flash_alpha = maxf(0.0, _flash_alpha - delta * 3.8)
 		_flash_rect.color.a = _flash_alpha
 		_flash_rect.visible = _flash_alpha > 0.01
+	# Throttle Rear-View Mirror SubViewport to 15 FPS only while HUD & mirror are visible (saves ~50% GPU/CPU!)
+	if _mirror_vp and _hud_root and _hud_root.visible and _mirror_panel and _mirror_panel.visible:
+		_mirror_accum += delta
+		if _mirror_accum >= 0.066:
+			_mirror_accum = 0.0
+			_mirror_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _build_cinematic_post_fx() -> void:
 	# On-demand post-FX overlay: HIDDEN during normal dry driving (0% GPU cost & 100% native sharpness!),
@@ -266,7 +273,7 @@ func _make_card_style(accent_col: Color, bg_alpha: float = 0.88) -> StyleBoxFlat
 	sb.content_margin_top = 18
 	sb.content_margin_bottom = 18
 	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
-	sb.shadow_size = 14
+	sb.shadow_size = 0 if OS.has_feature("web") else 14
 	return sb
 
 func _make_pro_button_style(bg_col: Color, border_col: Color, bottom_accent: int = 1) -> StyleBoxFlat:
@@ -1251,8 +1258,8 @@ func _build_racing_hud() -> void:
 	_mirror_panel.add_child(svc)
 
 	_mirror_vp = SubViewport.new()
-	_mirror_vp.size = Vector2i(300, 74)
-	_mirror_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED if OS.has_feature("web") else SubViewport.UPDATE_ALWAYS
+	_mirror_vp.size = Vector2i(240, 60)
+	_mirror_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_mirror_vp.msaa_3d = Viewport.MSAA_DISABLED
 	if OS.has_feature("web"):
 		_mirror_panel.visible = false
@@ -1260,7 +1267,7 @@ func _build_racing_hud() -> void:
 
 	mirror_cam = Camera3D.new()
 	mirror_cam.fov = 68.0
-	mirror_cam.far = 320.0
+	mirror_cam.far = 220.0
 	_mirror_vp.add_child(mirror_cam)
 
 	# Speed-Trap Radar White Camera Flash Overlay
@@ -1952,7 +1959,10 @@ func toggle_mirror() -> void:
 	if _mirror_panel:
 		_mirror_panel.visible = not _mirror_panel.visible
 		if _mirror_vp:
-			_mirror_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if _mirror_panel.visible else SubViewport.UPDATE_DISABLED
+			_mirror_vp.render_target_update_mode = SubViewport.UPDATE_ONCE if _mirror_panel.visible else SubViewport.UPDATE_DISABLED
+
+func is_mirror_visible() -> bool:
+	return _hud_root != null and _hud_root.visible and _mirror_panel != null and _mirror_panel.visible
 
 func trigger_camera_flash() -> void:
 	_flash_alpha = 0.62
@@ -2386,11 +2396,10 @@ func update_telemetry(pos_rank: int, total_cars: int, lap: int, total_laps: int,
 		target_lines = maxf(target_lines, 0.76)
 	_speed_intensity = lerpf(_speed_intensity, target_lines, 0.18)
 	_nitro_fx = lerpf(_nitro_fx, 1.0 if boosting else 0.0, 0.16)
-	if _post_mat:
+	# Avoid full-screen 1080p CanvasItem redraws at >220 km/h (prevents high-speed stutter!)
+	if _post_mat and _post_rect and _post_rect.visible:
 		_post_mat.set_shader_parameter("speed_amount", _speed_intensity)
 		_post_mat.set_shader_parameter("nitro_amount", _nitro_fx)
-	if _speed_overlay and not OS.has_feature("web"):
-		_speed_overlay.queue_redraw()
 
 	if _drift_lbl:
 		if boosting:

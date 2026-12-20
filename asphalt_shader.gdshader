@@ -38,25 +38,20 @@ void fragment() {
 	float u = UV.x;
 	float v = UV.y;
 
-	float h_c = asphalt_height(vec2(u, v));
-	float h_x = asphalt_height(vec2(u + 0.0012, v));
-	float h_y = asphalt_height(vec2(u, v + 0.018));
-
 	float macro = noise(vec2(u * 9.0, v * 0.16));
-	float wear = noise(vec2(u * 32.0, v * 0.85));
 
 	// Declare sidewalk mask FIRST so all asphalt layers can cleanly exclude sidewalks!
 	float is_sidewalk = clamp(step(u, 0.105) + step(0.895, u), 0.0, 1.0);
 
 	// Rich, deep charcoal-black motorsport tarmac (zero white glare, crisp contrast for lane markings & LED lights!)
 	vec2 tex_uv = vec2(u * 4.5, v * 0.30);
-	vec3 tarmac = vec3(0.11, 0.115, 0.125);
+	vec3 tarmac = vec3(0.20, 0.21, 0.23);
 	float pbr_rough = 0.72;
 	if (use_pbr_tex) {
-		tarmac = texture(tex_albedo, tex_uv).rgb * mix(0.62, 0.44, wetness);
+		tarmac = texture(tex_albedo, tex_uv).rgb * mix(0.86, 0.68, wetness);
 		pbr_rough = clamp(texture(tex_roughness, tex_uv).r, 0.48, 0.86);
 	} else {
-		tarmac *= mix(1.0, 0.70, wetness);
+		tarmac *= mix(1.0, 0.78, wetness);
 	}
 	// Realistic subtle dark tire-wear tracks along left & right driving lanes
 	float track_l = smoothstep(0.12, 0.02, abs(u - 0.31));
