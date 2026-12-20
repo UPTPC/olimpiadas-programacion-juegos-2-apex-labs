@@ -2533,7 +2533,7 @@ func _format_records() -> String:
 	return out.strip_edges()
 
 # ============================================================
-# MANDO TÁCTIL MULTI-TOUCH PRO ESTILO PS5 (VOLANTE DESLIZABLE + GATILLOS + DIAMANTE)
+# CONTROLES TÁCTILES REALISTAS DE SUPERDEPORTIVO (FLECHAS + PEDALES GT3 DE ALUMINIO)
 # ============================================================
 var _touch_root: Control = null
 var _touch_state: Dictionary = {"left": false, "right": false, "gas": false, "brake": false, "nitro": false, "drift": false}
@@ -2542,6 +2542,7 @@ var _touch_auto_gas: bool = false
 var _steer_finger_id: int = -1
 var _steer_pad: Control = null
 var _pad_fingers: Dictionary = {} # key_name -> Array[int] active touch finger IDs
+var _pad_controls: Dictionary = {} # key_name -> Control to queue_redraw on press/release
 
 func _emit_touch_state() -> void:
 	touch_input_changed.emit(
@@ -2565,7 +2566,148 @@ func _set_pad_finger(key_name: String, finger_id: int, pressed: bool) -> void:
 	else:
 		arr.erase(finger_id)
 	_touch_state[key_name] = not arr.is_empty()
+	if _pad_controls.has(key_name):
+		var c: Control = _pad_controls[key_name] as Control
+		if c and is_instance_valid(c):
+			c.queue_redraw()
 	_emit_touch_state()
+
+func _attach_multitouch(ctrl: Control, key_name: String) -> void:
+	_pad_controls[key_name] = ctrl
+	ctrl.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventScreenTouch:
+			var te := ev as InputEventScreenTouch
+			_set_pad_finger(key_name, te.index, te.pressed)
+		elif ev is InputEventMouseButton:
+			var mb := ev as InputEventMouseButton
+			if mb.button_index == MOUSE_BUTTON_LEFT:
+				_set_pad_finger(key_name, -100, mb.pressed)
+	)
+	ctrl.mouse_exited.connect(func():
+		if _pad_fingers.has(key_name) and (_pad_fingers[key_name] as Array).has(-100):
+			_set_pad_finger(key_name, -100, false)
+	)
+
+func _make_steer_arrow_pad(is_left: bool, key_name: String, al: float, ar: float, at: float, ab: float) -> Control:
+	var ctrl := Control.new()
+	ctrl.name = "SteerLeftArrow" if is_left else "SteerRightArrow"
+	ctrl.anchor_left = al; ctrl.anchor_right = ar
+	ctrl.anchor_top = at; ctrl.anchor_bottom = ab
+	ctrl.offset_left = 0; ctrl.offset_right = 0; ctrl.offset_top = 0; ctrl.offset_bottom = 0
+	ctrl.mouse_filter = Control.MOUSE_FILTER_STOP
+	_attach_multitouch(ctrl, key_name)
+	ctrl.draw.connect(func():
+		var sz: Vector2 = ctrl.size
+		if sz.x < 12.0 or sz.y < 12.0:
+			return
+		var pressed: bool = bool(_touch_state.get(key_name, false))
+		var press_y: float = 3.0 if pressed else 0.0
+		var pad_r := Rect2(Vector2(2.0, 2.0 + press_y), Vector2(sz.x - 4.0, sz.y - 6.0))
+		# Sombra y cuerpo metálico oscuro estilo volante/consola deportiva
+		ctrl.draw_rect(Rect2(pad_r.position + Vector2(0, 4.0), pad_r.size), Color(0.0, 0.0, 0.0, 0.48), true)
+		var bg_col := Color(0.10, 0.28, 0.44, 0.90) if pressed else Color(0.08, 0.10, 0.14, 0.78)
+		ctrl.draw_rect(pad_r, bg_col, true)
+		# Franja superior metálica biselada
+		ctrl.draw_rect(Rect2(pad_r.position + Vector2(3, 3), Vector2(pad_r.size.x - 6, pad_r.size.y * 0.26)), Color(0.85, 0.92, 1.0, 0.12 if not pressed else 0.22), true)
+		# Borde metálico / LED cian
+		var rim_col := Color(0.32, 0.92, 1.0, 1.0) if pressed else Color(0.58, 0.68, 0.80, 0.80)
+		ctrl.draw_rect(pad_r, rim_col, false, 2.8 if pressed else 2.0)
+		# Barra LED superior indicadora de giro
+		var led_w: float = pad_r.size.x * 0.46
+		var led_x: float = pad_r.position.x + (pad_r.size.x - led_w) * 0.5
+		ctrl.draw_rect(Rect2(Vector2(led_x, pad_r.position.y + 6.0), Vector2(led_w, 4.0)), Color(0.24, 0.92, 1.0, 1.0) if pressed else Color(0.30, 0.55, 0.75, 0.55), true)
+		# Flecha vectorial deportiva (gruesa y nítida)
+		var cx: float = pad_r.position.x + pad_r.size.x * 0.5
+		var cy: float = pad_r.position.y + pad_r.size.y * 0.54
+		var aw: float = minf(pad_r.size.x, pad_r.size.y) * 0.30
+		var ah: float = minf(pad_r.size.x, pad_r.size.y) * 0.28
+		var dir_x: float = -1.0 if is_left else 1.0
+		var arrow_pts := PackedVector2Array([
+			Vector2(cx + dir_x * aw, cy),
+			Vector2(cx - dir_x * aw * 0.15, cy - ah),
+			Vector2(cx - dir_x * aw * 0.15, cy - ah * 0.44),
+			Vector2(cx - dir_x * aw * 0.92, cy - ah * 0.44),
+			Vector2(cx - dir_x * aw * 0.92, cy + ah * 0.44),
+			Vector2(cx - dir_x * aw * 0.15, cy + ah * 0.44),
+			Vector2(cx - dir_x * aw * 0.15, cy + ah),
+		])
+		var arrow_col := Color(0.95, 0.99, 1.0, 1.0) if pressed else Color(0.86, 0.92, 0.98, 0.92)
+		ctrl.draw_colored_polygon(arrow_pts, arrow_col)
+	)
+	return ctrl
+
+func _make_car_pedal(is_gas: bool, key_name: String, al: float, ar: float, at: float, ab: float) -> Control:
+	var ctrl := Control.new()
+	ctrl.name = "RealGasPedal" if is_gas else "RealBrakePedal"
+	ctrl.anchor_left = al; ctrl.anchor_right = ar
+	ctrl.anchor_top = at; ctrl.anchor_bottom = ab
+	ctrl.offset_left = 0; ctrl.offset_right = 0; ctrl.offset_top = 0; ctrl.offset_bottom = 0
+	ctrl.mouse_filter = Control.MOUSE_FILTER_STOP
+	_attach_multitouch(ctrl, key_name)
+	ctrl.draw.connect(func():
+		var sz: Vector2 = ctrl.size
+		if sz.x < 14.0 or sz.y < 14.0:
+			return
+		var pressed: bool = bool(_touch_state.get(key_name, false))
+		var press_shift: float = 6.0 if pressed else 0.0
+		var accent: Color = Color(0.18, 0.95, 0.56, 1.0) if is_gas else Color(1.0, 0.24, 0.26, 1.0)
+
+		# Brazo metálico superior del pedal (como un pedal real colgado del tablero)
+		var arm_w: float = sz.x * 0.22
+		var arm_x: float = (sz.x - arm_w) * 0.5
+		ctrl.draw_rect(Rect2(Vector2(arm_x, 0.0), Vector2(arm_w, sz.y * 0.16 + press_shift)), Color(0.20, 0.23, 0.28, 0.90), true)
+		ctrl.draw_rect(Rect2(Vector2(arm_x + 2.0, 0.0), Vector2(arm_w * 0.35, sz.y * 0.16 + press_shift)), Color(0.68, 0.74, 0.82, 0.45), true)
+
+		# Placa principal del pedal de aluminio cepillado GT3
+		var pad_top: float = sz.y * 0.10 + press_shift
+		var pad_h: float = sz.y - pad_top - 4.0
+		var pad_x: float = sz.x * (0.10 if is_gas else 0.04)
+		var pad_w: float = sz.x - pad_x * 2.0
+		var pad_r := Rect2(Vector2(pad_x, pad_top), Vector2(pad_w, maxf(pad_h, 20.0)))
+
+		# Sombra debajo del pedal (se acorta al pisarlo)
+		if not pressed:
+			ctrl.draw_rect(Rect2(pad_r.position + Vector2(3.0, 6.0), pad_r.size), Color(0.0, 0.0, 0.0, 0.55), true)
+
+		# Base de goma oscura antideslizante + placa aluminio cepillado
+		var metal_col := Color(0.62, 0.68, 0.76, 0.94) if not pressed else Color(0.46, 0.54, 0.64, 0.96)
+		ctrl.draw_rect(pad_r, Color(0.10, 0.11, 0.14, 0.92), true)
+		var plate := Rect2(pad_r.position + Vector2(4.0, 4.0), pad_r.size - Vector2(8.0, 8.0))
+		ctrl.draw_rect(plate, metal_col, true)
+		# Reflejo metálico diagonal/vertical
+		ctrl.draw_rect(Rect2(plate.position, Vector2(plate.size.x * 0.42, plate.size.y)), Color(0.92, 0.96, 1.0, 0.22), true)
+
+		# Borde LED deportivo (verde al acelerar, rojo al frenar)
+		ctrl.draw_rect(pad_r, accent if pressed else Color(0.84, 0.89, 0.95, 0.78), false, 3.0 if pressed else 2.0)
+
+		# Barra LED indicadora en el tope del pedal
+		ctrl.draw_rect(Rect2(plate.position + Vector2(6.0, 5.0), Vector2(plate.size.x - 12.0, 5.0)), accent if pressed else Color(accent.r, accent.g, accent.b, 0.50), true)
+
+		# Estrías de goma antideslizante y orificios deportivos perforados GT3
+		var rows: int = 5 if is_gas else 3
+		var start_y: float = plate.position.y + 18.0
+		var usable_h: float = maxf(plate.size.y - 44.0, 20.0)
+		var step_y: float = usable_h / float(rows)
+		for i in range(rows):
+			var ry: float = start_y + float(i) * step_y + step_y * 0.35
+			# Banda de goma negra antideslizante
+			ctrl.draw_rect(Rect2(Vector2(plate.position.x + 8.0, ry - 3.0), Vector2(plate.size.x - 16.0, 6.0)), Color(0.10, 0.12, 0.15, 0.90), true)
+			# Orificios metálicos de competición
+			var cols: int = 2 if is_gas else 3
+			for c_idx in range(cols):
+				var hx: float = plate.position.x + plate.size.x * (float(c_idx + 1) / float(cols + 1))
+				var hy: float = ry + step_y * 0.42
+				if hy < plate.position.y + plate.size.y - 24.0:
+					ctrl.draw_circle(Vector2(hx, hy), 3.6, Color(0.12, 0.14, 0.18, 0.95))
+					ctrl.draw_arc(Vector2(hx, hy), 3.6, 0.0, TAU, 12, Color(0.88, 0.93, 0.98, 0.55), 1.0, true)
+
+		# Etiqueta limpia en la base del pedal
+		var lbl_txt: String = "ACEL" if is_gas else "FRENO"
+		var fnt: Font = AAAType.get_bold_font()
+		var txt_col := accent if pressed else Color(0.08, 0.10, 0.14, 0.95)
+		ctrl.draw_string(fnt, Vector2(plate.position.x, plate.position.y + plate.size.y - 6.0), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, plate.size.x, 12, txt_col)
+	)
+	return ctrl
 
 func _make_ps5_pad(label_txt: String, sub_txt: String, accent: Color, key_name: String, al: float, ar: float, at: float, ab: float, is_circle: bool = false, is_trigger: bool = false, on_click_cb: Callable = Callable()) -> Button:
 	var btn := Button.new()
@@ -2576,26 +2718,24 @@ func _make_ps5_pad(label_txt: String, sub_txt: String, accent: Color, key_name: 
 	btn.anchor_top = at; btn.anchor_bottom = ab
 	btn.offset_left = 0; btn.offset_right = 0; btn.offset_top = 0; btn.offset_bottom = 0
 	btn.add_theme_font_override("font", AAAType.get_bold_font())
-	btn.add_theme_font_size_override("font_size", 16 if (is_circle and not sub_txt.is_empty()) else (22 if is_circle else (14 if is_trigger else 24)))
+	btn.add_theme_font_size_override("font_size", 14 if (is_circle and not sub_txt.is_empty()) else (18 if is_circle else 14))
 	btn.add_theme_color_override("font_color", accent if is_circle else Color(0.95, 0.97, 1.0))
 
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.07, 0.085, 0.125, 0.74) if not is_trigger else Color(0.13, 0.155, 0.22, 0.80)
+	sb.bg_color = Color(0.07, 0.085, 0.125, 0.78)
 	sb.border_width_left = 2; sb.border_width_right = 2
-	sb.border_width_top = 3 if is_trigger else 2
-	sb.border_width_bottom = 2
-	sb.border_color = Color(accent.r, accent.g, accent.b, 0.90)
-	var rad: int = 52 if is_circle else (22 if is_trigger else 16)
+	sb.border_width_top = 2; sb.border_width_bottom = 2
+	sb.border_color = Color(accent.r, accent.g, accent.b, 0.92)
+	var rad: int = 52 if is_circle else 14
 	sb.corner_radius_top_left = rad; sb.corner_radius_top_right = rad
-	sb.corner_radius_bottom_left = 10 if is_trigger else rad
-	sb.corner_radius_bottom_right = 10 if is_trigger else rad
-	sb.shadow_color = Color(accent.r, accent.g, accent.b, 0.25)
+	sb.corner_radius_bottom_left = rad; sb.corner_radius_bottom_right = rad
+	sb.shadow_color = Color(accent.r, accent.g, accent.b, 0.28)
 	sb.shadow_size = 7
 	btn.add_theme_stylebox_override("normal", sb)
 	btn.add_theme_stylebox_override("hover", sb)
 
 	var sb_p := sb.duplicate() as StyleBoxFlat
-	sb_p.bg_color = Color(accent.r, accent.g, accent.b, 0.52)
+	sb_p.bg_color = Color(accent.r, accent.g, accent.b, 0.55)
 	sb_p.border_color = Color(1.0, 1.0, 1.0, 1.0)
 	sb_p.shadow_size = 14
 	btn.add_theme_stylebox_override("pressed", sb_p)
@@ -2616,79 +2756,6 @@ func _make_ps5_pad(label_txt: String, sub_txt: String, accent: Color, key_name: 
 		)
 	return btn
 
-func _draw_ps5_steer_pad() -> void:
-	if not _steer_pad:
-		return
-	var sz: Vector2 = _steer_pad.size
-	if sz.x < 10.0 or sz.y < 10.0:
-		return
-	var bg := Color(0.07, 0.085, 0.125, 0.72)
-	var rim := Color(0.24, 0.62, 1.0, 0.92)
-	var r := Rect2(Vector2.ZERO, sz)
-	_steer_pad.draw_rect(r, bg, true)
-	_steer_pad.draw_rect(r, rim, false, 2.5)
-	# Center track rail
-	var cy: float = sz.y * 0.5
-	_steer_pad.draw_line(Vector2(sz.x * 0.14, cy), Vector2(sz.x * 0.86, cy), Color(0.28, 0.36, 0.48, 0.65), 4.0, true)
-	# Center notch
-	_steer_pad.draw_line(Vector2(sz.x * 0.5, cy - 10.0), Vector2(sz.x * 0.5, cy + 10.0), Color(0.55, 0.72, 0.95, 0.60), 2.0, true)
-	# Left & Right directional chevrons
-	var l_col := Color(0.32, 0.88, 1.0, 1.0) if _touch_steer_analog < -0.15 else Color(0.62, 0.72, 0.86, 0.72)
-	var r_col := Color(0.32, 0.88, 1.0, 1.0) if _touch_steer_analog > 0.15 else Color(0.62, 0.72, 0.86, 0.72)
-	var fnt: Font = AAAType.get_bold_font()
-	_steer_pad.draw_string(fnt, Vector2(sz.x * 0.12, cy + 9.0), "◀", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, l_col)
-	_steer_pad.draw_string(fnt, Vector2(sz.x * 0.78, cy + 9.0), "▶", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, r_col)
-	_steer_pad.draw_string(fnt, Vector2(sz.x * 0.25, sz.y - 8.0), "DESLIZA PARA GIRAR", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.66, 0.76, 0.88, 0.78))
-	# Glowing DualSense analog thumbstick knob
-	var knob_x: float = clampf(sz.x * (0.5 + _touch_steer_analog * 0.34), sz.x * 0.16, sz.x * 0.84)
-	var knob_c := Vector2(knob_x, cy)
-	var knob_r: float = minf(sz.y * 0.28, 28.0)
-	_steer_pad.draw_circle(knob_c, knob_r + 4.0, Color(0.20, 0.62, 1.0, 0.28 if absf(_touch_steer_analog) > 0.05 else 0.12))
-	_steer_pad.draw_circle(knob_c, knob_r, Color(0.14, 0.18, 0.26, 0.95))
-	_steer_pad.draw_arc(knob_c, knob_r, 0.0, TAU, 24, Color(0.32, 0.82, 1.0, 0.98) if absf(_touch_steer_analog) > 0.05 else Color(0.75, 0.84, 0.96, 0.80), 2.5, true)
-
-func _handle_steer_pad_input(ev: InputEvent) -> void:
-	if not _steer_pad:
-		return
-	var w: float = maxf(_steer_pad.size.x, 1.0)
-	if ev is InputEventScreenTouch:
-		var te := ev as InputEventScreenTouch
-		if te.pressed:
-			_steer_finger_id = te.index
-			var norm: float = clampf((te.position.x / w) * 2.0 - 1.0, -1.0, 1.0)
-			_touch_steer_analog = norm
-			_emit_touch_state()
-			_steer_pad.queue_redraw()
-		elif te.index == _steer_finger_id:
-			_steer_finger_id = -1
-			_touch_steer_analog = 0.0
-			_emit_touch_state()
-			_steer_pad.queue_redraw()
-	elif ev is InputEventScreenDrag:
-		var de := ev as InputEventScreenDrag
-		if de.index == _steer_finger_id or _steer_finger_id == -1:
-			_steer_finger_id = de.index
-			var norm: float = clampf((de.position.x / w) * 2.0 - 1.0, -1.0, 1.0)
-			_touch_steer_analog = norm
-			_emit_touch_state()
-			_steer_pad.queue_redraw()
-	elif ev is InputEventMouseButton:
-		var mb := ev as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_LEFT:
-			if mb.pressed:
-				_steer_finger_id = -99
-				_touch_steer_analog = clampf((mb.position.x / w) * 2.0 - 1.0, -1.0, 1.0)
-			else:
-				_steer_finger_id = -1
-				_touch_steer_analog = 0.0
-			_emit_touch_state()
-			_steer_pad.queue_redraw()
-	elif ev is InputEventMouseMotion and _steer_finger_id == -99:
-		var mm := ev as InputEventMouseMotion
-		_touch_steer_analog = clampf((mm.position.x / w) * 2.0 - 1.0, -1.0, 1.0)
-		_emit_touch_state()
-		_steer_pad.queue_redraw()
-
 func _build_mobile_touch_controls() -> void:
 	var show_by_default: bool = DisplayServer.is_touchscreen_available()
 	var show_toggle_bar: bool = OS.has_feature("web") or show_by_default
@@ -2700,32 +2767,24 @@ func _build_mobile_touch_controls() -> void:
 	_touch_root.visible = show_by_default
 	_hud_root.add_child(_touch_root)
 
-	var ps_blue := Color(0.24, 0.62, 1.0, 0.95)
-	var ps_pink := Color(0.96, 0.42, 0.72, 0.95)
-	var ps_red  := Color(1.0, 0.32, 0.34, 0.95)
+	var ps_blue := Color(0.20, 0.82, 1.0, 0.96)
+	var ps_amb  := Color(1.0, 0.68, 0.18, 0.96)
 	var ps_grn  := Color(0.22, 0.92, 0.62, 0.95)
 	var ps_wht  := Color(0.86, 0.90, 0.96, 0.92)
 
-	# === LADO IZQUIERDO: GATILLO L2 (FRENO) SOBRE TELEMETRÍA + STICK ANALÓGICO A LA DERECHA DEL MINIMAPA ===
-	_touch_root.add_child(_make_ps5_pad("L2", "FRENO", ps_red, "brake", 0.015, 0.125, 0.42, 0.54, false, true))
+	# === LADO IZQUIERDO: FLECHAS DE DIRECCIÓN DEPORTIVAS (◀ IZQUIERDA · DERECHA ▶) ===
+	_touch_root.add_child(_make_steer_arrow_pad(true,  "left",  0.025, 0.145, 0.72, 0.94))
+	_touch_root.add_child(_make_steer_arrow_pad(false, "right", 0.160, 0.280, 0.72, 0.94))
 
-	_steer_pad = Control.new()
-	_steer_pad.name = "DualSenseAnalogSteerPad"
-	_steer_pad.anchor_left = 0.140; _steer_pad.anchor_right = 0.355
-	_steer_pad.anchor_top = 0.72; _steer_pad.anchor_bottom = 0.96
-	_steer_pad.mouse_filter = Control.MOUSE_FILTER_STOP
-	_steer_pad.draw.connect(_draw_ps5_steer_pad)
-	_steer_pad.gui_input.connect(_handle_steer_pad_input)
-	_touch_root.add_child(_steer_pad)
+	# === LADO DERECHO: PEDALES REALISTAS GT3 (FRENO A LA IZQ · ACELERADOR LARGO A LA DER) ===
+	_touch_root.add_child(_make_car_pedal(false, "brake", 0.735, 0.840, 0.73, 0.95))
+	_touch_root.add_child(_make_car_pedal(true,  "gas",   0.858, 0.972, 0.61, 0.95))
 
-	# === LADO DERECHO: GATILLO R2 (ACELERAR) + BOTONES SIN SOLAPAR VELOCÍMETRO NI NITRO ===
-	_touch_root.add_child(_make_ps5_pad("R2", "ACELERAR", ps_grn, "gas", 0.855, 0.985, 0.38, 0.51, false, true))
-
-	# Botones ergonómicos ubicados por encima y a la izquierda del tacómetro
-	_touch_root.add_child(_make_ps5_pad("△", "CÁM",    ps_grn,  "",      0.820, 0.895, 0.53, 0.64, true, false, func(): touch_cam_requested.emit()))
-	_touch_root.add_child(_make_ps5_pad("□", "PISTA",  ps_pink, "",      0.735, 0.810, 0.61, 0.72, true, false, func(): touch_reset_requested.emit()))
-	_touch_root.add_child(_make_ps5_pad("○", "DRIFT",  ps_red,  "drift", 0.905, 0.980, 0.61, 0.72, true, false))
-	_touch_root.add_child(_make_ps5_pad("✕", "NITRO",  ps_blue, "nitro", 0.645, 0.765, 0.76, 0.95, true, false))
+	# === BOTONES DEPORTIVOS SECUNDARIOS (NITRO · DRIFT · CÁMARA · PISTA) ===
+	_touch_root.add_child(_make_ps5_pad("N2O",   "NITRO", ps_blue, "nitro", 0.875, 0.968, 0.43, 0.57, true, false))
+	_touch_root.add_child(_make_ps5_pad("DRIFT", "",      ps_amb,  "drift", 0.755, 0.842, 0.54, 0.68, true, false))
+	_touch_root.add_child(_make_ps5_pad("CÁM",   "",      ps_wht,  "",      0.025, 0.105, 0.59, 0.68, false, false, func(): touch_cam_requested.emit()))
+	_touch_root.add_child(_make_ps5_pad("PISTA", "",      ps_wht,  "",      0.118, 0.205, 0.59, 0.68, false, false, func(): touch_reset_requested.emit()))
 
 	# === BARRA SUPERIOR ESTILO MANDO: DEBAJO DE LA BARRA GT3 (SIN SOLAPAMIENTO) ===
 	var top_bar := HBoxContainer.new()

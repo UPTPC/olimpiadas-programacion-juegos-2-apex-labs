@@ -1269,13 +1269,13 @@ func _apply_web_auto_tier(tier: int) -> void:
 		use_shadow = true
 	elif _web_auto_tier >= 1:
 		# AUTO MEDIO WEB (PC fallback / Móvil gama alta): nítido + rápido sin sombras/MSAA
-		sc = 0.78 if _is_mobile_web else 0.85
-		far_d = 340.0 if _is_mobile_web else 460.0
+		sc = 0.96 if _is_mobile_web else 0.85
+		far_d = 380.0 if _is_mobile_web else 460.0
 		use_glow = not _is_mobile_web
 	else:
-		# AUTO LIGERO WEB (Móvil rápido / iGPU débil): arranque y FPS máximos!
-		sc = 0.60 if _is_mobile_web else 0.68
-		far_d = 280.0 if _is_mobile_web else 360.0
+		# AUTO LIGERO WEB (Móvil nítido y rápido / iGPU débil): cero borroso + FPS altos!
+		sc = 0.86 if _is_mobile_web else 0.68
+		far_d = 320.0 if _is_mobile_web else 360.0
 
 	if vp:
 		vp.msaa_3d = Viewport.MSAA_2X if use_msaa else Viewport.MSAA_DISABLED
