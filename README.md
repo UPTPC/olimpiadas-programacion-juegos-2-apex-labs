@@ -13,8 +13,9 @@ Simulador de carreras urbano 3D desarrollado en **Godot 4.7** (Forward+ en escri
 # Despliegue
 - **Repositorio oficial:** https://github.com/UPTPC/olimpiadas-programacion-juegos-2-apex-labs
 - **Olimpiada:** Olimpiadas de Programación de Juegos 2027
-- **Rama de despliegue en tiempo real:** `produccion`
-- **URL de despliegue en vivo (Vercel):** https://buildweb-iota.vercel.app
+- **Rama de despliegue en tiempo real:** `produccion` (GitHub Pages → itch.io)
+- **URL de despliegue en vivo (itch.io):** https://oviedodeivis194-debug.itch.io/apex-velocity-grand-prix
+- **URL oficial GitHub Pages (UPTPC):** https://uptpc.github.io/olimpiadas-programacion-juegos-2-apex-labs/
 
 # Tecnologia Utilizada
 - **Motor 3D:** Godot Engine 4.7 (`Forward+` en escritorio / `GL Compatibility · WebGL2` en navegador)
@@ -22,7 +23,7 @@ Simulador de carreras urbano 3D desarrollado en **Godot 4.7** (Forward+ en escri
 - **Física 3D:** Jolt Physics
 - **Audio:** Síntesis procedural en tiempo real (V10/V12/V8, Turbo BOV, Doppler, sirena, música dinámica) + efectos UI WAV
 - **Red / Multijugador:** ENet UDP (LAN / Online en escritorio)
-- **Despliegue Web:** HTML5 / WebAssembly / WebGL2 hospedado en Vercel (`vercel.json`)
+- **Despliegue Web:** HTML5 / WebAssembly / WebGL2 hospedado en **itch.io** con entrada oficial desde **GitHub Pages** (`produccion`)
 
 ---
 
@@ -84,13 +85,13 @@ Simulador de carreras urbano 3D desarrollado en **Godot 4.7** (Forward+ en escri
 ## Ejecución y Despliegue
 
 1. **En Navegador Web (Producción en Vivo):**
-   - Abre directamente https://buildweb-iota.vercel.app (WebGL2 / GL Compatibility, sin instalación).
+   - Abre directamente https://oviedodeivis194-debug.itch.io/apex-velocity-grand-prix (o la URL oficial de GitHub Pages https://uptpc.github.io/olimpiadas-programacion-juegos-2-apex-labs/, WebGL2 / GL Compatibility, sin instalación).
 2. **En Escritorio (Godot 4.7+):**
    - Clona el repositorio, abre `project.godot` en Godot 4 y presiona **`F5`**.
    - El perfil por defecto (`ALTO OPTIMIZADO iGPU`) corre fluido sin GPU dedicada; con **`[F2]`** puedes alternar entre `ALTO iGPU`, `ULTRA (SSR+SSAO)`, `MEDIO` y `ULTRA-LIGERO`.
-3. **Exportación Web para Vercel (`produccion`):**
+3. **Exportación Web para itch.io (`produccion`):**
    - `project.godot` incluye `renderer/rendering_method.web="gl_compatibility"`.
-   - Exporta desde **Proyecto → Exportar → Web** usando `export_presets.cfg` hacia `build_web/index.html` y despliega junto a `vercel.json` en Vercel.
+   - Exporta desde **Proyecto → Exportar → Web** usando `export_presets.cfg` hacia `build_web/index.html`, comprime los archivos exportados en un `.zip` y súbelo como proyecto HTML5 en **itch.io**.
 
 ---
 
