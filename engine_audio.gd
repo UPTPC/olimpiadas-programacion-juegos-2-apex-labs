@@ -192,15 +192,15 @@ func trigger_backfire() -> void:
 func trigger_bov() -> void:
 	_play_one_shot(_bov_wav, -10.0, randf_range(0.92, 1.12))
 
-func trigger_fia_beep(is_go: bool = false) -> void:
-	_play_one_shot(_beep_hi_wav if is_go else _beep_lo_wav, -8.0, 1.0)
+func trigger_fia_beep(_is_go: bool = false) -> void:
+	pass # Solo sonidos reales del carro
 
 func trigger_impact(intensity: float = 0.85) -> void:
 	var v_db: float = lerpf(-14.0, -3.0, clampf(intensity, 0.15, 1.0))
 	_play_one_shot(_impact_wav, v_db, randf_range(0.85, 1.08))
 
 func trigger_thunder() -> void:
-	_play_one_shot(_impact_wav, -8.0, 0.38)
+	pass # Solo sonidos reales del carro
 
 func trigger_whoosh(intensity: float = 0.85) -> void:
 	_play_one_shot(_bov_wav, lerpf(-16.0, -9.0, clampf(intensity, 0.25, 1.0)), 0.65)

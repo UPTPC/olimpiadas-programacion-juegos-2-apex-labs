@@ -160,7 +160,7 @@ func _process(delta: float) -> void:
 
 	if OS.has_feature("web"):
 		var web_t: float = float(get_meta("_web_anim_acc", 0.0)) + delta
-		if web_t < 0.10:
+		if web_t < 0.20:
 			set_meta("_web_anim_acc", web_t)
 			return
 		set_meta("_web_anim_acc", 0.0)

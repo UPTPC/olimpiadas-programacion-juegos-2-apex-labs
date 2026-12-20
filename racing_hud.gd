@@ -1073,11 +1073,12 @@ func _build_garage_login() -> void:
 	_lb_label.add_theme_color_override("font_color", Color(0.86, 0.88, 0.92))
 	page_info.add_child(_lb_label)
 
-	# Pinned Bottom CTA Button (ALWAYS visible regardless of monitor height!)
+	# Pinned Bottom CTA Button (GIANT, unmistakable on PC & Mobile!)
 	_start_cta_btn = Button.new()
 	_start_cta_btn.text = "INICIAR GRAN PREMIO  ·  3V · NORMAL"
-	_start_cta_btn.custom_minimum_size = Vector2(0, 48)
-	_start_cta_btn.add_theme_font_size_override("font_size", 15)
+	_start_cta_btn.custom_minimum_size = Vector2(0, 92)
+	_start_cta_btn.add_theme_font_override("font", AAAType.get_bold_font())
+	_start_cta_btn.add_theme_font_size_override("font_size", 32)
 	_start_cta_btn.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.84, 0.12, 0.14, 1.0), Color(0.96, 0.28, 0.28, 1.0)))
 	_start_cta_btn.add_theme_stylebox_override("hover", _make_pro_button_style(Color(0.96, 0.18, 0.18, 1.0), Color(1.0, 0.42, 0.42, 1.0)))
 	_start_cta_btn.pressed.connect(func():
@@ -1086,6 +1087,9 @@ func _build_garage_login() -> void:
 		emit_signal("race_started", driver_name, selected_paint, selected_underglow, selected_weather, selected_car, selected_difficulty, selected_laps, selected_track)
 	)
 	vbox.add_child(_start_cta_btn)
+
+	# Escalar masivamente TODAS las letras y botones en las 3 pestañas del Garaje para visibilidad perfecta
+	_enlarge_garage_ui(_garage_panel, title)
 
 	# Activate default highlights
 	_select_garage_tab(0)
@@ -1097,6 +1101,33 @@ func _build_garage_login() -> void:
 	_highlight_group(_lap_btns, 1)
 	_highlight_group(_finish_btns, selected_finish)
 	_refresh_start_cta()
+
+func _enlarge_garage_ui(node: Node, title_lbl: Label) -> void:
+	if node is Label:
+		var lbl := node as Label
+		if lbl == title_lbl:
+			lbl.add_theme_font_size_override("font_size", 52)
+		else:
+			var cur_sz: int = lbl.get_theme_font_size("font_size")
+			lbl.add_theme_font_size_override("font_size", maxi(cur_sz, 26))
+	elif node is Button:
+		var btn := node as Button
+		if btn == _start_cta_btn:
+			btn.custom_minimum_size.y = 92.0
+			btn.add_theme_font_size_override("font_size", 32)
+		else:
+			btn.custom_minimum_size.y = maxf(btn.custom_minimum_size.y, 72.0)
+			var cur_bsz: int = btn.get_theme_font_size("font_size")
+			btn.add_theme_font_size_override("font_size", maxi(cur_bsz, 24))
+	elif node is LineEdit:
+		var le := node as LineEdit
+		le.custom_minimum_size.y = maxf(le.custom_minimum_size.y, 64.0)
+		le.add_theme_font_size_override("font_size", 24)
+	elif node is ProgressBar:
+		var pb := node as ProgressBar
+		pb.custom_minimum_size.y = maxf(pb.custom_minimum_size.y, 26.0)
+	for ch in node.get_children():
+		_enlarge_garage_ui(ch, title_lbl)
 
 func _refresh_start_cta() -> void:
 	if not _start_cta_btn:
@@ -2955,8 +2986,8 @@ func _apply_responsive_layout() -> void:
 			_login_panel.anchor_left = 0.02; _login_panel.anchor_right = 0.98
 			_login_panel.anchor_top = 0.03; _login_panel.anchor_bottom = 0.97
 		if _garage_panel:
-			_garage_panel.anchor_left = 0.015; _garage_panel.anchor_right = 0.985
-			_garage_panel.anchor_top = 0.015; _garage_panel.anchor_bottom = 0.985
+			_garage_panel.anchor_left = 0.01; _garage_panel.anchor_right = 0.99
+			_garage_panel.anchor_top = 0.01; _garage_panel.anchor_bottom = 0.99
 		if _finish_panel:
 			_finish_panel.anchor_left = 0.04; _finish_panel.anchor_right = 0.96
 			_finish_panel.anchor_top = 0.08; _finish_panel.anchor_bottom = 0.92
@@ -2965,11 +2996,11 @@ func _apply_responsive_layout() -> void:
 			_pause_panel.anchor_top = 0.12; _pause_panel.anchor_bottom = 0.88
 	elif is_mobile_landscape:
 		if _login_panel:
-			_login_panel.anchor_left = 0.02; _login_panel.anchor_right = 0.70
+			_login_panel.anchor_left = 0.02; _login_panel.anchor_right = 0.78
 			_login_panel.anchor_top = 0.02; _login_panel.anchor_bottom = 0.98
 		if _garage_panel:
-			_garage_panel.anchor_left = 0.02; _garage_panel.anchor_right = 0.78
-			_garage_panel.anchor_top = 0.02; _garage_panel.anchor_bottom = 0.98
+			_garage_panel.anchor_left = 0.01; _garage_panel.anchor_right = 0.99
+			_garage_panel.anchor_top = 0.01; _garage_panel.anchor_bottom = 0.99
 		if _finish_panel:
 			_finish_panel.anchor_left = 0.10; _finish_panel.anchor_right = 0.90
 			_finish_panel.anchor_top = 0.06; _finish_panel.anchor_bottom = 0.94
@@ -2978,11 +3009,11 @@ func _apply_responsive_layout() -> void:
 			_pause_panel.anchor_top = 0.08; _pause_panel.anchor_bottom = 0.92
 	else:
 		if _login_panel:
-			_login_panel.anchor_left = 0.03; _login_panel.anchor_right = 0.48
-			_login_panel.anchor_top = 0.08; _login_panel.anchor_bottom = 0.92
+			_login_panel.anchor_left = 0.03; _login_panel.anchor_right = 0.54
+			_login_panel.anchor_top = 0.06; _login_panel.anchor_bottom = 0.94
 		if _garage_panel:
-			_garage_panel.anchor_left = 0.02; _garage_panel.anchor_right = 0.58
-			_garage_panel.anchor_top = 0.02; _garage_panel.anchor_bottom = 0.98
+			_garage_panel.anchor_left = 0.01; _garage_panel.anchor_right = 0.72
+			_garage_panel.anchor_top = 0.01; _garage_panel.anchor_bottom = 0.99
 		if _finish_panel:
 			_finish_panel.anchor_left = 0.28; _finish_panel.anchor_right = 0.72
 			_finish_panel.anchor_top = 0.18; _finish_panel.anchor_bottom = 0.82

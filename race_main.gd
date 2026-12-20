@@ -1270,12 +1270,12 @@ func _apply_web_auto_tier(tier: int) -> void:
 	elif _web_auto_tier >= 1:
 		# AUTO MEDIO WEB (PC fallback / Móvil gama alta): HiDPI súper nítido + rápido sin sombras/MSAA
 		sc = 0.84 if _is_mobile_web else 0.85
-		far_d = 380.0 if _is_mobile_web else 460.0
+		far_d = 320.0 if _is_mobile_web else 420.0
 		use_glow = not _is_mobile_web
 	else:
 		# AUTO LIGERO WEB (Móvil HiDPI nítido y rápido / iGPU débil): UI 100% Retina + 3D nítido y fluido!
 		sc = 0.72 if _is_mobile_web else 0.68
-		far_d = 320.0 if _is_mobile_web else 360.0
+		far_d = 260.0 if _is_mobile_web else 320.0
 
 	if vp:
 		vp.msaa_3d = Viewport.MSAA_2X if use_msaa else Viewport.MSAA_DISABLED
