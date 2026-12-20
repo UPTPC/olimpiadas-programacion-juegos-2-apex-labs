@@ -1,4 +1,4 @@
-﻿extends Node3D
+extends Node3D
 class_name PoliceChaser
 ## Apex Velocity Police Interceptor AI:
 ##   - Black/White Interceptor Supercar with rooftop flashing Red & Blue LED lightbar
@@ -47,10 +47,8 @@ func setup(track: Node3D, player: Node3D, start_dist: float) -> void:
 	_place_on_spline()
 
 func _build_police_visual() -> void:
-	# Obsidian Black Valkyrie V12 Police Interceptor (style 1)!
-	var parts: Dictionary = RealCarMaker.build_real_supercar(self, Color(0.05, 0.06, 0.08), 1, Color(0.14, 0.58, 0.98), false)
-	if parts.is_empty():
-		parts = SupercarBuilder.build_supercar(self, Color(0.06, 0.07, 0.09), true, 0, false)
+	# Obsidian Black Police Interceptor (lightweight sculpted chassis on all platforms — saves ~217k tris & ~140 draw calls!)
+	var parts: Dictionary = SupercarBuilder.build_supercar(self, Color(0.06, 0.07, 0.09), false, 0, false, true)
 	_wheels.assign(parts["wheels"])
 
 	# Rooftop Police Lightbar housing

@@ -10,7 +10,8 @@ var music_enabled: bool = true
 var racing_active: bool = false
 
 var _playback: AudioStreamGeneratorPlayback = null
-var _sample_rate: float = 22050.0
+var _sample_rate: float = 11025.0
+var _buf: PackedVector2Array = PackedVector2Array()
 var _t: float = 0.0
 var _bass_phase: float = 0.0
 var _arp_phase: float = 0.0
@@ -34,36 +35,41 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if not _playback:
 		return
-	var frames: int = _playback.get_frames_available()
+	var frames: int = mini(_playback.get_frames_available(), 384)
 	if frames <= 0:
 		return
+	if _buf.size() != frames:
+		_buf.resize(frames)
 	if not music_enabled or not racing_active:
-		for _i in range(frames):
-			_playback.push_frame(Vector2.ZERO)
+		_buf.fill(Vector2.ZERO)
+		_playback.push_buffer(_buf)
 		return
 
-	var step_dur: float = 0.1171875 # 128 BPM 16th-note
+	var inv_sr: float = 1.0 / _sample_rate
+	var inv_step: float = 1.0 / 0.1171875 # 128 BPM 16th-note
 	var inten: float = clampf(intensity, 0.0, 1.0)
+	var arp_mult: float = 1.0 if inten < 0.6 else 1.5
+	var arp_amp: float = 0.06 + inten * 0.09
 
-	for _i in range(frames):
-		_t += 1.0 / _sample_rate
-		var step_i: int = int(_t / step_dur)
+	for i in range(frames):
+		_t += inv_sr
+		var step_i: int = int(_t * inv_step)
 		if step_i != _last_step:
 			_last_step = step_i
 			if step_i % 4 == 0:
 				_kick_env = 1.0
 
-		var b_freq: float = BASS_NOTES[(step_i / 4) % BASS_NOTES.size()]
-		var a_freq: float = ARP_NOTES[step_i % ARP_NOTES.size()] * (1.0 if inten < 0.6 else 1.5)
+		var b_freq: float = BASS_NOTES[(step_i >> 2) % 8]
+		var a_freq: float = ARP_NOTES[step_i & 7] * arp_mult
 
-		_bass_phase = fmod(_bass_phase + b_freq / _sample_rate, 1.0)
-		_arp_phase = fmod(_arp_phase + a_freq / _sample_rate, 1.0)
+		_bass_phase += b_freq * inv_sr; if _bass_phase >= 1.0: _bass_phase -= 1.0
+		_arp_phase += a_freq * inv_sr; if _arp_phase >= 1.0: _arp_phase -= 1.0
 
-		# Sawtooth synth bass + pulse lead arpeggio + sub-kick
 		var bass: float = ((2.0 * _bass_phase - 1.0) * 0.55 + sin(_bass_phase * TAU) * 0.45) * 0.24
-		var arp: float = (1.0 if _arp_phase < 0.35 else -1.0) * (0.06 + inten * 0.09)
+		var arp: float = (1.0 if _arp_phase < 0.35 else -1.0) * arp_amp
 		var kick: float = sin(_kick_env * 18.0) * _kick_env * 0.34
-		_kick_env *= 0.9982
+		_kick_env *= 0.9964
 
 		var s: float = clampf(bass + arp + kick, -0.85, 0.85)
-		_playback.push_frame(Vector2(s, s))
+		_buf[i] = Vector2(s, s)
+	_playback.push_buffer(_buf)
