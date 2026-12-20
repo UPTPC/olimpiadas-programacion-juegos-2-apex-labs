@@ -38,14 +38,15 @@ func _ready() -> void:
 	_beep_lo_wav = _bake_beep_wav(440.0, 0.14)
 	_beep_hi_wav = _bake_beep_wav(880.0, 0.24)
 
+	bus = "Master"
 	stream = _eng_streams[0]
 	_cur_eng_type = 0
-	volume_db = -36.0
-	pitch_scale = 0.72
+	volume_db = -18.0
+	pitch_scale = 0.78
 
 	_sfx_player = AudioStreamPlayer.new()
 	_sfx_player.bus = "Master"
-	_sfx_player.volume_db = -6.0
+	_sfx_player.volume_db = 0.0
 	add_child(_sfx_player)
 
 	_screech_player = AudioStreamPlayer.new()
@@ -74,10 +75,10 @@ static func _make_wav(samples: PackedFloat32Array, mix_rate: int, loop: bool) ->
 	return wav
 
 static func _bake_engine_loop(e_type: int) -> AudioStreamWAV:
-	# Seamless multi-cycle combustion waveform with exhaust manifold saturation & mechanical rasp
+	# Seamless multi-cycle combustion waveform tuned with punchy 240-900 Hz exhaust bark (loud & clear on phone speakers!)
 	var sr: int = 22050
-	var base_hz: float = 55.0 if e_type == 0 else (66.0 if e_type == 1 else 44.0)
-	var cycles: int = 24
+	var base_hz: float = 82.0 if e_type == 0 else (96.0 if e_type == 1 else 68.0)
+	var cycles: int = 28
 	var n: int = int(round(float(cycles) * float(sr) / base_hz))
 	var buf := PackedFloat32Array()
 	buf.resize(n)
@@ -86,22 +87,24 @@ static func _bake_engine_loop(e_type: int) -> AudioStreamWAV:
 	for i in range(n):
 		var t: float = float(i) / float(n) # 0..1 exact integer cycles -> click-free loop!
 		var p: float = t * float(cycles) * TAU
-		# Firing-order cylinder harmonics (deep sub-rumble + aggressive mid-growl + metallic exhaust bark)
-		var sub: float = sin(p * 0.5) * (0.42 if e_type == 2 else 0.28)
-		var f1: float = sin(p) * 0.55
-		var f15: float = sin(p * 1.5 + 0.4) * (0.38 if e_type == 0 else 0.22)
-		var f2: float = sin(p * 2.0 + 0.9) * 0.42
-		var f3: float = sin(p * 3.0 + 1.4) * (0.36 if e_type == 1 else 0.26)
-		var f4: float = sin(p * 4.0 + 0.2) * 0.22
-		var f5: float = sin(p * 5.0 + 1.8) * (0.24 if e_type == 0 else 0.14)
-		var f6: float = sin(p * 6.0 + 0.7) * (0.22 if e_type == 1 else 0.10)
+		# Firing-order cylinder harmonics (deep rumble + aggressive mid-range GT3/F1 exhaust bark)
+		var sub: float = sin(p * 0.5) * (0.36 if e_type == 2 else 0.24)
+		var f1: float = sin(p) * 0.50
+		var f15: float = sin(p * 1.5 + 0.4) * (0.42 if e_type == 0 else 0.28)
+		var f2: float = sin(p * 2.0 + 0.9) * 0.48
+		var f3: float = sin(p * 3.0 + 1.4) * (0.46 if e_type == 1 else 0.36)
+		var f4: float = sin(p * 4.0 + 0.2) * 0.34
+		var f5: float = sin(p * 5.0 + 1.8) * (0.32 if e_type == 0 else 0.22)
+		var f6: float = sin(p * 6.0 + 0.7) * (0.28 if e_type == 1 else 0.18)
+		var f7: float = sin(p * 7.0 + 2.1) * 0.18
+		var f8: float = sin(p * 8.0 + 0.5) * 0.14
 		# Filtered intake/exhaust combustion rasp
 		rng_s = (rng_s * 1664525 + 1013904223) & 0x7fffffff
 		var w_n: float = float(rng_s) * 9.3132257e-10 - 1.0
-		lp_noise = lerpf(lp_noise, w_n, 0.24)
-		var raw: float = sub + f1 + f15 + f2 + f3 + f4 + f5 + f6 + lp_noise * 0.28
-		# Soft-clipping exhaust manifold saturation (realistic throaty growl, never beepy!)
-		buf[i] = tanh(raw * 1.65) * 0.78
+		lp_noise = lerpf(lp_noise, w_n, 0.32)
+		var raw: float = sub + f1 + f15 + f2 + f3 + f4 + f5 + f6 + f7 + f8 + lp_noise * 0.34
+		# Exhaust manifold soft-clipping saturation (real throaty roar, audible even on small phone speakers!)
+		buf[i] = tanh(raw * 1.85) * 0.88
 	return _make_wav(buf, sr, true)
 
 static func _bake_screech_loop() -> AudioStreamWAV:
@@ -229,20 +232,20 @@ func _process(delta: float) -> void:
 
 	var rpm: float = clampf(rpm_ratio, 0.0, 1.0)
 	var spd: float = clampf(speed_ratio, 0.0, 1.0)
-	# Smooth realistic supercar pitch & exhaust roar curve across gears + Nitro overdrive
-	var target_pitch: float = lerpf(0.68, 2.32, rpm) + spd * 0.28 + (0.24 if nitro_on else 0.0)
-	var target_vol: float = lerpf(-16.0, -5.5, clampf(rpm * 0.75 + spd * 0.35, 0.0, 1.0)) + (2.5 if nitro_on else 0.0)
+	# Smooth realistic supercar pitch & exhaust roar curve across gears + Nitro overdrive (loud & clear on mobile!)
+	var target_pitch: float = lerpf(0.76, 2.25, rpm) + spd * 0.26 + (0.22 if nitro_on else 0.0)
+	var target_vol: float = lerpf(-6.5, 0.8, clampf(rpm * 0.75 + spd * 0.35, 0.0, 1.0)) + (1.8 if nitro_on else 0.0)
 	_smooth_pitch = lerpf(_smooth_pitch, target_pitch, clampf(delta * 14.0, 0.0, 1.0))
-	_smooth_vol = lerpf(_smooth_vol, target_vol, clampf(delta * 10.0, 0.0, 1.0))
-	pitch_scale = clampf(_smooth_pitch, 0.55, 2.85)
-	volume_db = clampf(_smooth_vol, -36.0, -2.0)
+	_smooth_vol = lerpf(_smooth_vol, target_vol, clampf(delta * 12.0, 0.0, 1.0))
+	pitch_scale = clampf(_smooth_pitch, 0.60, 2.85)
+	volume_db = clampf(_smooth_vol, -24.0, 2.8)
 
 	# Tire screech loop only while drifting
 	if _screech_player:
 		if drifting_on and spd > 0.14:
 			if not _screech_player.playing:
 				_screech_player.play()
-			_smooth_screech = lerpf(_smooth_screech, -12.0, clampf(delta * 12.0, 0.0, 1.0))
+			_smooth_screech = lerpf(_smooth_screech, -6.0, clampf(delta * 12.0, 0.0, 1.0))
 			_screech_player.volume_db = _smooth_screech
 			_screech_player.pitch_scale = lerpf(0.85, 1.25, spd)
 		elif _screech_player.playing:
