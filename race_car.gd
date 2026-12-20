@@ -393,31 +393,32 @@ func _build_supercar_mesh(paint_col: Color, style_idx: int = 0) -> void:
 	_taillight_mat = null
 	_caliper_mat = null
 
-	# Load real 3D GLB supercar for the player car on all platforms (AI rivals stay lightweight for 60 FPS!)
+	# On WebGL2 (single-threaded), use sculpted metallic SupercarBuilder (~2.5k tris vs ~250k GLB) so Chrome never freezes on load!
 	var loaded_real: bool = false
-	var real_parts: Dictionary = RealCarMaker.build_real_supercar(self, paint_col, style_idx, _caliper_col_saved, true)
-	if not real_parts.is_empty():
-		_car_root = real_parts["root"] as Node3D
-		_paint_mat = real_parts["paint_mat"] as Material
-		_caliper_mat = real_parts["caliper_mat"] as StandardMaterial3D
-		_taillight_mat = real_parts["taillight_mat"] as StandardMaterial3D
-		_wheel_blur_mat = real_parts.get("wheel_blur_mat", null) as StandardMaterial3D
-		_wheels.assign(real_parts["wheels"])
-		_front_pivots.assign(real_parts["front_pivots"])
-		var hl := SpotLight3D.new()
-		hl.position = Vector3(0.0, 0.65, -2.28)
-		hl.light_color = Color(0.92, 0.97, 1.0)
-		hl.light_energy = 14.0
-		hl.spot_range = 65.0
-		hl.spot_angle = 44.0
-		hl.shadow_enabled = false
-		hl.visible = _headlights_saved
-		_car_root.add_child(hl)
-		_headlights.append(hl)
-		loaded_real = true
+	var is_web_car: bool = OS.has_feature("web")
+	if not is_web_car:
+		var real_parts: Dictionary = RealCarMaker.build_real_supercar(self, paint_col, style_idx, _caliper_col_saved, true)
+		if not real_parts.is_empty():
+			_car_root = real_parts["root"] as Node3D
+			_paint_mat = real_parts["paint_mat"] as Material
+			_caliper_mat = real_parts["caliper_mat"] as StandardMaterial3D
+			_taillight_mat = real_parts["taillight_mat"] as StandardMaterial3D
+			_wheel_blur_mat = real_parts.get("wheel_blur_mat", null) as StandardMaterial3D
+			_wheels.assign(real_parts["wheels"])
+			_front_pivots.assign(real_parts["front_pivots"])
+			var hl := SpotLight3D.new()
+			hl.position = Vector3(0.0, 0.65, -2.28)
+			hl.light_color = Color(0.92, 0.97, 1.0)
+			hl.light_energy = 14.0
+			hl.spot_range = 65.0
+			hl.spot_angle = 44.0
+			hl.shadow_enabled = false
+			hl.visible = _headlights_saved
+			_car_root.add_child(hl)
+			_headlights.append(hl)
+			loaded_real = true
 
 	if not loaded_real:
-		var is_web_car: bool = OS.has_feature("web")
 		var parts: Dictionary = SupercarBuilder.build_supercar(self, paint_col, not is_web_car, style_idx, false, is_web_car)
 		_car_root = parts["root"] as Node3D
 		_paint_mat = parts["paint_mat"] as Material
