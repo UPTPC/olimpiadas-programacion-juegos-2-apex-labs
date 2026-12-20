@@ -6,7 +6,7 @@ class_name DynamicMusicSynth
 ##   - Toggle Mute anytime with [V].
 
 var intensity: float = 0.0 # 0.0=cruise, 1.0=pursuit/nitro/final lap
-var music_enabled: bool = true
+var music_enabled: bool = false
 var racing_active: bool = false
 
 var _playback: AudioStreamGeneratorPlayback = null

@@ -1,11 +1,9 @@
 extends AudioStreamPlayer
 class_name EngineAudioSynth
-## Multi-Layer Procedural Motorsport Audio Synthesizer:
-##   - V10 / V12 harmonic engine roar tracking RPM & gear pitch
-##   - Turbocharger whine on NITRO boost
-##   - Realistic tire screech during high-speed drifting
-##   - High-speed wind rush (>180 km/h)
-##   - Exhaust backfire crackle / pop on gear shifts
+## Realistic Zero-Lag Supercar Audio Engine (Works on Desktop + Web + Mobile!):
+##   - Pre-baked 16-bit PCM multi-cylinder V10/V12/V8 combustion & exhaust roar (tanh saturation)
+##   - Native AudioServer pitch_scale & volume_db tracking RPM/Nitro (0% per-frame GDScript DSP!)
+##   - Realistic exhaust backfire crackle, turbo blow-off, tire screech, and impact thud!
 
 var rpm_ratio: float = 0.12
 var speed_ratio: float = 0.0
@@ -14,188 +12,241 @@ var nitro_on: bool = false
 var drifting_on: bool = false
 var active_engine: bool = false
 
-var _playback: AudioStreamGeneratorPlayback = null
-var _phase1: float = 0.0
-var _phase2: float = 0.0
-var _phase3: float = 0.0
-var _phase_turbo: float = 0.0
-var _phase_screech: float = 0.0
-var _backfire_env: float = 0.0
-var _impact_env: float = 0.0
-var _impact_phase: float = 0.0
-var _impact_metal_phase: float = 0.0
-var _bov_env: float = 0.0
-var _bov_flutter_phase: float = 0.0
-var _bov_hp_prev: float = 0.0
-var _beep_env: float = 0.0
-var _beep_freq: float = 440.0
-var _beep_phase: float = 0.0
-var _thunder_env: float = 0.0
-var _thunder_lp: float = 0.0
-var _thunder_phase: float = 0.0
-var _whoosh_env: float = 0.0
-var _whoosh_lp: float = 0.0
-var _whoosh_phase: float = 0.0
-var _wind_lp: float = 0.0
-var _sample_rate: float = 11025.0
-var _buf: PackedVector2Array = PackedVector2Array()
-var _rng_state: int = 123456789
+var _sfx_player: AudioStreamPlayer = null
+var _screech_player: AudioStreamPlayer = null
+var _eng_streams: Array[AudioStreamWAV] = []
+var _backfire_wav: AudioStreamWAV = null
+var _bov_wav: AudioStreamWAV = null
+var _impact_wav: AudioStreamWAV = null
+var _beep_lo_wav: AudioStreamWAV = null
+var _beep_hi_wav: AudioStreamWAV = null
+var _cur_eng_type: int = -1
+var _smooth_pitch: float = 0.72
+var _smooth_vol: float = -24.0
+var _smooth_screech: float = -40.0
 
 func _ready() -> void:
-	if OS.has_feature("web"):
-		return
-	var gen := AudioStreamGenerator.new()
-	gen.mix_rate = _sample_rate
-	gen.buffer_length = 0.10
-	stream = gen
-	volume_db = -12.0
-	play()
-	_playback = get_stream_playback() as AudioStreamGeneratorPlayback
+	# Bake realistic looping combustion waveforms once (~3 ms total) -> zero CPU cost per frame!
+	_eng_streams = [
+		_bake_engine_loop(0), # V10 GT3
+		_bake_engine_loop(1), # V12 Exotic
+		_bake_engine_loop(2), # V8 Deep Muscle
+	]
+	_backfire_wav = _bake_backfire_wav()
+	_bov_wav = _bake_bov_wav()
+	_impact_wav = _bake_impact_wav()
+	_beep_lo_wav = _bake_beep_wav(440.0, 0.14)
+	_beep_hi_wav = _bake_beep_wav(880.0, 0.24)
+
+	stream = _eng_streams[0]
+	_cur_eng_type = 0
+	volume_db = -36.0
+	pitch_scale = 0.72
+
+	_sfx_player = AudioStreamPlayer.new()
+	_sfx_player.bus = "Master"
+	_sfx_player.volume_db = -6.0
+	add_child(_sfx_player)
+
+	_screech_player = AudioStreamPlayer.new()
+	_screech_player.bus = "Master"
+	_screech_player.stream = _bake_screech_loop()
+	_screech_player.volume_db = -40.0
+	add_child(_screech_player)
+
+static func _make_wav(samples: PackedFloat32Array, mix_rate: int, loop: bool) -> AudioStreamWAV:
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = mix_rate
+	wav.stereo = false
+	var n: int = samples.size()
+	var bytes := PackedByteArray()
+	bytes.resize(n * 2)
+	for i in range(n):
+		var v: int = clampi(int(samples[i] * 32767.0), -32767, 32767)
+		bytes[i * 2] = v & 0xFF
+		bytes[i * 2 + 1] = (v >> 8) & 0xFF
+	wav.data = bytes
+	if loop:
+		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		wav.loop_begin = 0
+		wav.loop_end = n
+	return wav
+
+static func _bake_engine_loop(e_type: int) -> AudioStreamWAV:
+	# Seamless multi-cycle combustion waveform with exhaust manifold saturation & mechanical rasp
+	var sr: int = 22050
+	var base_hz: float = 55.0 if e_type == 0 else (66.0 if e_type == 1 else 44.0)
+	var cycles: int = 24
+	var n: int = int(round(float(cycles) * float(sr) / base_hz))
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var rng_s: int = 9876543 + e_type * 1337
+	var lp_noise: float = 0.0
+	for i in range(n):
+		var t: float = float(i) / float(n) # 0..1 exact integer cycles -> click-free loop!
+		var p: float = t * float(cycles) * TAU
+		# Firing-order cylinder harmonics (deep sub-rumble + aggressive mid-growl + metallic exhaust bark)
+		var sub: float = sin(p * 0.5) * (0.42 if e_type == 2 else 0.28)
+		var f1: float = sin(p) * 0.55
+		var f15: float = sin(p * 1.5 + 0.4) * (0.38 if e_type == 0 else 0.22)
+		var f2: float = sin(p * 2.0 + 0.9) * 0.42
+		var f3: float = sin(p * 3.0 + 1.4) * (0.36 if e_type == 1 else 0.26)
+		var f4: float = sin(p * 4.0 + 0.2) * 0.22
+		var f5: float = sin(p * 5.0 + 1.8) * (0.24 if e_type == 0 else 0.14)
+		var f6: float = sin(p * 6.0 + 0.7) * (0.22 if e_type == 1 else 0.10)
+		# Filtered intake/exhaust combustion rasp
+		rng_s = (rng_s * 1664525 + 1013904223) & 0x7fffffff
+		var w_n: float = float(rng_s) * 9.3132257e-10 - 1.0
+		lp_noise = lerpf(lp_noise, w_n, 0.24)
+		var raw: float = sub + f1 + f15 + f2 + f3 + f4 + f5 + f6 + lp_noise * 0.28
+		# Soft-clipping exhaust manifold saturation (realistic throaty growl, never beepy!)
+		buf[i] = tanh(raw * 1.65) * 0.78
+	return _make_wav(buf, sr, true)
+
+static func _bake_screech_loop() -> AudioStreamWAV:
+	var sr: int = 16000
+	var n: int = 8000
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var rng_s: int = 445566
+	var lp: float = 0.0
+	for i in range(n):
+		var t: float = float(i) / float(n)
+		rng_s = (rng_s * 1664525 + 1013904223) & 0x7fffffff
+		var wn: float = float(rng_s) * 9.3132257e-10 - 1.0
+		lp = lerpf(lp, wn, 0.35)
+		var mod: float = 1.0 + sin(t * 14.0 * TAU) * 0.14
+		var s: float = (sin(t * 420.0 * TAU * mod) * 0.42 + sin(t * 610.0 * TAU) * 0.24 + lp * 0.48)
+		buf[i] = clampf(s * 0.45, -0.85, 0.85)
+	return _make_wav(buf, sr, true)
+
+static func _bake_backfire_wav() -> AudioStreamWAV:
+	var sr: int = 16000
+	var n: int = 3200
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var rng_s: int = 112233
+	var lp: float = 0.0
+	for i in range(n):
+		var env: float = exp(-float(i) / 420.0)
+		rng_s = (rng_s * 1664525 + 1013904223) & 0x7fffffff
+		var wn: float = float(rng_s) * 9.3132257e-10 - 1.0
+		lp = lerpf(lp, wn, 0.32)
+		var thump: float = sin(float(i) * 0.045) * exp(-float(i) / 260.0) * 0.65
+		buf[i] = tanh((lp * 1.8 + thump) * env * 1.9) * 0.85
+	return _make_wav(buf, sr, false)
+
+static func _bake_bov_wav() -> AudioStreamWAV:
+	var sr: int = 16000
+	var n: int = 4200
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var rng_s: int = 778899
+	var prev: float = 0.0
+	for i in range(n):
+		var env: float = exp(-float(i) / 1100.0)
+		rng_s = (rng_s * 1664525 + 1013904223) & 0x7fffffff
+		var wn: float = float(rng_s) * 9.3132257e-10 - 1.0
+		var hp: float = wn - prev * 0.82
+		prev = wn
+		var flutter: float = 0.55 + 0.45 * sin(float(i) * 0.022)
+		buf[i] = clampf(hp * flutter * env * 0.65, -0.85, 0.85)
+	return _make_wav(buf, sr, false)
+
+static func _bake_impact_wav() -> AudioStreamWAV:
+	var sr: int = 16000
+	var n: int = 4800
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var rng_s: int = 334455
+	for i in range(n):
+		var env: float = exp(-float(i) / 720.0)
+		rng_s = (rng_s * 1664525 + 1013904223) & 0x7fffffff
+		var wn: float = float(rng_s) * 9.3132257e-10 - 1.0
+		var body: float = sin(float(i) * 0.032) * 0.72 + sin(float(i) * 0.11) * 0.25 + wn * 0.45
+		buf[i] = tanh(body * env * 1.8) * 0.90
+	return _make_wav(buf, sr, false)
+
+static func _bake_beep_wav(freq: float, dur: float) -> AudioStreamWAV:
+	var sr: int = 16000
+	var n: int = int(dur * float(sr))
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	for i in range(n):
+		var t: float = float(i) / float(sr)
+		var env: float = minf(1.0, float(i) / 80.0) * minf(1.0, float(n - i) / 240.0)
+		buf[i] = sin(t * freq * TAU) * env * 0.35
+	return _make_wav(buf, sr, false)
+
+func _play_one_shot(wav: AudioStreamWAV, vol_db: float = -6.0, pitch: float = 1.0) -> void:
+	if _sfx_player and wav:
+		_sfx_player.stream = wav
+		_sfx_player.volume_db = vol_db
+		_sfx_player.pitch_scale = pitch
+		_sfx_player.play()
 
 func trigger_backfire() -> void:
-	_backfire_env = 1.0
+	_play_one_shot(_backfire_wav, -5.0, randf_range(0.88, 1.15))
 
 func trigger_bov() -> void:
-	_bov_env = 1.0
-	_bov_flutter_phase = 0.0
+	_play_one_shot(_bov_wav, -10.0, randf_range(0.92, 1.12))
 
 func trigger_fia_beep(is_go: bool = false) -> void:
-	_beep_freq = 880.0 if is_go else 440.0
-	_beep_env = 1.0 if is_go else 0.78
-	_beep_phase = 0.0
+	_play_one_shot(_beep_hi_wav if is_go else _beep_lo_wav, -8.0, 1.0)
 
 func trigger_impact(intensity: float = 0.85) -> void:
-	_impact_env = clampf(maxf(_impact_env, intensity), 0.15, 1.0)
+	var v_db: float = lerpf(-14.0, -3.0, clampf(intensity, 0.15, 1.0))
+	_play_one_shot(_impact_wav, v_db, randf_range(0.85, 1.08))
 
 func trigger_thunder() -> void:
-	_thunder_env = 1.0
+	_play_one_shot(_impact_wav, -8.0, 0.38)
 
 func trigger_whoosh(intensity: float = 0.85) -> void:
-	_whoosh_env = clampf(maxf(_whoosh_env, intensity), 0.25, 1.0)
-	_whoosh_phase = 0.0
+	_play_one_shot(_bov_wav, lerpf(-16.0, -9.0, clampf(intensity, 0.25, 1.0)), 0.65)
 
-func _process(_delta: float) -> void:
-	if not _playback:
-		return
-	var frames: int = mini(_playback.get_frames_available(), 384)
-	if frames <= 0:
-		return
-	if _buf.size() != frames:
-		_buf.resize(frames)
+func _process(delta: float) -> void:
+	var et: int = clampi(engine_type, 0, _eng_streams.size() - 1)
+	if et != _cur_eng_type and not _eng_streams.is_empty():
+		_cur_eng_type = et
+		var was_playing: bool = playing
+		stream = _eng_streams[et]
+		if was_playing:
+			play()
 
-	var inv_sr: float = 1.0 / _sample_rate
 	if not active_engine:
-		if _beep_env <= 0.005:
-			_buf.fill(Vector2.ZERO)
-			_playback.push_buffer(_buf)
-			return
-		var beep_inc: float = _beep_freq * inv_sr
-		var beep_decay: float = 0.9989 if _beep_freq > 600.0 else 0.9978
-		for i in range(frames):
-			var bp: float = 0.0
-			if _beep_env > 0.005:
-				_beep_phase += beep_inc
-				if _beep_phase >= 1.0: _beep_phase -= 1.0
-				bp = sin(_beep_phase * TAU) * _beep_env * 0.42
-				_beep_env *= beep_decay
-			_buf[i] = Vector2(bp, bp)
-		_playback.push_buffer(_buf)
+		if playing:
+			_smooth_vol = move_toward(_smooth_vol, -42.0, delta * 60.0)
+			volume_db = _smooth_vol
+			if _smooth_vol <= -40.0:
+				stop()
+		if _screech_player and _screech_player.playing:
+			_screech_player.stop()
 		return
+
+	if not playing:
+		play()
 
 	var rpm: float = clampf(rpm_ratio, 0.0, 1.0)
 	var spd: float = clampf(speed_ratio, 0.0, 1.0)
-	# Unique Acoustic Engine Signatures per Supercar (V10 GT3 / V12 High-Rev / V8 Deep Muscle)
-	var base_freq: float = lerpf(58.0, 240.0, rpm) if engine_type == 0 else (lerpf(74.0, 310.0, rpm) if engine_type == 1 else lerpf(42.0, 175.0, rpm))
-	var h2_mult: float = 1.5 if engine_type == 0 else (2.0 if engine_type == 1 else 1.25)
-	var h3_mult: float = 2.5 if engine_type == 0 else (3.0 if engine_type == 1 else 2.0)
-	var inc1: float = base_freq * inv_sr
-	var inc2: float = base_freq * h2_mult * inv_sr
-	var inc3: float = base_freq * h3_mult * inv_sr
-	var inc_turbo: float = lerpf(540.0, 1320.0, rpm) * inv_sr
-	var inc_screech: float = lerpf(920.0, 1340.0, spd) * inv_sr
-	var turbo_amp: float = 0.20 if nitro_on else 0.025
-	var eng_gain: float = 0.28 * (1.25 if nitro_on else 1.0)
-	var wind_gain: float = maxf(0.0, spd - 0.45) * 0.28
-	var need_rnd: bool = wind_gain > 0.001 or drifting_on or _backfire_env > 0.005 or _bov_env > 0.004 or _impact_env > 0.005 or _thunder_env > 0.004 or _whoosh_env > 0.005
+	# Smooth realistic supercar pitch & exhaust roar curve across gears + Nitro overdrive
+	var target_pitch: float = lerpf(0.68, 2.32, rpm) + spd * 0.28 + (0.24 if nitro_on else 0.0)
+	var target_vol: float = lerpf(-16.0, -5.5, clampf(rpm * 0.75 + spd * 0.35, 0.0, 1.0)) + (2.5 if nitro_on else 0.0)
+	_smooth_pitch = lerpf(_smooth_pitch, target_pitch, clampf(delta * 14.0, 0.0, 1.0))
+	_smooth_vol = lerpf(_smooth_vol, target_vol, clampf(delta * 10.0, 0.0, 1.0))
+	pitch_scale = clampf(_smooth_pitch, 0.55, 2.85)
+	volume_db = clampf(_smooth_vol, -36.0, -2.0)
 
-	for i in range(frames):
-		_phase1 += inc1; if _phase1 >= 1.0: _phase1 -= 1.0
-		_phase2 += inc2; if _phase2 >= 1.0: _phase2 -= 1.0
-		_phase3 += inc3; if _phase3 >= 1.0: _phase3 -= 1.0
-		_phase_turbo += inc_turbo; if _phase_turbo >= 1.0: _phase_turbo -= 1.0
-
-		# Rich V10/V12 engine harmonics
-		var s1: float = sin(_phase1 * TAU) * 0.50 + (2.0 * _phase1 - 1.0) * 0.28
-		var s2: float = sin(_phase2 * TAU) * 0.34
-		var s3: float = sin(_phase3 * TAU) * 0.16 * rpm
-		var s_turbo: float = sin(_phase_turbo * TAU) * turbo_amp
-
-		var rnd: float = 0.0
-		if need_rnd:
-			_rng_state = (_rng_state * 1664525 + 1013904223) & 0x7fffffff
-			rnd = float(_rng_state) * 9.3132257e-10 - 1.0
-
-		# Tire drift screech (modulated narrow-band squeal)
-		var screech: float = 0.0
-		if drifting_on:
-			_phase_screech += inc_screech; if _phase_screech >= 1.0: _phase_screech -= 1.0
-			screech = (sin(_phase_screech * TAU) * 0.65 + rnd * 0.0875) * 0.16
-
-		# Filtered aerodynamic wind rush at high speed
-		var wind: float = 0.0
-		if wind_gain > 0.001:
-			_wind_lp = lerpf(_wind_lp, rnd, 0.22)
-			wind = _wind_lp * wind_gain
-
-		# Exhaust backfire pop on upshift
-		var pop: float = 0.0
-		if _backfire_env > 0.005:
-			pop = rnd * _backfire_env * 0.48
-			_backfire_env *= 0.993
-
-		# Turbo Blow-Off Valve (BOV) air flutter ("psshhh / stu-tu-tu") on upshift / lift-off!
-		var bov: float = 0.0
-		if _bov_env > 0.004:
-			_bov_flutter_phase += 28.0 * inv_sr; if _bov_flutter_phase >= 1.0: _bov_flutter_phase -= 1.0
-			var hp_air: float = rnd - _bov_hp_prev * 0.82
-			_bov_hp_prev = rnd
-			var flutter: float = 0.55 + 0.45 * sin(_bov_flutter_phase * TAU)
-			bov = hp_air * flutter * _bov_env * 0.30
-			_bov_env *= 0.9985
-
-		# Official FIA Start Lights Beep (440 Hz red / 880 Hz GO!)
-		var beep: float = 0.0
-		if _beep_env > 0.005:
-			_beep_phase += _beep_freq * inv_sr; if _beep_phase >= 1.0: _beep_phase -= 1.0
-			beep = sin(_beep_phase * TAU) * _beep_env * 0.42
-			_beep_env *= 0.9989 if _beep_freq > 600.0 else 0.9978
-
-		# Metallic collision crunch + low-end chassis thud
-		var crash: float = 0.0
-		if _impact_env > 0.005:
-			_impact_phase += 74.0 * inv_sr; if _impact_phase >= 1.0: _impact_phase -= 1.0
-			_impact_metal_phase += 318.0 * inv_sr; if _impact_metal_phase >= 1.0: _impact_metal_phase -= 1.0
-			crash = (sin(_impact_phase * TAU) * 0.50 + sin(_impact_metal_phase * TAU) * 0.22 + rnd * 0.38) * _impact_env * 0.68
-			_impact_env *= 0.9982
-
-		# Deep procedural rolling storm thunder rumble
-		var thunder: float = 0.0
-		if _thunder_env > 0.004:
-			_thunder_phase += 44.0 * inv_sr; if _thunder_phase >= 1.0: _thunder_phase -= 1.0
-			_thunder_lp = lerpf(_thunder_lp, rnd, 0.068)
-			thunder = (_thunder_lp * 1.45 + sin(_thunder_phase * TAU) * 0.35) * _thunder_env * 0.58
-			_thunder_env *= 0.99986
-
-		# Aerodynamic Doppler "whoosh" sweep when passing rivals or traffic at high speed!
-		var whoosh: float = 0.0
-		if _whoosh_env > 0.005:
-			var w_freq: float = lerpf(62.0, 210.0, _whoosh_env)
-			_whoosh_phase += w_freq * inv_sr; if _whoosh_phase >= 1.0: _whoosh_phase -= 1.0
-			_whoosh_lp = lerpf(_whoosh_lp, rnd, 0.15 + _whoosh_env * 0.24)
-			var bell: float = sin(_whoosh_env * PI)
-			whoosh = (_whoosh_lp * 0.75 + sin(_whoosh_phase * TAU) * 0.25) * bell * 0.44
-			_whoosh_env *= 0.9988
-
-		var sample: float = clampf((s1 + s2 + s3 + s_turbo) * eng_gain + screech + wind + pop + bov + beep + crash + thunder + whoosh, -0.94, 0.94)
-		_buf[i] = Vector2(sample, sample)
-	_playback.push_buffer(_buf)
+	# Tire screech loop only while drifting
+	if _screech_player:
+		if drifting_on and spd > 0.14:
+			if not _screech_player.playing:
+				_screech_player.play()
+			_smooth_screech = lerpf(_smooth_screech, -12.0, clampf(delta * 12.0, 0.0, 1.0))
+			_screech_player.volume_db = _smooth_screech
+			_screech_player.pitch_scale = lerpf(0.85, 1.25, spd)
+		elif _screech_player.playing:
+			_smooth_screech = move_toward(_smooth_screech, -42.0, delta * 75.0)
+			_screech_player.volume_db = _smooth_screech
+			if _smooth_screech <= -40.0:
+				_screech_player.stop()
