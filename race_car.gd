@@ -827,7 +827,9 @@ func reset_onto_track() -> void:
 		velocity = Vector3.ZERO
 		_cam_initialized = false
 
-func _physics_process(delta: float) -> void:
+func _process(raw_delta: float) -> void:
+	# Run kinematic car + camera in 1:1 lockstep inside _process (eliminates 30Hz/60Hz judder when accelerating!)
+	var delta: float = minf(raw_delta, 0.05)
 	if not controls_enabled:
 		velocity = Vector3.ZERO
 		# Allow dramatic 3-2-1 Countdown Engine Revving + Garage "PROBAR MOTOR" interactive rev!
@@ -852,6 +854,8 @@ func _physics_process(delta: float) -> void:
 				_flame_r.scale = Vector3(1.0, flk, 1.0)
 		if _drift_smoke:
 			_drift_smoke.emitting = false
+		if camera and camera.current:
+			_update_camera(delta)
 		return
 
 	if _wreck_timer > 0.0:
@@ -861,6 +865,8 @@ func _physics_process(delta: float) -> void:
 		if _wreck_timer <= 0.0:
 			chassis_hp = 65.0
 			_update_damage_visuals()
+		if camera and camera.current:
+			_update_camera(delta)
 		return
 
 	# Camera mode toggle [C] or Gamepad [Y/Triangle] (0=Chase, 1=Hood, 2=Bumper, 3=TV Drone, 4=GP Cockpit!)
@@ -1000,13 +1006,13 @@ func _physics_process(delta: float) -> void:
 	_impact_audio_cd = maxf(0.0, _impact_audio_cd - delta)
 	_impact_shake = move_toward(_impact_shake, 0.0, delta * 3.8)
 
-	# Smooth keyboard steering ramp scaled by user Sensitivity Slider (50% - 150%)!
+	# Crisp responsive steering ramp scaled by user Sensitivity Slider (50% - 150%)!
 	var sens_clamped: float = clampf(steer_sensitivity, 0.5, 1.5)
-	var steer_rate: float = 2.55 * lerpf(0.72, 1.28, (sens_clamped - 0.5))
+	var steer_rate: float = 3.85 * lerpf(0.76, 1.26, (sens_clamped - 0.5))
 	if absf(steer) < 0.05:
-		steer_rate = 5.6 # Crisp natural caster self-centering on release
+		steer_rate = 6.6 # Crisp natural caster self-centering on release
 	elif signf(steer) != signf(_steer_phys) and absf(_steer_phys) > 0.08:
-		steer_rate = 5.0 # Responsive counter-steer when changing direction
+		steer_rate = 6.2 # Fast counter-steer when changing direction in chicanes
 	_steer_phys = move_toward(_steer_phys, steer, delta * steer_rate)
 
 	# Expose smooth live driver control telemetry for the HUD steering wheel & pedals
@@ -1060,12 +1066,12 @@ func _physics_process(delta: float) -> void:
 	if is_drifting:
 		current_speed = move_toward(current_speed, current_speed * 0.92, 5.5 * delta)
 
-	# Non-Linear Speed-Weighted Precision Steering (Motorsport Pro / Apex Velocity feel!)
-	var low_spd_ramp: float = clampf(absf(current_speed) / 10.0, 0.0, 1.0)
-	var high_spd_weight: float = lerpf(1.0, 0.34, clampf((absf(current_speed) - 16.0) / maxf(max_speed - 16.0, 1.0), 0.0, 1.0))
-	var steer_curved: float = signf(_steer_phys) * pow(absf(_steer_phys), 1.45)
+	# Responsive High-Speed Precision Curve Steering (no understeer into walls in fast corners!)
+	var low_spd_ramp: float = clampf(absf(current_speed) / 8.0, 0.0, 1.0)
+	var high_spd_weight: float = lerpf(1.0, 0.56, clampf((absf(current_speed) - 18.0) / maxf(max_speed - 18.0, 1.0), 0.0, 1.0))
+	var steer_curved: float = signf(_steer_phys) * pow(absf(_steer_phys), 1.18)
 	var dir_sign: float = 1.0 if current_speed >= -0.1 else -1.0
-	var drift_mult: float = 1.22 if is_drifting else 1.0
+	var drift_mult: float = 1.26 if is_drifting else 1.0
 	rotate_y(steer_curved * (turn_speed * sens_clamped) * high_spd_weight * drift_mult * low_spd_ramp * dir_sign * delta)
 
 	# Subtle Straight-Line Stability Assist when coasting/driving straight (keeps car planted on highways!)
@@ -1281,8 +1287,6 @@ func _physics_process(delta: float) -> void:
 		_engine_synth.rpm_ratio = clampf(0.18 + gear_spd * 0.72 + (0.15 if is_nitro_active else 0.0), 0.12, 1.0)
 
 	_update_track_progress()
-
-func _process(delta: float) -> void:
 	if camera and camera.current:
 		_update_camera(delta)
 

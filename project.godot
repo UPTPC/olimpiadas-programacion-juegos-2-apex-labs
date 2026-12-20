@@ -33,7 +33,7 @@ window/dpi/allow_hidpi.web=true
 [physics]
 
 3d/physics_engine="Jolt Physics"
-common/physics_ticks_per_second.web=30
+common/physics_ticks_per_second.web=60
 common/max_physics_steps_per_frame=8
 common/max_physics_steps_per_frame.web=4
 
