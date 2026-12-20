@@ -143,6 +143,13 @@ func _place_traffic_car(entry: Dictionary) -> void:
 func _process(delta: float) -> void:
 	if not active or not track_ref or not player_ref:
 		return
+	if OS.has_feature("web"):
+		var t_acc: float = float(get_meta("_web_tr_acc", 0.0)) + delta
+		if t_acc < 0.033:
+			set_meta("_web_tr_acc", t_acc)
+			return
+		set_meta("_web_tr_acc", 0.0)
+		delta = t_acc
 
 	var t_len: float = float(track_ref.track_length)
 	var p_pos: Vector3 = player_ref.global_position

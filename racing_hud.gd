@@ -359,10 +359,10 @@ func _draw_speed_lines() -> void:
 # ============================================================
 func _build_login_screen() -> void:
 	_login_panel = PanelContainer.new()
-	_login_panel.anchor_left = 0.04
-	_login_panel.anchor_right = 0.35
-	_login_panel.anchor_top = 0.12
-	_login_panel.anchor_bottom = 0.88
+	_login_panel.anchor_left = 0.01
+	_login_panel.anchor_right = 0.72
+	_login_panel.anchor_top = 0.01
+	_login_panel.anchor_bottom = 0.99
 	_login_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.86, 0.12, 0.14, 0.95), 0.90))
 	_login_panel.theme = _aaa_theme
 	add_child(_login_panel)
@@ -453,11 +453,20 @@ func _build_login_screen() -> void:
 
 	var guest_btn := Button.new()
 	guest_btn.text = "ACCESO RÁPIDO (INVITADO)"
-	guest_btn.custom_minimum_size = Vector2(0, 38)
-	guest_btn.add_theme_font_size_override("font_size", 12)
+	guest_btn.custom_minimum_size = Vector2(0, 78)
+	guest_btn.add_theme_font_size_override("font_size", 26)
 	_style_subtle_button(guest_btn)
 	guest_btn.pressed.connect(func(): _submit_login(true))
 	vbox.add_child(guest_btn)
+
+	# Escalar toda la pantalla de inicio de sesión al mismo tamaño gigante y legible que el Garaje
+	_enlarge_garage_ui(_login_panel, brand)
+	login_btn.custom_minimum_size.y = 88.0
+	login_btn.add_theme_font_size_override("font_size", 30)
+	_login_user_input.custom_minimum_size.y = 74.0
+	_login_user_input.add_theme_font_size_override("font_size", 26)
+	_login_pass_input.custom_minimum_size.y = 74.0
+	_login_pass_input.add_theme_font_size_override("font_size", 26)
 
 func _submit_login(as_guest: bool) -> void:
 	if as_guest:
@@ -1121,8 +1130,11 @@ func _enlarge_garage_ui(node: Node, title_lbl: Label) -> void:
 			btn.add_theme_font_size_override("font_size", maxi(cur_bsz, 24))
 	elif node is LineEdit:
 		var le := node as LineEdit
-		le.custom_minimum_size.y = maxf(le.custom_minimum_size.y, 64.0)
-		le.add_theme_font_size_override("font_size", 24)
+		le.custom_minimum_size.y = maxf(le.custom_minimum_size.y, 70.0)
+		le.add_theme_font_size_override("font_size", 26)
+	elif node is CheckBox:
+		var cb := node as CheckBox
+		cb.add_theme_font_size_override("font_size", 24)
 	elif node is ProgressBar:
 		var pb := node as ProgressBar
 		pb.custom_minimum_size.y = maxf(pb.custom_minimum_size.y, 26.0)
@@ -2983,8 +2995,8 @@ func _apply_responsive_layout() -> void:
 	var is_mobile_landscape: bool = (not is_portrait) and (DisplayServer.is_touchscreen_available() or sz.y < 620.0 or sz.x < 960.0)
 	if is_portrait:
 		if _login_panel:
-			_login_panel.anchor_left = 0.02; _login_panel.anchor_right = 0.98
-			_login_panel.anchor_top = 0.03; _login_panel.anchor_bottom = 0.97
+			_login_panel.anchor_left = 0.01; _login_panel.anchor_right = 0.99
+			_login_panel.anchor_top = 0.01; _login_panel.anchor_bottom = 0.99
 		if _garage_panel:
 			_garage_panel.anchor_left = 0.01; _garage_panel.anchor_right = 0.99
 			_garage_panel.anchor_top = 0.01; _garage_panel.anchor_bottom = 0.99
@@ -2996,8 +3008,8 @@ func _apply_responsive_layout() -> void:
 			_pause_panel.anchor_top = 0.12; _pause_panel.anchor_bottom = 0.88
 	elif is_mobile_landscape:
 		if _login_panel:
-			_login_panel.anchor_left = 0.02; _login_panel.anchor_right = 0.78
-			_login_panel.anchor_top = 0.02; _login_panel.anchor_bottom = 0.98
+			_login_panel.anchor_left = 0.01; _login_panel.anchor_right = 0.99
+			_login_panel.anchor_top = 0.01; _login_panel.anchor_bottom = 0.99
 		if _garage_panel:
 			_garage_panel.anchor_left = 0.01; _garage_panel.anchor_right = 0.99
 			_garage_panel.anchor_top = 0.01; _garage_panel.anchor_bottom = 0.99
@@ -3009,8 +3021,8 @@ func _apply_responsive_layout() -> void:
 			_pause_panel.anchor_top = 0.08; _pause_panel.anchor_bottom = 0.92
 	else:
 		if _login_panel:
-			_login_panel.anchor_left = 0.03; _login_panel.anchor_right = 0.54
-			_login_panel.anchor_top = 0.06; _login_panel.anchor_bottom = 0.94
+			_login_panel.anchor_left = 0.01; _login_panel.anchor_right = 0.72
+			_login_panel.anchor_top = 0.01; _login_panel.anchor_bottom = 0.99
 		if _garage_panel:
 			_garage_panel.anchor_left = 0.01; _garage_panel.anchor_right = 0.72
 			_garage_panel.anchor_top = 0.01; _garage_panel.anchor_bottom = 0.99

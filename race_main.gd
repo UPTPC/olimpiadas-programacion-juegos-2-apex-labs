@@ -1255,27 +1255,28 @@ func _apply_web_auto_tier(tier: int) -> void:
 	# and keep weak GPUs stuck at 35-45 FPS, which feels "slow". We favour silky 60 FPS over extra sharpness.
 	_web_auto_tier = clampi(tier, 0, 2)
 	var vp := get_viewport()
-	var sc: float = 0.68
-	var far_d: float = 360.0
+	var dpr: float = maxf(DisplayServer.screen_get_scale(), 1.0)
+	var sc: float = clampf(0.95 / dpr, 0.42, 0.78)
+	var far_d: float = 250.0
 	var use_msaa: bool = false
 	var use_glow: bool = false
 	var use_shadow: bool = false
 	if _web_auto_tier == 2 and not _is_mobile_web:
-		# AUTO ALTO WEB (PC): 100% nativo + MSAA 2x + Sombras reales + Glow!
-		sc = 1.0
-		far_d = 560.0
-		use_msaa = true
+		# AUTO ALTO WEB (PC): nitidez HiDPI compensada + Glow sin tirones de MSAA/sombras al acelerar!
+		sc = clampf(1.0 / dpr, 0.65, 1.0)
+		far_d = 420.0
+		use_msaa = false
 		use_glow = true
-		use_shadow = true
+		use_shadow = false
 	elif _web_auto_tier >= 1:
-		# AUTO MEDIO WEB (PC fallback / Móvil gama alta): HiDPI súper nítido + rápido sin sombras/MSAA
-		sc = 0.84 if _is_mobile_web else 0.85
-		far_d = 320.0 if _is_mobile_web else 420.0
-		use_glow = not _is_mobile_web
+		# AUTO MEDIO WEB (PC fallback / Móvil gama alta): 3D rápido + UI 100% Retina
+		sc = clampf(1.05 / dpr, 0.48, 0.82) if _is_mobile_web else clampf(0.85 / dpr, 0.58, 0.85)
+		far_d = 300.0 if _is_mobile_web else 360.0
+		use_glow = false
 	else:
-		# AUTO LIGERO WEB (Móvil HiDPI nítido y rápido / iGPU débil): UI 100% Retina + 3D nítido y fluido!
-		sc = 0.72 if _is_mobile_web else 0.68
-		far_d = 260.0 if _is_mobile_web else 320.0
+		# AUTO LIGERO WEB (Móvil rápido / iGPU débil): compensa DPR 2x-3x para 0 tirones al acelerar!
+		sc = clampf(0.90 / dpr, 0.40, 0.72) if _is_mobile_web else clampf(0.72 / dpr, 0.50, 0.72)
+		far_d = 240.0 if _is_mobile_web else 300.0
 
 	if vp:
 		vp.msaa_3d = Viewport.MSAA_2X if use_msaa else Viewport.MSAA_DISABLED
@@ -1727,17 +1728,18 @@ func _process(delta: float) -> void:
 
 	var lap_elapsed: float = _race_time - _current_lap_start
 
-	# Record current lap trajectory for Ghost Car & 15s TV Replay Ring Buffer
-	_ghost_sample_accum += delta
-	if _ghost_sample_accum >= 0.08:
-		_ghost_sample_accum = 0.0
-		_cur_lap_samples.append([lap_elapsed, player_car.global_position, player_car.global_transform.basis])
-	_replay_accum += delta
-	if _replay_accum >= 0.05:
-		_replay_accum = 0.0
-		_replay_buf.append([player_car.global_position, player_car.global_transform.basis, float(player_car.current_speed), bool(player_car.is_nitro_active)])
-		if _replay_buf.size() > 300:
-			_replay_buf.pop_front()
+	# Record current lap trajectory for Ghost Car & 15s TV Replay (skip on Web to eliminate GC stutter when accelerating!)
+	if not OS.has_feature("web"):
+		_ghost_sample_accum += delta
+		if _ghost_sample_accum >= 0.08:
+			_ghost_sample_accum = 0.0
+			_cur_lap_samples.append([lap_elapsed, player_car.global_position, player_car.global_transform.basis])
+		_replay_accum += delta
+		if _replay_accum >= 0.05:
+			_replay_accum = 0.0
+			_replay_buf.append([player_car.global_position, player_car.global_transform.basis, float(player_car.current_speed), bool(player_car.is_nitro_active)])
+			if _replay_buf.size() > 300:
+				_replay_buf.pop_front()
 
 	# Official GP Sector Timing (S1 at 31%, S2 at 66%, S3 at Start/Finish Line)
 	if track and float(track.track_length) > 10.0:

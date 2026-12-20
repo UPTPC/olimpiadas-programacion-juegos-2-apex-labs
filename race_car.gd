@@ -904,12 +904,13 @@ func _physics_process(delta: float) -> void:
 	else:
 		is_rewinding = false
 		_rewind_emitted = false
-		_rewind_accum += delta
-		if _rewind_accum >= 0.033:
-			_rewind_accum = 0.0
-			_rewind_buf.append([global_position, global_transform.basis, current_speed, nitro])
-			if _rewind_buf.size() > 180:
-				_rewind_buf.pop_front()
+		if not OS.has_feature("web"):
+			_rewind_accum += delta
+			if _rewind_accum >= 0.033:
+				_rewind_accum = 0.0
+				_rewind_buf.append([global_position, global_transform.basis, current_speed, nitro])
+				if _rewind_buf.size() > 180:
+					_rewind_buf.pop_front()
 
 	var r_down: bool = Input.is_physical_key_pressed(KEY_R) or Input.is_joy_button_pressed(0, JOY_BUTTON_LEFT_SHOULDER)
 	if r_down and not _r_prev:
