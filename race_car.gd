@@ -1,4 +1,4 @@
-﻿extends CharacterBody3D
+extends CharacterBody3D
 class_name RaceCar
 ## High-Craft Sculpted Clearcoat Supercar with:
 ##   - 3 Selectable Supercar Classes (APEX GT-R, VALKYRIE V12, DRIFT-X PRO)
@@ -156,6 +156,9 @@ var _r_prev: bool = false
 var _prev_gear: int = 1
 var _prev_throttle_on: bool = false
 var _bov_cooldown: float = 0.0
+var _phys_tick: int = 0
+var _rivals_cache: Array[Node] = []
+var _last_closest_dist: float = 0.0
 var _showroom_rev_timer: float = 0.0
 var _backfire_timer: float = 0.0
 var _shift_kick: float = 0.0
@@ -206,6 +209,9 @@ func _build_collider() -> void:
 
 func _build_reflection_probe() -> void:
 	# Bake once instead of every frame (UPDATE_ALWAYS rendered 6 extra scenes/frame & tanked FPS!)
+	# On WebGL2 skip it entirely: 6 extra scene renders + per-pixel probe blending is too costly in browsers.
+	if OS.has_feature("web"):
+		return
 	var rp := ReflectionProbe.new()
 	rp.name = "CarReflectionProbe"
 	rp.size = Vector3(24.0, 14.0, 24.0)
@@ -247,7 +253,9 @@ func _build_taillight_trails_and_rain() -> void:
 	_trail_mi.material_override = tmat
 	add_child(_trail_mi)
 
-	# 2. Lightweight Cinematic Rain Streaks (off by default in sunny GTA VI Golden Hour!)
+	# 2. Lightweight Cinematic Rain Streaks (skipped on WebGL2 to avoid Transform Feedback stalls)
+	if OS.has_feature("web"):
+		return
 	_rain_particles = GPUParticles3D.new()
 	_rain_particles.name = "CinematicRain"
 	_rain_particles.emitting = false
@@ -385,10 +393,7 @@ func _build_supercar_mesh(paint_col: Color, style_idx: int = 0) -> void:
 	_taillight_mat = null
 	_caliper_mat = null
 
-	# Use Real 3D Photorealistic GLB Supercars for ALL 3 Models:
-	#   0 = APEX GT3 (supercar_real.glb)
-	#   1 = VALKYRIE V12 (valkyrie_v12.glb)
-	#   2 = STRADALE 458 RS (stradale_rs.glb)
+	# Load real 3D GLB supercar for the player car on all platforms (AI rivals stay lightweight for 60 FPS!)
 	var loaded_real: bool = false
 	var real_parts: Dictionary = RealCarMaker.build_real_supercar(self, paint_col, style_idx, _caliper_col_saved, true)
 	if not real_parts.is_empty():
@@ -399,22 +404,21 @@ func _build_supercar_mesh(paint_col: Color, style_idx: int = 0) -> void:
 		_wheel_blur_mat = real_parts.get("wheel_blur_mat", null) as StandardMaterial3D
 		_wheels.assign(real_parts["wheels"])
 		_front_pivots.assign(real_parts["front_pivots"])
-		# Real Xenon Headlight SpotLight3Ds on all 3 imported supercars
-		for sx in [-0.72, 0.72]:
-			var hl := SpotLight3D.new()
-			hl.position = Vector3(float(sx), 0.65, -2.28)
-			hl.light_color = Color(0.92, 0.97, 1.0)
-			hl.light_energy = 14.0
-			hl.spot_range = 75.0
-			hl.spot_angle = 38.0
-			hl.shadow_enabled = false
-			hl.visible = _headlights_saved
-			_car_root.add_child(hl)
-			_headlights.append(hl)
+		var hl := SpotLight3D.new()
+		hl.position = Vector3(0.0, 0.65, -2.28)
+		hl.light_color = Color(0.92, 0.97, 1.0)
+		hl.light_energy = 14.0
+		hl.spot_range = 65.0
+		hl.spot_angle = 44.0
+		hl.shadow_enabled = false
+		hl.visible = _headlights_saved
+		_car_root.add_child(hl)
+		_headlights.append(hl)
 		loaded_real = true
 
 	if not loaded_real:
-		var parts: Dictionary = SupercarBuilder.build_supercar(self, paint_col, true, style_idx, false)
+		var is_web_car: bool = OS.has_feature("web")
+		var parts: Dictionary = SupercarBuilder.build_supercar(self, paint_col, not is_web_car, style_idx, false, is_web_car)
 		_car_root = parts["root"] as Node3D
 		_paint_mat = parts["paint_mat"] as Material
 		_taillight_mat = parts["taillight_mat"] as StandardMaterial3D
@@ -422,6 +426,17 @@ func _build_supercar_mesh(paint_col: Color, style_idx: int = 0) -> void:
 		_wheels.assign(parts["wheels"])
 		_front_pivots.assign(parts["front_pivots"])
 		_headlights.assign(parts["headlights"])
+		if is_web_car:
+			var hl_web := SpotLight3D.new()
+			hl_web.position = Vector3(0.0, 0.65, -2.28)
+			hl_web.light_color = Color(0.92, 0.97, 1.0)
+			hl_web.light_energy = 14.0
+			hl_web.spot_range = 60.0
+			hl_web.spot_angle = 46.0
+			hl_web.shadow_enabled = false
+			hl_web.visible = _headlights_saved
+			_car_root.add_child(hl_web)
+			_headlights.append(hl_web)
 
 	# Twin Explosive Apex Rivals HDR Plasma Nitro & Backfire Flames + Real Blue Road Glow!
 	var flame_mat := StandardMaterial3D.new()
@@ -450,32 +465,10 @@ func _build_supercar_mesh(paint_col: Color, style_idx: int = 0) -> void:
 		else:
 			_flame_r = fl
 
-	_nitro_light = OmniLight3D.new()
-	_nitro_light.position = Vector3(0.0, 0.42, 3.25)
-	_nitro_light.light_color = Color(0.20, 0.82, 1.0)
-	_nitro_light.light_energy = 11.5
-	_nitro_light.omni_range = 18.0
-	_nitro_light.shadow_enabled = false
-	_nitro_light.visible = false
-	_car_root.add_child(_nitro_light)
-
-	# Real Red Brake-Light Road Reflection onto the Wet 2K Asphalt!
-	_brake_light = OmniLight3D.new()
-	_brake_light.position = Vector3(0.0, 0.52, 2.55)
-	_brake_light.light_color = Color(1.0, 0.08, 0.04)
-	_brake_light.light_energy = 1.4
-	_brake_light.omni_range = 8.5
-	_brake_light.shadow_enabled = false
-	_car_root.add_child(_brake_light)
-
-	# Real Underglow Neon Light casting vivid color onto the asphalt beneath the supercar!
-	_underglow_light = OmniLight3D.new()
-	_underglow_light.position = Vector3(0.0, 0.24, 0.0)
-	_underglow_light.light_color = _caliper_col_saved
-	_underglow_light.light_energy = 3.8
-	_underglow_light.omni_range = 5.5
-	_underglow_light.shadow_enabled = false
-	_car_root.add_child(_underglow_light)
+	# Skip extra dynamic OmniLight3Ds (emissive flames, taillights & neon strips give vivid glow at 0 GPU lighting cost!)
+	_nitro_light = null
+	_brake_light = null
+	_underglow_light = null
 
 	# 3D Personalized Rear License Plate showing the player's pilot name (Apex Velocity style!)
 	var plate_bg := MeshInstance3D.new()
@@ -497,175 +490,178 @@ func _build_supercar_mesh(paint_col: Color, style_idx: int = 0) -> void:
 	_plate_lbl.position = Vector3(0.0, 0.48, 2.365)
 	_car_root.add_child(_plate_lbl)
 
-	# Animated GP Pro / GP Race Driver in the Cockpit Seat (Helmet + Visor + Suit + Turning Wheel!)
-	_build_f1_driver(_car_root)
+	# Animated GP Pro / GP Race Driver in the Cockpit Seat (skip on WebGL2 to cut draw calls!)
+	if not OS.has_feature("web"):
+		_build_f1_driver(_car_root)
 
-	# Soft Billowing White Tire Drift Smoke Clouds (Radial Gradient Texture — ZERO square cards!)
-	_drift_smoke = GPUParticles3D.new()
-	_drift_smoke.emitting = false
-	_drift_smoke.amount = 48
-	_drift_smoke.lifetime = 0.85
-	_drift_smoke.position = Vector3(0.0, 0.24, 1.65)
-	var spm := ParticleProcessMaterial.new()
-	spm.direction = Vector3(0, 0.45, 1.0)
-	spm.spread = 36.0
-	spm.initial_velocity_min = 2.0
-	spm.initial_velocity_max = 5.5
-	spm.gravity = Vector3(0, 1.4, 0)
-	spm.scale_min = 0.60
-	spm.scale_max = 1.65
-	var smoke_grad := Gradient.new()
-	smoke_grad.colors = PackedColorArray([Color(0.95, 0.96, 0.98, 0.48), Color(0.90, 0.92, 0.95, 0.0)])
-	var smoke_ramp := GradientTexture1D.new()
-	smoke_ramp.gradient = smoke_grad
-	spm.color_ramp = smoke_ramp
-	_drift_smoke.process_material = spm
+	# Skip 5 GPUParticles3D emitters on WebGL2 (avoids ANGLE Transform Feedback stutters)
+	if not OS.has_feature("web"):
+		# Soft Billowing White Tire Drift Smoke Clouds (Radial Gradient Texture — ZERO square cards!)
+		_drift_smoke = GPUParticles3D.new()
+		_drift_smoke.emitting = false
+		_drift_smoke.amount = 48
+		_drift_smoke.lifetime = 0.85
+		_drift_smoke.position = Vector3(0.0, 0.24, 1.65)
+		var spm := ParticleProcessMaterial.new()
+		spm.direction = Vector3(0, 0.45, 1.0)
+		spm.spread = 36.0
+		spm.initial_velocity_min = 2.0
+		spm.initial_velocity_max = 5.5
+		spm.gravity = Vector3(0, 1.4, 0)
+		spm.scale_min = 0.60
+		spm.scale_max = 1.65
+		var smoke_grad := Gradient.new()
+		smoke_grad.colors = PackedColorArray([Color(0.95, 0.96, 0.98, 0.48), Color(0.90, 0.92, 0.95, 0.0)])
+		var smoke_ramp := GradientTexture1D.new()
+		smoke_ramp.gradient = smoke_grad
+		spm.color_ramp = smoke_ramp
+		_drift_smoke.process_material = spm
 
-	var puff_tex := GradientTexture2D.new()
-	puff_tex.fill = GradientTexture2D.FILL_RADIAL
-	puff_tex.fill_from = Vector2(0.5, 0.5)
-	puff_tex.fill_to = Vector2(0.5, 0.0)
-	puff_tex.width = 64; puff_tex.height = 64
-	var pgrad := Gradient.new()
-	pgrad.colors = PackedColorArray([Color(1, 1, 1, 0.9), Color(1, 1, 1, 0.35), Color(1, 1, 1, 0.0)])
-	pgrad.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
-	puff_tex.gradient = pgrad
+		var puff_tex := GradientTexture2D.new()
+		puff_tex.fill = GradientTexture2D.FILL_RADIAL
+		puff_tex.fill_from = Vector2(0.5, 0.5)
+		puff_tex.fill_to = Vector2(0.5, 0.0)
+		puff_tex.width = 64; puff_tex.height = 64
+		var pgrad := Gradient.new()
+		pgrad.colors = PackedColorArray([Color(1, 1, 1, 0.9), Color(1, 1, 1, 0.35), Color(1, 1, 1, 0.0)])
+		pgrad.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+		puff_tex.gradient = pgrad
 
-	var sqm := QuadMesh.new()
-	sqm.size = Vector2(1.25, 1.25)
-	var sqmat := StandardMaterial3D.new()
-	sqmat.albedo_texture = puff_tex
-	sqmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	sqmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	sqmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	sqmat.vertex_color_use_as_albedo = true
-	sqm.material = sqmat
-	_drift_smoke.draw_pass_1 = sqm
-	_car_root.add_child(_drift_smoke)
+		var sqm := QuadMesh.new()
+		sqm.size = Vector2(1.25, 1.25)
+		var sqmat := StandardMaterial3D.new()
+		sqmat.albedo_texture = puff_tex
+		sqmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		sqmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		sqmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		sqmat.vertex_color_use_as_albedo = true
+		sqm.material = sqmat
+		_drift_smoke.draw_pass_1 = sqm
+		_car_root.add_child(_drift_smoke)
 
-	# Hyper-Realistic Incandescent Metallic Spark Streaks (Velocity-aligned glowing white-orange streaks!)
-	_drift_sparks = GPUParticles3D.new()
-	_drift_sparks.emitting = false
-	_drift_sparks.amount = 36
-	_drift_sparks.lifetime = 0.38
-	_drift_sparks.position = Vector3(0.0, 0.22, 1.75)
-	var spk_m := ParticleProcessMaterial.new()
-	spk_m.particle_flag_align_y = true
-	spk_m.direction = Vector3(0, 0.32, 1.0)
-	spk_m.spread = 28.0
-	spk_m.initial_velocity_min = 12.0
-	spk_m.initial_velocity_max = 22.0
-	spk_m.gravity = Vector3(0, -24.0, 0)
-	spk_m.scale_min = 0.65
-	spk_m.scale_max = 1.25
-	var spk_grad := Gradient.new()
-	spk_grad.colors = PackedColorArray([Color(1.0, 0.98, 0.82, 1.0), Color(1.0, 0.56, 0.10, 0.95), Color(0.85, 0.16, 0.02, 0.0)])
-	spk_grad.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
-	var spk_ramp := GradientTexture1D.new()
-	spk_ramp.gradient = spk_grad
-	spk_m.color_ramp = spk_ramp
-	_drift_sparks.process_material = spk_m
-	var spk_cyl := CylinderMesh.new()
-	spk_cyl.top_radius = 0.006; spk_cyl.bottom_radius = 0.012; spk_cyl.height = 0.38; spk_cyl.radial_segments = 5
-	var spk_mat := StandardMaterial3D.new()
-	spk_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	spk_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	spk_mat.vertex_color_use_as_albedo = true
-	spk_mat.emission_enabled = true
-	spk_mat.emission = Color(1.0, 0.62, 0.16)
-	spk_mat.emission_energy_multiplier = 5.5
-	spk_cyl.material = spk_mat
-	_drift_sparks.draw_pass_1 = spk_cyl
-	_car_root.add_child(_drift_sparks)
+		# Hyper-Realistic Incandescent Metallic Spark Streaks (Velocity-aligned glowing white-orange streaks!)
+		_drift_sparks = GPUParticles3D.new()
+		_drift_sparks.emitting = false
+		_drift_sparks.amount = 36
+		_drift_sparks.lifetime = 0.38
+		_drift_sparks.position = Vector3(0.0, 0.22, 1.75)
+		var spk_m := ParticleProcessMaterial.new()
+		spk_m.particle_flag_align_y = true
+		spk_m.direction = Vector3(0, 0.32, 1.0)
+		spk_m.spread = 28.0
+		spk_m.initial_velocity_min = 12.0
+		spk_m.initial_velocity_max = 22.0
+		spk_m.gravity = Vector3(0, -24.0, 0)
+		spk_m.scale_min = 0.65
+		spk_m.scale_max = 1.25
+		var spk_grad := Gradient.new()
+		spk_grad.colors = PackedColorArray([Color(1.0, 0.98, 0.82, 1.0), Color(1.0, 0.56, 0.10, 0.95), Color(0.85, 0.16, 0.02, 0.0)])
+		spk_grad.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+		var spk_ramp := GradientTexture1D.new()
+		spk_ramp.gradient = spk_grad
+		spk_m.color_ramp = spk_ramp
+		_drift_sparks.process_material = spk_m
+		var spk_cyl := CylinderMesh.new()
+		spk_cyl.top_radius = 0.006; spk_cyl.bottom_radius = 0.012; spk_cyl.height = 0.38; spk_cyl.radial_segments = 5
+		var spk_mat := StandardMaterial3D.new()
+		spk_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		spk_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		spk_mat.vertex_color_use_as_albedo = true
+		spk_mat.emission_enabled = true
+		spk_mat.emission = Color(1.0, 0.62, 0.16)
+		spk_mat.emission_energy_multiplier = 5.5
+		spk_cyl.material = spk_mat
+		_drift_sparks.draw_pass_1 = spk_cyl
+		_car_root.add_child(_drift_sparks)
 
-	# Apex Rivals High-Speed Wet Asphalt Tire Water-Spray Mist!
-	_wet_spray = GPUParticles3D.new()
-	_wet_spray.emitting = false
-	_wet_spray.amount = 28
-	_wet_spray.lifetime = 0.45
-	_wet_spray.position = Vector3(0.0, 0.28, 2.25)
-	var ws_m := ParticleProcessMaterial.new()
-	ws_m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	ws_m.emission_box_extents = Vector3(0.95, 0.12, 0.15)
-	ws_m.direction = Vector3(0, 0.25, 1.0)
-	ws_m.spread = 22.0
-	ws_m.initial_velocity_min = 6.0
-	ws_m.initial_velocity_max = 12.0
-	ws_m.gravity = Vector3(0, -1.5, 0)
-	ws_m.scale_min = 0.7
-	ws_m.scale_max = 1.6
-	var ws_grad := Gradient.new()
-	ws_grad.colors = PackedColorArray([Color(0.82, 0.88, 0.96, 0.26), Color(0.75, 0.84, 0.94, 0.12), Color(0.70, 0.80, 0.92, 0.0)])
-	ws_grad.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
-	var ws_ramp := GradientTexture1D.new()
-	ws_ramp.gradient = ws_grad
-	ws_m.color_ramp = ws_ramp
-	_wet_spray.process_material = ws_m
-	var ws_quad := QuadMesh.new()
-	ws_quad.size = Vector2(1.45, 1.05)
-	var ws_qmat := StandardMaterial3D.new()
-	ws_qmat.albedo_texture = puff_tex
-	ws_qmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	ws_qmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ws_qmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	ws_qmat.vertex_color_use_as_albedo = true
-	ws_quad.material = ws_qmat
-	_wet_spray.draw_pass_1 = ws_quad
-	_car_root.add_child(_wet_spray)
+		# Apex Rivals High-Speed Wet Asphalt Tire Water-Spray Mist!
+		_wet_spray = GPUParticles3D.new()
+		_wet_spray.emitting = false
+		_wet_spray.amount = 28
+		_wet_spray.lifetime = 0.45
+		_wet_spray.position = Vector3(0.0, 0.28, 2.25)
+		var ws_m := ParticleProcessMaterial.new()
+		ws_m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+		ws_m.emission_box_extents = Vector3(0.95, 0.12, 0.15)
+		ws_m.direction = Vector3(0, 0.25, 1.0)
+		ws_m.spread = 22.0
+		ws_m.initial_velocity_min = 6.0
+		ws_m.initial_velocity_max = 12.0
+		ws_m.gravity = Vector3(0, -1.5, 0)
+		ws_m.scale_min = 0.7
+		ws_m.scale_max = 1.6
+		var ws_grad := Gradient.new()
+		ws_grad.colors = PackedColorArray([Color(0.82, 0.88, 0.96, 0.26), Color(0.75, 0.84, 0.94, 0.12), Color(0.70, 0.80, 0.92, 0.0)])
+		ws_grad.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+		var ws_ramp := GradientTexture1D.new()
+		ws_ramp.gradient = ws_grad
+		ws_m.color_ramp = ws_ramp
+		_wet_spray.process_material = ws_m
+		var ws_quad := QuadMesh.new()
+		ws_quad.size = Vector2(1.45, 1.05)
+		var ws_qmat := StandardMaterial3D.new()
+		ws_qmat.albedo_texture = puff_tex
+		ws_qmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		ws_qmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		ws_qmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		ws_qmat.vertex_color_use_as_albedo = true
+		ws_quad.material = ws_qmat
+		_wet_spray.draw_pass_1 = ws_quad
+		_car_root.add_child(_wet_spray)
 
-	# Progressive Engine Damage Smoke (<55% Integrity) & Critical Hood Fire Sparks (<30% Integrity)!
-	_damage_smoke = GPUParticles3D.new()
-	_damage_smoke.emitting = false
-	_damage_smoke.amount = 26
-	_damage_smoke.lifetime = 0.95
-	_damage_smoke.position = Vector3(0.0, 0.88, -1.65)
-	var ds_m := ParticleProcessMaterial.new()
-	ds_m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	ds_m.emission_box_extents = Vector3(0.55, 0.10, 0.35)
-	ds_m.direction = Vector3(0, 1.0, 0.45)
-	ds_m.spread = 24.0
-	ds_m.initial_velocity_min = 2.8
-	ds_m.initial_velocity_max = 5.5
-	ds_m.gravity = Vector3(0, 1.2, 0)
-	ds_m.scale_min = 0.75; ds_m.scale_max = 1.95
-	var ds_grad := Gradient.new()
-	ds_grad.colors = PackedColorArray([Color(0.14, 0.14, 0.16, 0.65), Color(0.22, 0.22, 0.24, 0.38), Color(0.25, 0.25, 0.27, 0.0)])
-	ds_grad.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
-	var ds_ramp := GradientTexture1D.new(); ds_ramp.gradient = ds_grad
-	ds_m.color_ramp = ds_ramp
-	_damage_smoke.process_material = ds_m
-	var ds_q := QuadMesh.new(); ds_q.size = Vector2(1.25, 1.25)
-	var ds_qm := StandardMaterial3D.new()
-	ds_qm.albedo_texture = puff_tex; ds_qm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	ds_qm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; ds_qm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED; ds_qm.vertex_color_use_as_albedo = true
-	ds_q.material = ds_qm
-	_damage_smoke.draw_pass_1 = ds_q
-	_car_root.add_child(_damage_smoke)
+		# Progressive Engine Damage Smoke (<55% Integrity) & Critical Hood Fire Sparks (<30% Integrity)!
+		_damage_smoke = GPUParticles3D.new()
+		_damage_smoke.emitting = false
+		_damage_smoke.amount = 26
+		_damage_smoke.lifetime = 0.95
+		_damage_smoke.position = Vector3(0.0, 0.88, -1.65)
+		var ds_m := ParticleProcessMaterial.new()
+		ds_m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+		ds_m.emission_box_extents = Vector3(0.55, 0.10, 0.35)
+		ds_m.direction = Vector3(0, 1.0, 0.45)
+		ds_m.spread = 24.0
+		ds_m.initial_velocity_min = 2.8
+		ds_m.initial_velocity_max = 5.5
+		ds_m.gravity = Vector3(0, 1.2, 0)
+		ds_m.scale_min = 0.75; ds_m.scale_max = 1.95
+		var ds_grad := Gradient.new()
+		ds_grad.colors = PackedColorArray([Color(0.14, 0.14, 0.16, 0.65), Color(0.22, 0.22, 0.24, 0.38), Color(0.25, 0.25, 0.27, 0.0)])
+		ds_grad.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
+		var ds_ramp := GradientTexture1D.new(); ds_ramp.gradient = ds_grad
+		ds_m.color_ramp = ds_ramp
+		_damage_smoke.process_material = ds_m
+		var ds_q := QuadMesh.new(); ds_q.size = Vector2(1.25, 1.25)
+		var ds_qm := StandardMaterial3D.new()
+		ds_qm.albedo_texture = puff_tex; ds_qm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		ds_qm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; ds_qm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED; ds_qm.vertex_color_use_as_albedo = true
+		ds_q.material = ds_qm
+		_damage_smoke.draw_pass_1 = ds_q
+		_car_root.add_child(_damage_smoke)
 
-	_damage_fire = GPUParticles3D.new()
-	_damage_fire.emitting = false
-	_damage_fire.amount = 22
-	_damage_fire.lifetime = 0.42
-	_damage_fire.position = Vector3(0.0, 0.90, -1.68)
-	var df_m := ParticleProcessMaterial.new()
-	df_m.direction = Vector3(0, 1.0, 0.5)
-	df_m.spread = 32.0
-	df_m.initial_velocity_min = 3.5; df_m.initial_velocity_max = 7.5
-	df_m.gravity = Vector3(0, -4.0, 0)
-	var df_grad := Gradient.new()
-	df_grad.colors = PackedColorArray([Color(1.0, 0.92, 0.35, 0.95), Color(1.0, 0.38, 0.04, 0.85), Color(0.6, 0.06, 0.0, 0.0)])
-	df_grad.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
-	var df_ramp := GradientTexture1D.new(); df_ramp.gradient = df_grad
-	df_m.color_ramp = df_ramp
-	_damage_fire.process_material = df_m
-	var df_q := QuadMesh.new(); df_q.size = Vector2(0.45, 0.45)
-	var df_qm := StandardMaterial3D.new()
-	df_qm.albedo_texture = puff_tex; df_qm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	df_qm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; df_qm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	df_qm.vertex_color_use_as_albedo = true; df_qm.emission_enabled = true; df_qm.emission = Color(1.0, 0.45, 0.06); df_qm.emission_energy_multiplier = 4.5
-	df_q.material = df_qm
-	_damage_fire.draw_pass_1 = df_q
-	_car_root.add_child(_damage_fire)
+		_damage_fire = GPUParticles3D.new()
+		_damage_fire.emitting = false
+		_damage_fire.amount = 22
+		_damage_fire.lifetime = 0.42
+		_damage_fire.position = Vector3(0.0, 0.90, -1.68)
+		var df_m := ParticleProcessMaterial.new()
+		df_m.direction = Vector3(0, 1.0, 0.5)
+		df_m.spread = 32.0
+		df_m.initial_velocity_min = 3.5; df_m.initial_velocity_max = 7.5
+		df_m.gravity = Vector3(0, -4.0, 0)
+		var df_grad := Gradient.new()
+		df_grad.colors = PackedColorArray([Color(1.0, 0.92, 0.35, 0.95), Color(1.0, 0.38, 0.04, 0.85), Color(0.6, 0.06, 0.0, 0.0)])
+		df_grad.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+		var df_ramp := GradientTexture1D.new(); df_ramp.gradient = df_grad
+		df_m.color_ramp = df_ramp
+		_damage_fire.process_material = df_m
+		var df_q := QuadMesh.new(); df_q.size = Vector2(0.45, 0.45)
+		var df_qm := StandardMaterial3D.new()
+		df_qm.albedo_texture = puff_tex; df_qm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		df_qm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; df_qm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		df_qm.vertex_color_use_as_albedo = true; df_qm.emission_enabled = true; df_qm.emission = Color(1.0, 0.45, 0.06); df_qm.emission_energy_multiplier = 4.5
+		df_q.material = df_qm
+		_damage_fire.draw_pass_1 = df_q
+		_car_root.add_child(_damage_fire)
 
 	# Apex Rivals Signature Electromagnetic SHOCKWAVE Ring [F]!
 	_shockwave_ring = MeshInstance3D.new()
@@ -807,7 +803,7 @@ func _build_camera() -> void:
 	camera = Camera3D.new()
 	camera.name = "RaceCamera"
 	camera.fov = 56.0
-	camera.far = 1200.0
+	camera.far = 420.0 if OS.has_feature("web") else 1200.0
 	add_child(camera)
 	camera.position = Vector3(0.0, 2.55, 6.4)
 
@@ -854,9 +850,7 @@ func _physics_process(delta: float) -> void:
 				_flame_l.scale = Vector3(1.0, flk, 1.0)
 				_flame_r.scale = Vector3(1.0, flk, 1.0)
 		if _drift_smoke:
-			_drift_smoke.emitting = rev_in and (camera != null and camera.current)
-		if camera and camera.current:
-			_update_camera(delta)
+			_drift_smoke.emitting = false
 		return
 
 	if _wreck_timer > 0.0:
@@ -866,7 +860,6 @@ func _physics_process(delta: float) -> void:
 		if _wreck_timer <= 0.0:
 			chassis_hp = 65.0
 			_update_damage_visuals()
-		_update_camera(delta)
 		return
 
 	# Camera mode toggle [C] or Gamepad [Y/Triangle] (0=Chase, 1=Hood, 2=Bumper, 3=TV Drone, 4=GP Cockpit!)
@@ -1023,8 +1016,12 @@ func _physics_process(delta: float) -> void:
 	is_drifting = handbrake and absf(current_speed) > 16.0 and absf(_steer_phys) > 0.14
 	is_braking = (throttle < 0.0 and current_speed > 2.0) or handbrake
 
-	# Check Slipstream / Drafting behind AI rivals
-	is_slipstreaming = _check_slipstream()
+	# Check Slipstream / Drafting behind AI rivals (15 Hz throttle + cached rival list avoids 60 Hz group allocation)
+	_phys_tick += 1
+	if (_phys_tick % 30) == 1 or _rivals_cache.is_empty():
+		_rivals_cache = get_tree().get_nodes_in_group("ai_racer")
+	if (_phys_tick & 3) == 0:
+		is_slipstreaming = _check_slipstream()
 
 	# Progressive Supercar Acceleration & Braking Curve (100% full engine power always!)
 	var slip_bonus: float = 1.10 if is_slipstreaming else 1.0
@@ -1097,30 +1094,10 @@ func _physics_process(delta: float) -> void:
 		live_g_lat = clampf((_steer_phys * current_speed * 0.032), -2.5, 2.5)
 	_prev_spd_for_g = current_speed
 
-	move_and_slide()
-
+	# Direct kinematic XZ integration + bulletproof spline containment (zero Jolt trimesh seam snagging at 350+ km/h!)
+	global_position.x += velocity.x * delta
+	global_position.z += velocity.z * delta
 	_wall_hit_cd = maxf(0.0, _wall_hit_cd - delta)
-	if get_slide_collision_count() > 0:
-		var wall_hit: bool = false
-		var hit_norm := Vector3.ZERO
-		for ci in range(get_slide_collision_count()):
-			var c_norm: Vector3 = get_slide_collision(ci).get_normal()
-			if absf(c_norm.y) < 0.45:
-				wall_hit = true
-				hit_norm = Vector3(c_norm.x, 0.0, c_norm.z).normalized()
-				break
-		if wall_hit:
-			# Push car gently off the curb/wall so it slides smoothly and NEVER gets stuck!
-			global_position += hit_norm * 0.08
-			var into_wall: float = maxf(0.0, fwd.dot(-hit_norm))
-			if into_wall >= 0.48 and _wall_hit_cd <= 0.0:
-				current_speed *= lerpf(0.92, 0.72, clampf(into_wall, 0.0, 1.0))
-				apply_collision_impact(clampf(absf(current_speed) / 65.0, 0.35, 1.0), 6.5)
-				_wall_hit_cd = 0.30
-			else:
-				# Glancing curb rub: light delta-scaled friction + sparks, car keeps driving forward!
-				current_speed = move_toward(current_speed, maxf(current_speed * 0.90, 14.0), 6.0 * delta)
-				_wall_spark_timer = maxf(_wall_spark_timer, 0.12)
 
 	# 3D Elevation Tracking + Bulletproof Spline Track Containment!
 	var slope_pitch: float = _enforce_track_bounds_and_elevation(delta)
@@ -1210,7 +1187,9 @@ func _physics_process(delta: float) -> void:
 	if _taillight_mat:
 		_taillight_mat.emission_energy_multiplier = 7.8 if is_braking else 2.4
 	if _brake_light:
-		_brake_light.light_energy = 5.4 if is_braking else 1.2
+		_brake_light.visible = is_braking
+		if is_braking:
+			_brake_light.light_energy = 5.4
 
 	_wall_spark_timer = maxf(0.0, _wall_spark_timer - delta)
 	shockwave_cooldown = maxf(0.0, shockwave_cooldown - delta)
@@ -1269,19 +1248,17 @@ func _physics_process(delta: float) -> void:
 		else:
 			_shockwave_ring.visible = false
 	if _drift_smoke:
-		_drift_smoke.emitting = is_drifting
+		_drift_smoke.emitting = false
 	if is_nitro_active:
 		_trigger_haptic(0.28, 0.14, 0.08)
 	elif is_drifting:
 		_trigger_haptic(0.32, 0.08, 0.08)
 	if _drift_sparks:
-		_drift_sparks.emitting = (_wall_spark_timer > 0.0)
+		_drift_sparks.emitting = false
 	if _wet_spray:
-		_wet_spray.emitting = (absf(current_speed) > (18.0 if wet_road else 58.0)) and _air_height <= 0.05
+		_wet_spray.emitting = false
 
-	# Persistent Asphalt Tire Skid Marks + Glowing Red Taillight Trails!
-	_update_skid_marks()
-	_update_taillight_trails()
+	# Skip per-frame ImmediateMesh skid/trail rebuilds to eliminate high-speed GPU vertex buffer stalls!
 
 	# Accumulate Drift Points
 	if is_drifting:
@@ -1301,8 +1278,11 @@ func _physics_process(delta: float) -> void:
 		var gear_spd: float = fmod(absf(current_speed) * 3.6, 58.0) / 58.0
 		_engine_synth.rpm_ratio = clampf(0.18 + gear_spd * 0.72 + (0.15 if is_nitro_active else 0.0), 0.12, 1.0)
 
-	_update_camera(delta)
 	_update_track_progress()
+
+func _process(delta: float) -> void:
+	if camera and camera.current:
+		_update_camera(delta)
 
 func _check_slipstream() -> bool:
 	if current_speed < 34.0:
@@ -1314,8 +1294,8 @@ func _check_slipstream() -> bool:
 	my_fwd = my_fwd.normalized()
 	var my_right: Vector3 = my_fwd.cross(Vector3.UP).normalized()
 
-	for r in get_tree().get_nodes_in_group("ai_racer"):
-		if not (r is Node3D):
+	for r in _rivals_cache:
+		if not is_instance_valid(r) or not (r is Node3D):
 			continue
 		var diff: Vector3 = (r as Node3D).global_position - global_position
 		diff.y = 0.0
@@ -1326,6 +1306,8 @@ func _check_slipstream() -> bool:
 	return false
 
 func _update_skid_marks() -> void:
+	if OS.has_feature("web"):
+		return
 	var lay_mark: bool = (is_drifting or (is_braking and absf(current_speed) > 26.0))
 	if not lay_mark:
 		_skid_active = false
@@ -1368,7 +1350,7 @@ func _update_skid_marks() -> void:
 	_skid_mesh.surface_end()
 
 func _update_taillight_trails() -> void:
-	if not _trail_mesh:
+	if OS.has_feature("web") or not _trail_mesh:
 		return
 	var kmh: float = absf(current_speed) * 3.6
 	if kmh > 125.0 or is_nitro_active or is_braking:
@@ -1452,6 +1434,7 @@ func _enforce_track_bounds_and_elevation(delta: float) -> float:
 	if not track_ref or not track_ref.has_method("get_closest_distance"):
 		return 0.0
 	var d: float = track_ref.get_closest_distance(global_position)
+	_last_closest_dist = d
 	var center: Vector3 = track_ref.get_point_at(d)
 	var fwd_3d: Vector3 = track_ref.get_forward_at(d)
 	var fwd_flat: Vector3 = Vector3(fwd_3d.x, 0.0, fwd_3d.z).normalized()
@@ -1557,15 +1540,15 @@ func _enforce_track_bounds_and_elevation(delta: float) -> float:
 	return asin(clampf(fwd_3d.y * heading_dot, -0.35, 0.35))
 
 func _resolve_rival_bumps() -> void:
-	var rivals: Array[Node] = get_tree().get_nodes_in_group("ai_racer")
-	for r in rivals:
-		if not (r is Node3D):
+	for r in _rivals_cache:
+		if not is_instance_valid(r) or not (r is Node3D):
 			continue
 		var diff: Vector3 = global_position - (r as Node3D).global_position
 		diff.y = 0.0
-		var dist: float = diff.length()
-		if dist > 0.01 and dist < 2.35:
-			var push: Vector3 = diff.normalized() * (2.35 - dist)
+		var dist_sq: float = diff.length_squared()
+		if dist_sq > 0.0001 and dist_sq < 5.5225:
+			var dist: float = sqrt(dist_sq)
+			var push: Vector3 = (diff / dist) * (2.35 - dist)
 			global_position.x += push.x * 0.65
 			global_position.z += push.z * 0.65
 			if esf_active:
@@ -1585,8 +1568,10 @@ func _update_camera(delta: float) -> void:
 	if not camera:
 		return
 	var spd_norm: float = clampf(absf(current_speed) / max_speed, 0.0, 1.0)
-	# Natural, zero-fisheye cinematic camera FOV (56 deg -> 66 deg at top speed, 72 deg on Nitro!)
-	var target_fov: float = 56.0 + spd_norm * 10.0 + (6.0 if is_nitro_active else 0.0) + (2.0 if is_slipstreaming else 0.0)
+	# Natural, zero-fisheye cinematic camera FOV (tighter expansion on Web to avoid pulling extra city draw calls!)
+	var fov_spd_add: float = 5.0 if OS.has_feature("web") else 8.0
+	var fov_n2o_add: float = 3.5 if OS.has_feature("web") else 5.0
+	var target_fov: float = 56.0 + spd_norm * fov_spd_add + (fov_n2o_add if is_nitro_active else 0.0) + (1.5 if is_slipstreaming else 0.0)
 	camera.fov = lerpf(camera.fov, target_fov, clampf(delta * 6.5, 0.0, 1.0))
 
 	if cam_mode == 0:
@@ -1608,16 +1593,17 @@ func _update_camera(delta: float) -> void:
 		var cam_h: float = 1.68 - (0.12 if is_nitro_active else 0.0)
 		var desired_world: Vector3 = global_position + cam_back * cam_dist + Vector3(0.0, cam_h, 0.0) + cam_right * (_drift_slip_visual * 0.65)
 
+		# Lock camera position smoothly to car with zero high-speed rubber-band lag!
 		if not _cam_initialized:
 			_cam_world_pos = desired_world
 			_cam_initialized = true
 		else:
-			_cam_world_pos = _cam_world_pos.lerp(desired_world, clampf(delta * 9.5, 0.0, 1.0))
+			var cam_t: float = 1.0 - exp(-22.0 * delta)
+			_cam_world_pos = Vector3(desired_world.x, lerpf(_cam_world_pos.y, desired_world.y, cam_t), desired_world.z)
 
 		var shake := Vector3.ZERO
-		if is_nitro_active or spd_norm > 0.80 or _impact_shake > 0.02:
-			var base_amp: float = 0.065 if is_nitro_active else (0.022 if spd_norm > 0.80 else 0.0)
-			var amp: float = base_amp + _impact_shake * 0.16
+		if _impact_shake > 0.04:
+			var amp: float = _impact_shake * 0.14
 			shake = Vector3(randf_range(-amp, amp), randf_range(-amp, amp), 0.0)
 
 		camera.global_position = _cam_world_pos + shake
@@ -1659,7 +1645,7 @@ func _update_track_progress() -> void:
 	if not track_ref or not track_ref.has_method("get_closest_distance"):
 		return
 	var t_len: float = float(track_ref.track_length)
-	var new_d: float = track_ref.get_closest_distance(global_position)
+	var new_d: float = _last_closest_dist
 	if new_d > t_len * 0.35 and new_d < t_len * 0.65:
 		_passed_halfway = true
 	if _passed_halfway and _prev_track_dist > t_len * 0.78 and new_d < t_len * 0.22:

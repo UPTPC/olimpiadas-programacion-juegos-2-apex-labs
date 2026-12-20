@@ -228,12 +228,14 @@ static func build_real_supercar(parent: Node3D, paint_col: Color, style_idx: int
 			steer_piv.add_child(spin_piv)
 			if wn.get_parent():
 				wn.get_parent().remove_child(wn)
+			wn.owner = null
 			spin_piv.add_child(wn)
 			wn.position = Vector3.ZERO
 			wn.basis = Basis(Vector3.UP, PI).scaled(Vector3(car_scale, car_scale, car_scale))
 			if brake_pad:
 				if brake_pad.get_parent():
 					brake_pad.get_parent().remove_child(brake_pad)
+				brake_pad.owner = null
 				steer_piv.add_child(brake_pad)
 				brake_pad.position = Vector3.ZERO
 				brake_pad.basis = Basis(Vector3.UP, PI).scaled(Vector3(car_scale, car_scale, car_scale))
@@ -259,11 +261,13 @@ static func build_real_supercar(parent: Node3D, paint_col: Color, style_idx: int
 			var rotor_xf: Transform3D = _get_relative_transform(rotor_n, root) if rotor_n else hub_xf
 			if hub_n.get_parent():
 				hub_n.get_parent().remove_child(hub_n)
+			hub_n.owner = null
 			steer_piv.add_child(hub_n)
 			hub_n.transform = Transform3D(hub_xf.basis, Vector3.ZERO)
 			if rotor_n:
 				if rotor_n.get_parent():
 					rotor_n.get_parent().remove_child(rotor_n)
+				rotor_n.owner = null
 				spin_piv.add_child(rotor_n)
 				rotor_n.transform = Transform3D(rotor_xf.basis, rotor_xf.origin - hub_xf.origin)
 			_attach_rim_blur_disc(spin_piv, wheel_blur_mat, 0.24, 0.18)
@@ -297,6 +301,7 @@ static func build_real_supercar(parent: Node3D, paint_col: Color, style_idx: int
 					var c_xf: Transform3D = _get_relative_transform(cn, root)
 					if cn.get_parent():
 						cn.get_parent().remove_child(cn)
+					cn.owner = null
 					steer_piv.add_child(cn)
 					cn.transform = Transform3D(c_xf.basis, c_xf.origin - center)
 			var spin_piv := Node3D.new()
@@ -306,12 +311,16 @@ static func build_real_supercar(parent: Node3D, paint_col: Color, style_idx: int
 				var f_xf: Transform3D = _get_relative_transform(fn, root)
 				if fn.get_parent():
 					fn.get_parent().remove_child(fn)
+				fn.owner = null
 				spin_piv.add_child(fn)
 				fn.transform = Transform3D(f_xf.basis, f_xf.origin - center)
 			_attach_rim_blur_disc(spin_piv, wheel_blur_mat, taabb.size.y * 0.34, taabb.size.x * 0.78)
 			wheels_out.append(spin_piv)
 			if tag == "fl" or tag == "fr":
 				front_pivots.append(steer_piv)
+
+	# 5b. Batch static non-wheel GLB body meshes by material (cuts ~100+ PlayerCar draw calls -> ~15!)
+	_merge_static_car_body(inst, root)
 
 	# 6. Soft Feathered Oval Ground Contact Shadow directly under the car (zero harsh box shadows behind the car!)
 	if not ghost_hologram:
@@ -481,3 +490,68 @@ static func _compute_true_aabb_in_space(node: Node3D, ref_space: Node3D) -> AABB
 		for ch in cur.get_children():
 			stack.append(ch)
 	return acc
+
+static func _merge_static_car_body(inst: Node3D, root: Node3D) -> void:
+	# After wheels have been reparented out of `inst`, every remaining MeshInstance3D inside `inst`
+	# is static body/interior/glass/lights. Merge surfaces by material instance to slash draw calls!
+	var buckets: Dictionary = {} # mat_id -> {"mat": Material, "items": Array}
+	var to_free: Array[MeshInstance3D] = []
+	var stack: Array[Node] = [inst]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is MeshInstance3D:
+			var mi := cur as MeshInstance3D
+			var m: Mesh = mi.mesh
+			if m != null and (m is ArrayMesh or m is PrimitiveMesh):
+				var rel_xf: Transform3D = _get_relative_transform(mi, root)
+				var sc: int = m.get_surface_count()
+				var all_ok: bool = true
+				for s in range(sc):
+					if m is ArrayMesh and (m as ArrayMesh).surface_get_primitive_type(s) != Mesh.PRIMITIVE_TRIANGLES:
+						all_ok = false
+						break
+				if all_ok and sc > 0:
+					for s in range(sc):
+						var mat: Material = mi.material_override
+						if mat == null:
+							mat = mi.get_surface_override_material(s)
+						if mat == null:
+							mat = m.surface_get_material(s)
+						var key: int = mat.get_instance_id() if mat else 0
+						if not buckets.has(key):
+							buckets[key] = {"mat": mat, "items": []}
+						(buckets[key]["items"] as Array).append({"mesh": m, "surf": s, "xf": rel_xf})
+					to_free.append(mi)
+		for ch in cur.get_children():
+			stack.append(ch)
+
+	if to_free.size() < 2:
+		return
+
+	var batch_node := Node3D.new()
+	batch_node.name = "GLBStaticBodyBatched"
+	root.add_child(batch_node)
+
+	for key in buckets.keys():
+		var entry: Dictionary = buckets[key]
+		var items: Array = entry["items"] as Array
+		var mat: Material = entry["mat"] as Material
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for it in items:
+			st.append_from(it["mesh"] as Mesh, int(it["surf"]), it["xf"] as Transform3D)
+		var merged: ArrayMesh = st.commit()
+		if mat:
+			merged.surface_set_material(0, mat)
+		var bmi := MeshInstance3D.new()
+		bmi.mesh = merged
+		bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		batch_node.add_child(bmi)
+
+	for mi in to_free:
+		mi.mesh = null
+		mi.visible = false
+		if mi.get_child_count() == 0:
+			if mi.get_parent():
+				mi.get_parent().remove_child(mi)
+			mi.queue_free()

@@ -36,12 +36,13 @@ func _spawn_traffic() -> void:
 		Color(0.18, 0.24, 0.20),
 		Color(0.45, 0.42, 0.36),
 	]
-	for i in range(5):
+	var traffic_count: int = 3 if OS.has_feature("web") else 5
+	for i in range(traffic_count):
 		var built: Dictionary = _build_civilian_sedan(colors[i % colors.size()], i % 3)
 		var car: Node3D = built["root"] as Node3D
 		car.add_to_group("traffic_car")
 		add_child(car)
-		var d: float = fposmod(115.0 + float(i) * (t_len / 5.0), t_len)
+		var d: float = fposmod(115.0 + float(i) * (t_len / float(traffic_count)), t_len)
 		var lane: float = -4.2 if i % 2 == 0 else 4.2
 		var spd: float = randf_range(24.0, 34.0)
 		var entry: Dictionary = {
@@ -60,11 +61,9 @@ func _spawn_traffic() -> void:
 		_place_traffic_car(entry)
 
 func _build_civilian_sedan(col: Color, style_idx: int = 0) -> Dictionary:
-	# 100% Real Photorealistic 3D GLB Street Traffic (matches player & rival visual fidelity!)
+	# Use lightweight sculpted supercar (~1.8k tris vs ~250k GLB) for civilian traffic on all platforms (saves ~1.2M tris & ~600 draw calls!)
 	var root := Node3D.new()
-	var parts: Dictionary = RealCarMaker.build_real_supercar(root, col, style_idx, col.darkened(0.25), false, false)
-	if parts.is_empty():
-		parts = SupercarBuilder.build_supercar(root, col, false, 2, false)
+	var parts: Dictionary = SupercarBuilder.build_supercar(root, col, false, style_idx % 3, false, true)
 	# Amber Left/Right Turn-Signal Blinker LEDs for realistic urban lane changes!
 	var sig_l_mat := StandardMaterial3D.new()
 	sig_l_mat.albedo_color = Color(1.0, 0.62, 0.05); sig_l_mat.emission_enabled = true; sig_l_mat.emission = Color(1.0, 0.58, 0.04); sig_l_mat.emission_energy_multiplier = 0.0

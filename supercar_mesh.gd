@@ -8,8 +8,46 @@ class_name SupercarMeshBuilder
 ## dual projector LED headlights under glass lenses, quad chrome exhausts & GT3 carbon wing.
 
 const CarPaintShader = preload("res://car_paint.gdshader")
+static var _web_rim_mat: StandardMaterial3D = null
+static var _contact_shadow_mat: ShaderMaterial = null
 
-static func build_supercar(parent: Node3D, paint_col: Color, include_lights: bool = true, car_style: int = 0, is_ghost: bool = false) -> Dictionary:
+static func _get_web_rim_material() -> StandardMaterial3D:
+	if _web_rim_mat != null:
+		return _web_rim_mat
+	var q: int = 64
+	var sz: int = q * 2
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	var half: float = float(q) * 0.5
+	for y in range(sz):
+		for x in range(sz):
+			# 2x2 tiled radial pattern matches Godot CylinderMesh UV cap quadrants concentrically!
+			var dx: float = (float(x % q) + 0.5 - half) / half
+			var dy: float = (float(y % q) + 0.5 - half) / half
+			var r: float = sqrt(dx * dx + dy * dy)
+			var ang: float = atan2(dy, dx)
+			var spoke: float = absf(sin(ang * 5.0))
+			var col: Color
+			if r > 0.84:
+				col = Color(0.80, 0.83, 0.88, 1.0) # Outer machined alloy lip
+			elif r < 0.18:
+				col = Color(0.92, 0.12, 0.10, 1.0) # Baked racing center-lock red hub!
+			elif r < 0.25:
+				col = Color(0.16, 0.18, 0.22, 1.0) # Center lug ring
+			elif spoke < 0.26:
+				var shade: float = lerpf(0.88, 0.66, r)
+				col = Color(shade, shade * 1.02, shade * 1.06, 1.0) # Bright forged spoke
+			else:
+				var disc: float = 0.24 if (r > 0.34 and r < 0.74) else 0.08
+				col = Color(disc, disc * 1.02, disc * 1.05, 1.0) # Brake rotor / dark cavity
+			img.set_pixel(x, y, col)
+	var tex := ImageTexture.create_from_image(img)
+	_web_rim_mat = StandardMaterial3D.new()
+	_web_rim_mat.albedo_texture = tex
+	_web_rim_mat.metallic = 0.74
+	_web_rim_mat.roughness = 0.24
+	return _web_rim_mat
+
+static func build_supercar(parent: Node3D, paint_col: Color, include_lights: bool = true, car_style: int = 0, is_ghost: bool = false, lite_web: bool = false) -> Dictionary:
 	var root := Node3D.new()
 	root.name = "SupercarVisual"
 	parent.add_child(root)
@@ -72,10 +110,10 @@ static func build_supercar(parent: Node3D, paint_col: Color, include_lights: boo
 	headlight_mat.emission_energy_multiplier = 2.8
 
 	var taillight_mat := StandardMaterial3D.new()
-	taillight_mat.albedo_color = Color(1.0, 0.16, 0.04)
+	taillight_mat.albedo_color = Color(1.0, 0.04, 0.06)
 	taillight_mat.emission_enabled = true
-	taillight_mat.emission = Color(1.0, 0.16, 0.04)
-	taillight_mat.emission_energy_multiplier = 3.2
+	taillight_mat.emission = Color(1.0, 0.05, 0.08)
+	taillight_mat.emission_energy_multiplier = 4.2
 
 	var caliper_mat := StandardMaterial3D.new()
 	caliper_mat.albedo_color = Color(0.92, 0.10, 0.08)
@@ -136,131 +174,139 @@ static func build_supercar(parent: Node3D, paint_col: Color, include_lights: boo
 	# 4. Twin Center Racing Stripes along hood & roof
 	_add_racing_stripes(root, stripe_mat)
 
-	# 5. Visible Cockpit Interior & Mid-Mounted V10 Engine
-	_build_interior_and_engine(root, matte_dark, chrome_mat, caliper_mat)
+	# 5. Visible Cockpit Interior & Mid-Mounted V10 Engine (skip hidden interior sub-boxes on WebGL2!)
+	if not OS.has_feature("web"):
+		_build_interior_and_engine(root, matte_dark, chrome_mat, caliper_mat)
 
-	# 6. Recessed Dark Wheel Wells
-	var well_coords: Array[Vector3] = [
-		Vector3(-0.92, 0.37, -1.38), Vector3( 0.92, 0.37, -1.38),
-		Vector3(-0.94, 0.39,  1.38), Vector3( 0.94, 0.39,  1.38),
-	]
-	for i in range(4):
-		var well := MeshInstance3D.new()
-		var wc := CylinderMesh.new()
-		wc.top_radius = 0.44 if i < 2 else 0.46
-		wc.bottom_radius = wc.top_radius
-		wc.height = 0.44
-		wc.radial_segments = 18
-		wc.material = matte_dark
-		well.mesh = wc
-		well.position = well_coords[i]
-		well.rotation_degrees = Vector3(0, 0, 90)
-		root.add_child(well)
+	# 6. Recessed Dark Wheel Wells (desktop only — tires fill fender arches cleanly on Web!)
+	var is_web_mesh: bool = OS.has_feature("web")
+	if not is_web_mesh:
+		var well_coords: Array[Vector3] = [
+			Vector3(-0.92, 0.37, -1.38), Vector3( 0.92, 0.37, -1.38),
+			Vector3(-0.94, 0.39,  1.38), Vector3( 0.94, 0.39,  1.38),
+		]
+		for i in range(4):
+			var well := MeshInstance3D.new()
+			var wc := CylinderMesh.new()
+			wc.top_radius = 0.44 if i < 2 else 0.46
+			wc.bottom_radius = wc.top_radius
+			wc.height = 0.44
+			wc.radial_segments = 18
+			wc.material = matte_dark
+			well.mesh = wc
+			well.position = well_coords[i]
+			well.rotation_degrees = Vector3(0, 0, 90)
+			root.add_child(well)
 
 	# 7. Front Carbon Splitter, Recessed Radiator Grille, Hood Vents & Side Air Intakes
-	_add_box(root, Vector3(0.0, 0.17, -2.22), Vector3(2.04, 0.05, 0.48), carbon_mat)
-	_add_box(root, Vector3(-1.02, 0.24, -2.14), Vector3(0.04, 0.16, 0.38), carbon_mat, Vector3(0, 0, 10))
-	_add_box(root, Vector3( 1.02, 0.24, -2.14), Vector3(0.04, 0.16, 0.38), carbon_mat, Vector3(0, 0, -10))
-	# Recessed front grille & horizontal aero vane
-	_add_box(root, Vector3(0.0, 0.33, -2.27), Vector3(1.58, 0.22, 0.12), matte_dark)
-	_add_box(root, Vector3(0.0, 0.33, -2.32), Vector3(1.52, 0.03, 0.04), carbon_mat)
-	# Sculpted hood extraction vents
-	for sx in [-0.36, 0.36]:
-		_add_box(root, Vector3(float(sx), 0.65, -1.42), Vector3(0.22, 0.025, 0.34), matte_dark, Vector3(-9.0, 0, 0))
-	# Carbon lower side skirts + mid-engine side air intake scoops
-	_add_box(root, Vector3(-0.99, 0.19, 0.0), Vector3(0.12, 0.09, 2.02), carbon_mat)
-	_add_box(root, Vector3( 0.99, 0.19, 0.0), Vector3(0.12, 0.09, 2.02), carbon_mat)
-	_add_box(root, Vector3(-0.96, 0.56, 0.52), Vector3(0.14, 0.34, 0.62), matte_dark, Vector3(0, 8, 0))
-	_add_box(root, Vector3( 0.96, 0.56, 0.52), Vector3(0.14, 0.34, 0.62), matte_dark, Vector3(0, -8, 0))
-	_add_box(root, Vector3(-1.02, 0.56, 0.62), Vector3(0.05, 0.36, 0.12), carbon_mat, Vector3(14, 0, 0))
-	_add_box(root, Vector3( 1.02, 0.56, 0.62), Vector3(0.05, 0.36, 0.12), carbon_mat, Vector3(14, 0, 0))
+	if not lite_web:
+		_add_box(root, Vector3(0.0, 0.17, -2.22), Vector3(2.04, 0.05, 0.48), carbon_mat)
+		if not is_web_mesh:
+			_add_box(root, Vector3(-1.02, 0.24, -2.14), Vector3(0.04, 0.16, 0.38), carbon_mat, Vector3(0, 0, 10))
+			_add_box(root, Vector3( 1.02, 0.24, -2.14), Vector3(0.04, 0.16, 0.38), carbon_mat, Vector3(0, 0, -10))
+		_add_box(root, Vector3(0.0, 0.33, -2.27), Vector3(1.58, 0.22, 0.12), matte_dark)
+		if not is_web_mesh:
+			_add_box(root, Vector3(0.0, 0.33, -2.32), Vector3(1.52, 0.03, 0.04), carbon_mat)
+			for sx in [-0.36, 0.36]:
+				_add_box(root, Vector3(float(sx), 0.65, -1.42), Vector3(0.22, 0.025, 0.34), matte_dark, Vector3(-9.0, 0, 0))
+		_add_box(root, Vector3(-0.99, 0.19, 0.0), Vector3(0.12, 0.09, 2.02), carbon_mat)
+		_add_box(root, Vector3( 0.99, 0.19, 0.0), Vector3(0.12, 0.09, 2.02), carbon_mat)
+		if not is_web_mesh:
+			_add_box(root, Vector3(-0.96, 0.56, 0.52), Vector3(0.14, 0.34, 0.62), matte_dark, Vector3(0, 8, 0))
+			_add_box(root, Vector3( 0.96, 0.56, 0.52), Vector3(0.14, 0.34, 0.62), matte_dark, Vector3(0, -8, 0))
+			_add_box(root, Vector3(-1.02, 0.56, 0.62), Vector3(0.05, 0.36, 0.12), carbon_mat, Vector3(14, 0, 0))
+			_add_box(root, Vector3( 1.02, 0.56, 0.62), Vector3(0.05, 0.36, 0.12), carbon_mat, Vector3(14, 0, 0))
 
 	# 8. Sculpted Aerodynamic Side Wing Mirrors
-	for sx in [-1.0, 1.0]:
-		var s: float = float(sx)
-		_add_box(root, Vector3(s * 0.96, 0.85, -0.58), Vector3(0.22, 0.045, 0.08), carbon_mat, Vector3(0, 0, s * 16.0))
-		var cap := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = 0.11
-		sm.height = 0.13
-		cap.mesh = sm
-		cap.material_override = paint_mat
-		cap.scale = Vector3(1.15, 0.82, 1.35)
-		cap.position = Vector3(s * 1.08, 0.89, -0.56)
-		root.add_child(cap)
+	if not lite_web:
+		for sx in [-1.0, 1.0]:
+			var s: float = float(sx)
+			_add_box(root, Vector3(s * 0.96, 0.85, -0.58), Vector3(0.22, 0.045, 0.08), carbon_mat, Vector3(0, 0, s * 16.0))
+			var cap := MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			sm.radius = 0.11
+			sm.height = 0.13
+			cap.mesh = sm
+			cap.material_override = paint_mat
+			cap.scale = Vector3(1.15, 0.82, 1.35)
+			cap.position = Vector3(s * 1.08, 0.89, -0.56)
+			cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root.add_child(cap)
 
-	# 9. Dual-Projector LED Headlights with Clear Glass Lens Covers
-	for sx in [-1.0, 1.0]:
-		var s: float = float(sx)
-		_add_box(root, Vector3(s * 0.72, 0.55, -2.02), Vector3(0.42, 0.12, 0.46), matte_dark, Vector3(-14.0, s * 18.0, s * -6.0))
-		# Signature white LED DRL blade
-		_add_box(root, Vector3(s * 0.73, 0.56, -2.06), Vector3(0.38, 0.036, 0.36), headlight_mat, Vector3(-14.0, s * 18.0, s * -6.0))
-		# Clear glass lens cover
-		_add_box(root, Vector3(s * 0.72, 0.57, -2.04), Vector3(0.43, 0.13, 0.48), lens_glass_mat, Vector3(-14.0, s * 18.0, s * -6.0))
+	# 9. Dual-Projector LED Headlights
+	if lite_web:
+		_add_box(root, Vector3(0.0, 0.56, -2.06), Vector3(1.64, 0.06, 0.24), headlight_mat)
+	else:
+		for sx in [-1.0, 1.0]:
+			var s: float = float(sx)
+			_add_box(root, Vector3(s * 0.72, 0.55, -2.02), Vector3(0.42, 0.12, 0.46), matte_dark, Vector3(-14.0, s * 18.0, s * -6.0))
+			_add_box(root, Vector3(s * 0.73, 0.56, -2.06), Vector3(0.38, 0.036, 0.36), headlight_mat, Vector3(-14.0, s * 18.0, s * -6.0))
+			if not is_web_mesh:
+				_add_box(root, Vector3(s * 0.72, 0.57, -2.04), Vector3(0.43, 0.13, 0.48), lens_glass_mat, Vector3(-14.0, s * 18.0, s * -6.0))
 
-	# 10. Rear Fascia Grille, NFS Unbound Dual-Blade LED Taillights, Carbon Diffuser, Plate & Quad Exhausts
-	_add_box(root, Vector3(0.0, 0.68, 2.24), Vector3(1.90, 0.30, 0.10), matte_dark)
-	for sx in [-1.0, 1.0]:
-		var s: float = float(sx)
-		# Signature glowing dual-blade orange-red LED taillights (NFS Unbound style!)
-		_add_box(root, Vector3(s * 0.66, 0.75, 2.285), Vector3(0.48, 0.042, 0.05), taillight_mat)
-		_add_box(root, Vector3(s * 0.86, 0.69, 2.285), Vector3(0.05, 0.12, 0.05), taillight_mat)
-		_add_box(root, Vector3(s * 0.46, 0.69, 2.285), Vector3(0.05, 0.12, 0.05), taillight_mat)
-		_add_box(root, Vector3(s * 0.66, 0.64, 2.285), Vector3(0.32, 0.032, 0.05), taillight_mat)
+	# 10. Sleek Full-Width Crimson LED Taillight Bar, Carbon Diffuser & Exhausts
+	_add_box(root, Vector3(0.0, 0.68, 2.24), Vector3(1.88, 0.24, 0.10), matte_dark)
+	_add_box(root, Vector3(0.0, 0.72, 2.288), Vector3(1.80, 0.044, 0.045), taillight_mat)
+	if not lite_web:
+		for sx in [-1.0, 1.0]:
+			var s: float = float(sx)
+			_add_box(root, Vector3(s * 0.74, 0.65, 2.288), Vector3(0.34, 0.036, 0.045), taillight_mat)
+		_add_box(root, Vector3(0.0, 0.25, 2.18), Vector3(1.86, 0.22, 0.30), carbon_mat)
+		if not is_web_mesh:
+			for fx in [-0.62, -0.22, 0.22, 0.62]:
+				_add_box(root, Vector3(float(fx), 0.23, 2.26), Vector3(0.04, 0.22, 0.26), carbon_mat)
+		var ex_xs: Array = [-0.40, 0.40] if is_web_mesh else [-0.46, -0.32, 0.32, 0.46]
+		for ex in ex_xs:
+			var pipe := MeshInstance3D.new()
+			var pc := CylinderMesh.new()
+			pc.top_radius = 0.072 if is_web_mesh else 0.055
+			pc.bottom_radius = pc.top_radius
+			pc.height = 0.22
+			pc.radial_segments = 10 if is_web_mesh else 14
+			pc.material = chrome_mat
+			pipe.mesh = pc
+			pipe.rotation_degrees = Vector3(90, 0, 0)
+			pipe.position = Vector3(float(ex), 0.30, 2.28)
+			pipe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root.add_child(pipe)
+			if not is_web_mesh:
+				var bore := MeshInstance3D.new()
+				var bc := CylinderMesh.new()
+				bc.top_radius = 0.042
+				bc.bottom_radius = 0.042
+				bc.height = 0.06
+				bc.radial_segments = 12
+				bc.material = matte_dark
+				bore.mesh = bc
+				bore.rotation_degrees = Vector3(90, 0, 0)
+				bore.position = Vector3(float(ex), 0.30, 2.37)
+				root.add_child(bore)
 
-	# Rear carbon diffuser + 4 vertical aero strakes
-	_add_box(root, Vector3(0.0, 0.25, 2.18), Vector3(1.86, 0.22, 0.30), carbon_mat)
-	for fx in [-0.62, -0.22, 0.22, 0.62]:
-		_add_box(root, Vector3(float(fx), 0.23, 2.26), Vector3(0.04, 0.22, 0.26), carbon_mat)
-
-	# Quad Chrome/Titanium Exhaust Tips
-	for ex in [-0.46, -0.32, 0.32, 0.46]:
-		var pipe := MeshInstance3D.new()
-		var pc := CylinderMesh.new()
-		pc.top_radius = 0.055
-		pc.bottom_radius = 0.055
-		pc.height = 0.22
-		pc.radial_segments = 14
-		pc.material = chrome_mat
-		pipe.mesh = pc
-		pipe.rotation_degrees = Vector3(90, 0, 0)
-		pipe.position = Vector3(float(ex), 0.30, 2.28)
-		root.add_child(pipe)
-
-		var bore := MeshInstance3D.new()
-		var bc := CylinderMesh.new()
-		bc.top_radius = 0.042
-		bc.bottom_radius = 0.042
-		bc.height = 0.06
-		bc.radial_segments = 12
-		bc.material = matte_dark
-		bore.mesh = bc
-		bore.rotation_degrees = Vector3(90, 0, 0)
-		bore.position = Vector3(float(ex), 0.30, 2.37)
-		root.add_child(bore)
-
-	# Realistic Rear License Plate ("APEX-26")
-	var plate_mat := StandardMaterial3D.new()
-	plate_mat.albedo_color = Color(0.95, 0.95, 0.96)
-	plate_mat.roughness = 0.32
-	_add_box(root, Vector3(0.0, 0.48, 2.27), Vector3(0.48, 0.13, 0.025), plate_mat)
-	var plate_lbl := Label3D.new()
-	plate_lbl.text = "APEX 26"
-	plate_lbl.font_size = 20
-	plate_lbl.pixel_size = 0.0028
-	plate_lbl.modulate = Color(0.10, 0.12, 0.18)
-	plate_lbl.position = Vector3(0.0, 0.48, 2.288)
-	root.add_child(plate_lbl)
+	# Realistic Rear License Plate (desktop only; player_car adds its own APEX-01 plate!)
+	if not is_web_mesh:
+		var plate_mat := StandardMaterial3D.new()
+		plate_mat.albedo_color = Color(0.95, 0.95, 0.96)
+		plate_mat.roughness = 0.32
+		_add_box(root, Vector3(0.0, 0.48, 2.27), Vector3(0.48, 0.13, 0.025), plate_mat)
+		var plate_lbl := Label3D.new()
+		plate_lbl.text = "APEX 26"
+		plate_lbl.font_size = 20
+		plate_lbl.pixel_size = 0.0028
+		plate_lbl.modulate = Color(0.10, 0.12, 0.18)
+		plate_lbl.position = Vector3(0.0, 0.48, 2.288)
+		root.add_child(plate_lbl)
 
 	# 11. Swan-Neck GT3 Carbon Rear Wing + Sculpted Endplates (tailored per car style!)
 	var wing_w: float = 2.04 if car_style == 0 else (2.22 if car_style == 1 else 1.94)
 	var wing_h: float = 1.24 if car_style == 0 else (1.16 if car_style == 1 else 1.32)
-	for sx in [-1.0, 1.0]:
-		var s: float = float(sx)
-		_add_box(root, Vector3(s * 0.52, wing_h - 0.20, 1.98), Vector3(0.05, 0.42, 0.22), carbon_mat, Vector3(-14.0, 0, 0))
-		_add_box(root, Vector3(s * (wing_w * 0.5), wing_h - 0.03, 2.08), Vector3(0.04, 0.26, 0.48), carbon_mat, Vector3(6.0, 0, 0))
-		var end_stripe := _add_box(root, Vector3(s * (wing_w * 0.5 + 0.02), wing_h - 0.03, 2.08), Vector3(0.015, 0.08, 0.42), carbon_mat, Vector3(6.0, 0, 0))
-		end_stripe.material_override = paint_mat
+	if not lite_web:
+		for sx in [-1.0, 1.0]:
+			var s: float = float(sx)
+			_add_box(root, Vector3(s * 0.52, wing_h - 0.20, 1.98), Vector3(0.05, 0.42, 0.22), carbon_mat, Vector3(-14.0, 0, 0))
+			_add_box(root, Vector3(s * (wing_w * 0.5), wing_h - 0.03, 2.08), Vector3(0.04, 0.26, 0.48), carbon_mat, Vector3(6.0, 0, 0))
+			if not is_web_mesh:
+				var end_stripe := _add_box(root, Vector3(s * (wing_w * 0.5 + 0.02), wing_h - 0.03, 2.08), Vector3(0.015, 0.08, 0.42), carbon_mat, Vector3(6.0, 0, 0))
+				end_stripe.material_override = paint_mat
 	_add_box(root, Vector3(0.0, wing_h, 2.08), Vector3(wing_w, 0.055, 0.38), carbon_mat, Vector3(9.0, 0, 0))
 	# Valkyrie V12 central dorsal shark-fin aero stabilizer
 	if car_style == 1:
@@ -315,6 +361,27 @@ static func build_supercar(parent: Node3D, paint_col: Color, include_lights: boo
 		var spin_node := Node3D.new()
 		pivot.add_child(spin_node)
 		wheels.append(spin_node)
+
+		if OS.has_feature("web"):
+			# Lean 3-mesh wheel on WebGL2 (saves 32 draw calls per car -> ~256 draw calls saved!)
+			var tread_w := MeshInstance3D.new()
+			var tc_w := CylinderMesh.new()
+			tc_w.top_radius = wrad; tc_w.bottom_radius = wrad; tc_w.height = wwid; tc_w.radial_segments = 14
+			tc_w.material = tire_mat
+			tread_w.mesh = tc_w
+			tread_w.rotation_degrees = Vector3(0, 0, 90)
+			tread_w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			spin_node.add_child(tread_w)
+
+			var barrel_w := MeshInstance3D.new()
+			var bc_w := CylinderMesh.new()
+			bc_w.top_radius = wrad * 0.70; bc_w.bottom_radius = wrad * 0.70; bc_w.height = wwid + 0.02; bc_w.radial_segments = 14
+			bc_w.material = _get_web_rim_material()
+			barrel_w.mesh = bc_w
+			barrel_w.rotation_degrees = Vector3(0, 0, 90)
+			barrel_w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			spin_node.add_child(barrel_w)
+			continue
 
 		var tread := MeshInstance3D.new()
 		var tc := CylinderMesh.new()
@@ -413,6 +480,9 @@ static func build_supercar(parent: Node3D, paint_col: Color, include_lights: boo
 			root.add_child(hl)
 			headlights.append(hl)
 
+	# Batch all static non-wheel body meshes by material (cuts ~86 draw calls per car -> ~12!)
+	_batch_supercar_static_parts(root, wheels, front_pivots)
+
 	return {
 		"root": root,
 		"paint_mat": paint_mat,
@@ -422,6 +492,62 @@ static func build_supercar(parent: Node3D, paint_col: Color, include_lights: boo
 		"front_pivots": front_pivots,
 		"headlights": headlights,
 	}
+
+static func _batch_supercar_static_parts(root: Node3D, wheels: Array[Node3D], front_pivots: Array[Node3D]) -> void:
+	var skip_ids: Dictionary = {}
+	for w in wheels:
+		if w: skip_ids[w.get_instance_id()] = true
+	for fp in front_pivots:
+		if fp: skip_ids[fp.get_instance_id()] = true
+
+	var buckets: Dictionary = {}
+	var stack: Array = [[root, Transform3D.IDENTITY]]
+	while not stack.is_empty():
+		var pair: Array = stack.pop_back()
+		var cur: Node = pair[0] as Node
+		var xf: Transform3D = pair[1] as Transform3D
+		if cur != root and skip_ids.has(cur.get_instance_id()):
+			continue
+		var cur_xf: Transform3D = xf if cur == root else (xf * (cur as Node3D).transform if cur is Node3D else xf)
+		if cur is MeshInstance3D and cur.get_child_count() == 0:
+			var mi := cur as MeshInstance3D
+			var m: Mesh = mi.mesh
+			if m != null and (m is PrimitiveMesh or m is ArrayMesh) and m.get_surface_count() == 1:
+				var mat: Material = mi.material_override
+				if mat == null:
+					mat = mi.get_surface_override_material(0)
+				if mat == null:
+					mat = m.surface_get_material(0)
+				if mat != null:
+					var key: int = mat.get_instance_id()
+					if not buckets.has(key):
+						buckets[key] = {"mat": mat, "items": []}
+					(buckets[key]["items"] as Array).append({"mi": mi, "xf": cur_xf})
+		for ch in cur.get_children():
+			stack.append([ch, cur_xf])
+
+	for key in buckets.keys():
+		var entry: Dictionary = buckets[key]
+		var items: Array = entry["items"] as Array
+		if items.size() < 2:
+			continue
+		var mat: Material = entry["mat"] as Material
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for it in items:
+			var mi: MeshInstance3D = it["mi"] as MeshInstance3D
+			st.append_from(mi.mesh, 0, it["xf"] as Transform3D)
+		var merged: ArrayMesh = st.commit()
+		merged.surface_set_material(0, mat)
+		var bmi := MeshInstance3D.new()
+		bmi.mesh = merged
+		bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(bmi)
+		for it in items:
+			var mi: MeshInstance3D = it["mi"] as MeshInstance3D
+			if mi.get_parent():
+				mi.get_parent().remove_child(mi)
+			mi.queue_free()
 
 static func _add_contact_shadow(root: Node3D) -> void:
 	# Soft grounded ambient-occlusion shadow directly beneath the supercar chassis & tires
@@ -433,7 +559,8 @@ static func _add_contact_shadow(root: Node3D) -> void:
 	sh_mi.position = Vector3(0.0, 0.035, 0.0)
 	sh_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-	var sh_code := """
+	if _contact_shadow_mat == null:
+		var sh_code := """
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never;
 void fragment() {
@@ -444,11 +571,11 @@ void fragment() {
 	ALPHA = falloff * 0.72;
 }
 """
-	var sh := Shader.new()
-	sh.code = sh_code
-	var smat := ShaderMaterial.new()
-	smat.shader = sh
-	sh_mi.material_override = smat
+		var sh := Shader.new()
+		sh.code = sh_code
+		_contact_shadow_mat = ShaderMaterial.new()
+		_contact_shadow_mat.shader = sh
+	sh_mi.material_override = _contact_shadow_mat
 	root.add_child(sh_mi)
 
 # ============================================================

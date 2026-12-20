@@ -1,4 +1,4 @@
-﻿extends Node3D
+extends Node3D
 ## APEX VELOCITY GRAND PRIX — Main Race Controller
 ## Orchestrates the 3D Showroom Camera, 3 Selectable Supercars, Starting Grid,
 ## 3-2-1-GO Countdown, Smart Overtaking AI Rivals, Best-Lap Ghost Car Replay,
@@ -117,9 +117,16 @@ var _replay_saved_pos: Vector3 = Vector3.ZERO
 var _replay_saved_basis: Basis = Basis.IDENTITY
 var _replay_last_cam_idx: int = -1
 
-# Engineering Performance Profiler [F8]
+# Engineering Performance Profiler [F8] + Adaptive WebGL2 Quality Engine
 var _f8_prev: bool = false
 var _prof_accum: float = 0.0
+var _web_auto_enabled: bool = true
+var _web_auto_tier: int = 2 # Start at full ALTO (100% + MSAA 2x + Shadows + Glow), auto-drops cleanly if FPS < 50
+var _web_downgrades: int = 0
+var _web_fps_accum: float = 0.0
+var _web_fps_frames: int = 0
+var _web_good_streak: int = 0
+var _web_cooldown: float = 1.8
 
 # Local 2-Player Split-Screen Mode (_game_mode == 6)
 var player2_car: CharacterBody3D = null
@@ -164,8 +171,7 @@ func _ready() -> void:
 			_hdri_sky_mat.panorama = hdr_tex
 			_hdri_sky_mat.energy_multiplier = 0.72
 
-	# Prewarm all 3 photorealistic .glb supercars so switching cars in the Garage is 100% instant!
-	RealCarMaker.prewarm_all_models()
+	# Load .glb supercars on-demand (avoids loading all 42MB of 3 models upfront -> faster boot & less RAM!)
 
 	# 1. Build Default Circuit (Track 0 = Costa Dorada · Avenida)
 	_build_track_and_grid(0)
@@ -174,7 +180,7 @@ func _ready() -> void:
 	_showroom_cam = Camera3D.new()
 	_showroom_cam.name = "ShowroomCamera"
 	_showroom_cam.fov = 50.0
-	_showroom_cam.far = 1200.0
+	_showroom_cam.far = 420.0 if OS.has_feature("web") else 1200.0
 	add_child(_showroom_cam)
 	_showroom_cam.current = true
 
@@ -528,6 +534,9 @@ func _place_car_on_grid(car: Node3D, dist: float, lane_x: float) -> void:
 	car.look_at(car.global_position + f, Vector3.UP)
 
 func _build_rain_emitter() -> void:
+	# Skip GPUParticles3D on WebGL2 to prevent Transform Feedback shader stalls
+	if OS.has_feature("web"):
+		return
 	# Ultra-lightweight 3D GPU Rain Streaks (follows player car during Weather 3: TORMENTA LLUVIA!)
 	_rain_particles = GPUParticles3D.new()
 	_rain_particles.name = "UrbanRain3D"
@@ -573,29 +582,46 @@ func _apply_weather(idx: int) -> void:
 		var ng: float = 1.28 if (_weather_idx == 0 or _weather_idx == 3) else (0.92 if _weather_idx == 1 else (0.45 if _weather_idx == 2 else 0.55))
 		track.set_night_glow_factor(ng)
 	if _env and _env.sky:
+		if OS.has_feature("web"):
+			_env.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 		if _weather_idx == 0 and _hdri_sky_mat != null:
 			_env.sky.sky_material = _hdri_sky_mat
 		elif _sky_mat != null:
 			_env.sky.sky_material = _sky_mat
 	if _sky_mat:
-		_sky_mat.set_shader_parameter("time_mode", 0.0 if is_rain else (1.75 if _weather_idx == 4 else float(_weather_idx)))
+		var web_day_mode: float = 1.78 if (OS.has_feature("web") and _weather_idx == 0) else float(_weather_idx)
+		_sky_mat.set_shader_parameter("time_mode", 0.0 if is_rain else (1.75 if _weather_idx == 4 else web_day_mode))
 
+	var is_web_w: bool = OS.has_feature("web")
 	if _weather_idx == 0:
-		# Balanced Coastal Dusk Sun + Damp Highway Sheen + Real 2K HDRI Sky (no overexposed glare!)
+		# Balanced Coastal Dusk on desktop; bright golden daylight on WebGL2 (compensates for no HDRI/glow!)
 		if _sun:
-			_sun.light_color = Color(1.0, 0.88, 0.74)
-			_sun.light_energy = 0.88
-			_sun.rotation_degrees = Vector3(-22, -48, 0)
+			_sun.light_color = Color(1.0, 0.94, 0.84) if is_web_w else Color(1.0, 0.88, 0.74)
+			_sun.light_energy = 1.48 if is_web_w else 0.88
+			_sun.rotation_degrees = Vector3(-36, -42, 0) if is_web_w else Vector3(-22, -48, 0)
 		if _env:
-			_env.ambient_light_color = Color(0.52, 0.64, 0.82)
-			_env.ambient_light_energy = 0.58
-			_env.fog_light_color = Color(0.62, 0.70, 0.82)
-			_env.fog_density = 0.00020
-			_env.fog_aerial_perspective = 0.38
+			if is_web_w:
+				_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+				_env.ambient_light_sky_contribution = 0.90
+				_env.ambient_light_color = Color(0.72, 0.80, 0.94)
+				_env.ambient_light_energy = 0.86
+				_env.tonemap_mode = Environment.TONE_MAPPER_ACES
+				_env.tonemap_exposure = 1.08
+				_env.adjustment_enabled = true
+				_env.adjustment_brightness = 1.02
+				_env.adjustment_contrast = 1.10
+				_env.adjustment_saturation = 1.16
+				_env.fog_aerial_perspective = 0.22
+			else:
+				_env.ambient_light_color = Color(0.52, 0.64, 0.82)
+				_env.ambient_light_energy = 0.58
+				_env.fog_aerial_perspective = 0.38
+				_env.tonemap_exposure = 0.88
+			_env.fog_light_color = Color(0.68, 0.78, 0.90) if is_web_w else Color(0.62, 0.70, 0.82)
+			_env.fog_density = 0.00014 if is_web_w else 0.00020
 			_env.fog_sun_scatter = 0.28
-			_env.tonemap_exposure = 0.88
 		if player_car and player_car.has_method("set_headlights_enabled"):
-			player_car.set_headlights_enabled(true)
+			player_car.set_headlights_enabled(not is_web_w)
 	elif _weather_idx == 1:
 		# Warm Golden Sunset (balanced exposure)
 		if _sun:
@@ -788,7 +814,7 @@ func _on_race_started(_driver: String, paint_col: Color, caliper_col: Color, wea
 		_grid_intro_cam = Camera3D.new()
 		_grid_intro_cam.name = "GridIntroTVCam"
 		_grid_intro_cam.fov = 48.0
-		_grid_intro_cam.far = 1200.0
+		_grid_intro_cam.far = 420.0 if OS.has_feature("web") else 1200.0
 		add_child(_grid_intro_cam)
 		_grid_intro_cam.current = true
 		_in_grid_intro = true
@@ -932,7 +958,7 @@ func _start_tv_replay() -> void:
 	_replay_cam = Camera3D.new()
 	_replay_cam.name = "TVReplayCamera"
 	_replay_cam.fov = 44.0
-	_replay_cam.far = 1200.0
+	_replay_cam.far = 420.0 if OS.has_feature("web") else 1200.0
 	add_child(_replay_cam)
 	_replay_cam.current = true
 	if hud and hud.has_method("set_replay_banner"):
@@ -1220,25 +1246,119 @@ func _update_ghost_replay(lap_elapsed: float) -> void:
 	_ghost_node.global_position = (s0[1] as Vector3).lerp(s1[1] as Vector3, t)
 	_ghost_node.global_transform.basis = (s0[2] as Basis).slerp(s1[2] as Basis, t)
 
+func _apply_web_auto_tier(tier: int) -> void:
+	# Web tiers capped at 2: real-time shadows + MSAA on WebGL2 trigger shader recompiles (big stutters)
+	# and keep weak GPUs stuck at 35-45 FPS, which feels "slow". We favour silky 60 FPS over extra sharpness.
+	_web_auto_tier = clampi(tier, 0, 2)
+	var vp := get_viewport()
+	var sc: float = 0.68
+	var far_d: float = 360.0
+	var use_msaa: bool = false
+	var use_glow: bool = false
+	var use_shadow: bool = false
+	if _web_auto_tier == 2:
+		# AUTO ALTO WEB (Punto Dulce Máximo): 100% nativo + MSAA 2x + Sombras reales + Glow!
+		sc = 1.0
+		far_d = 560.0
+		use_msaa = true
+		use_glow = true
+		use_shadow = true
+	elif _web_auto_tier == 1:
+		# AUTO MEDIO WEB: 85% nítido + Glow (sin sombras/MSAA si bajan los FPS)
+		sc = 0.85
+		far_d = 460.0
+		use_glow = true
+	else:
+		# AUTO LIGERO WEB: 68% máxima fluidez en iGPU/móvil
+		sc = 0.68
+		far_d = 360.0
+
+	if vp:
+		vp.msaa_3d = Viewport.MSAA_2X if use_msaa else Viewport.MSAA_DISABLED
+		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+		vp.use_taa = false
+		vp.use_debanding = false
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		vp.scaling_3d_scale = sc
+	if _sun:
+		_sun.shadow_enabled = use_shadow
+		if use_shadow:
+			_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+			_sun.directional_shadow_max_distance = 62.0
+			_sun.shadow_bias = 0.06
+			_sun.shadow_normal_bias = 1.4
+	if _env:
+		_env.glow_enabled = use_glow
+		if use_glow:
+			_env.glow_intensity = 0.45
+			_env.glow_bloom = 0.12
+			_env.glow_hdr_threshold = 1.08
+		_env.ssr_enabled = false
+		_env.ssao_enabled = false
+	if _showroom_cam and is_instance_valid(_showroom_cam):
+		_showroom_cam.far = far_d
+	if player_car and is_instance_valid(player_car) and player_car.camera:
+		player_car.camera.far = far_d
+
+func _update_web_adaptive_quality(delta: float) -> void:
+	if not OS.has_feature("web") or not _web_auto_enabled or delta <= 0.0001 or delta > 0.5:
+		return
+	if _web_cooldown > 0.0:
+		_web_cooldown -= delta
+		return
+	_web_fps_accum += delta
+	_web_fps_frames += 1
+	if _web_fps_accum < 1.4:
+		return
+	var avg_fps: float = float(_web_fps_frames) / _web_fps_accum
+	_web_fps_accum = 0.0
+	_web_fps_frames = 0
+
+	if avg_fps >= 58.0 and _web_auto_tier < 2 and _web_downgrades < 2:
+		# Upgrade only after a sustained ~4s of rock-solid FPS (and never after repeated drops -> no ping-pong stutter)
+		_web_good_streak += 1
+		if _web_good_streak >= 3:
+			_web_good_streak = 0
+			_apply_web_auto_tier(_web_auto_tier + 1)
+			_web_cooldown = 3.0
+	elif avg_fps < 38.0 and _web_auto_tier > 0:
+		_web_good_streak = 0
+		_web_downgrades += 1
+		_apply_web_auto_tier(0)
+		_web_cooldown = 3.0
+	elif avg_fps < 52.0 and _web_auto_tier > 0:
+		# Drop quickly as soon as FPS dips below ~52 so the game never "se pone lento"
+		_web_good_streak = 0
+		_web_downgrades += 1
+		_apply_web_auto_tier(_web_auto_tier - 1)
+		_web_cooldown = 2.5
+	else:
+		_web_good_streak = 0
+
 func _apply_graphics_quality(q_idx: int) -> void:
 	_gfx_quality = q_idx % 4
 	var vp := get_viewport()
 	var is_web: bool = OS.has_feature("web")
+	if is_web and _web_auto_enabled and q_idx == 0:
+		_apply_web_auto_tier(_web_auto_tier)
+		return
 	if _gfx_quality == 0:
-		# ALTO OPTIMIZADO (Máxima calidad para GPU Integrada: 2-Split Shadows + MSAA 2X + Reflejos analíticos + Perspectiva Aérea!)
+		# ALTO OPTIMIZADO (Máxima fluidez 60 FPS en GPU Integrada: 78% escala + Compatibility sin tirones!)
 		if vp:
-			vp.msaa_3d = Viewport.MSAA_DISABLED if is_web else Viewport.MSAA_2X
-			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+			vp.msaa_3d = Viewport.MSAA_2X if is_web else Viewport.MSAA_DISABLED
+			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if is_web else Viewport.SCREEN_SPACE_AA_FXAA
 			vp.use_taa = false
-			vp.use_debanding = not is_web
+			vp.use_debanding = false
 			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-			vp.scaling_3d_scale = 1.0
+			vp.scaling_3d_scale = 0.95 if is_web else 0.90
 		if _sun:
 			_sun.shadow_enabled = false
 		if _env:
-			_env.glow_enabled = not is_web
+			_env.glow_enabled = false
 			_env.ssr_enabled = false
 			_env.ssao_enabled = false
+		if player_car and is_instance_valid(player_car) and player_car.camera:
+			player_car.camera.far = 380.0 if is_web else 420.0
 		if hud and _race_running: hud.show_event_banner("GRÁFICOS: ALTO OPTIMIZADO iGPU  [F2]", Color(0.92, 0.95, 0.98))
 	elif _gfx_quality == 1:
 		# ULTRA CINEMATOGRÁFICO (GPU Dedicada: SSR Reflejos Espejo + SSAO + Sombras HD 4-Split!)
@@ -1248,7 +1368,7 @@ func _apply_graphics_quality(q_idx: int) -> void:
 			vp.use_taa = false
 			vp.use_debanding = not is_web
 			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-			vp.scaling_3d_scale = 1.0
+			vp.scaling_3d_scale = 0.72 if is_web else 1.0
 		if _sun:
 			_sun.shadow_enabled = true
 			_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
@@ -1269,7 +1389,7 @@ func _apply_graphics_quality(q_idx: int) -> void:
 			vp.msaa_3d = Viewport.MSAA_DISABLED
 			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if is_web else Viewport.SCREEN_SPACE_AA_FXAA
 			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR if is_web else Viewport.SCALING_3D_MODE_FSR
-			vp.scaling_3d_scale = 0.85 if is_web else 0.78
+			vp.scaling_3d_scale = 0.64 if is_web else 0.78
 		if _sun:
 			_sun.shadow_enabled = false
 		if _env:
@@ -1283,7 +1403,7 @@ func _apply_graphics_quality(q_idx: int) -> void:
 			vp.msaa_3d = Viewport.MSAA_DISABLED
 			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR if is_web else Viewport.SCALING_3D_MODE_FSR
-			vp.scaling_3d_scale = 0.58 if is_web else 0.68
+			vp.scaling_3d_scale = 0.50 if is_web else 0.68
 		if _sun: _sun.shadow_enabled = false
 		if _env:
 			_env.glow_enabled = false
@@ -1326,10 +1446,26 @@ func _process(delta: float) -> void:
 			hud.show_event_banner("TRANSMISIÓN: %s" % ("MANUAL [E/Z] (+6% ACEL)" if player_car.manual_transmission else "AUTOMÁTICA"), Color(0.95, 0.86, 0.24))
 	_t_prev = t_down
 
-	# F2 live graphics quality toggle anytime
+	# Adaptive WebGL2 quality auto-tuner (raises graphics when browser has headroom, lowers smoothly if FPS drops!)
+	_update_web_adaptive_quality(delta)
+
+	# F2 live graphics quality toggle anytime (on Web, toggles manual override or re-enables AUTO on wrap!)
 	var f2: bool = Input.is_physical_key_pressed(KEY_F2)
 	if f2 and not _f2_prev:
-		_apply_graphics_quality(_gfx_quality + 1)
+		if OS.has_feature("web"):
+			if _web_auto_enabled:
+				_web_auto_enabled = false
+				_apply_graphics_quality(0)
+			elif _gfx_quality == 3:
+				_web_auto_enabled = true
+				_web_auto_tier = 2
+				_web_cooldown = 1.5
+				_apply_web_auto_tier(2)
+				if hud and _race_running: hud.show_event_banner("GRÁFICOS: AUTO ADAPTATIVO WEB  [F2]", Color(0.28, 0.96, 1.0))
+			else:
+				_apply_graphics_quality(_gfx_quality + 1)
+		else:
+			_apply_graphics_quality(_gfx_quality + 1)
 	_f2_prev = f2
 
 	# F3 live weather toggle anytime (4 modes incl. Urban Rainstorm!)
@@ -1362,14 +1498,17 @@ func _process(delta: float) -> void:
 			var vram_mb: float = Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0
 			var q_names: Array[String] = ["ALTO iGPU", "ULTRA", "MEDIO", "LIGERO"]
 			var q_str: String = q_names[_gfx_quality % q_names.size()]
+			if OS.has_feature("web") and _web_auto_enabled:
+				var auto_names: Array[String] = ["AUTO LIGERO 68%", "AUTO MEDIO 85% GLOW", "AUTO ALTO 100% MSAA+SOMBRAS"]
+				q_str = auto_names[clampi(_web_auto_tier, 0, 2)]
 			var ren_str: String = "WebGL2" if OS.has_feature("web") else "Forward+"
-			hud.update_profiler(
+			hud.update_profiler((
 				"MONITOR DE INGENIERÍA  [F8]\n" +
 				"FPS: %d   |   FRAME: %.1f ms\n" +
 				"DRAW CALLS: %d   |   PRIMS: %.1fK\n" +
 				"RAM: %.0f MB   |   VRAM: %.0f MB\n" +
-				"PERFIL: %s  (%s)" % [fps_v, ft_ms, dc, float(prims) / 1000.0, ram_mb, vram_mb, q_str, ren_str]
-			)
+				"PERFIL: %s  (%s)"
+			) % [fps_v, ft_ms, dc, float(prims) / 1000.0, ram_mb, vram_mb, q_str, ren_str])
 
 	# F6 Olympiad Showcase AI Autopilot toggle!
 	var f6: bool = Input.is_physical_key_pressed(KEY_F6)
@@ -1429,8 +1568,8 @@ func _process(delta: float) -> void:
 			hud.show_event_banner("MÚSICA SYNTHWAVE: %s  [V]" % ("ACTIVADA" if _music.music_enabled else "SILENCIADA"), Color(0.88, 0.92, 0.96))
 	_v_prev = v_down
 
-	# Update Live Rear-View Mirror Camera & Dynamic Music Intensity
-	if hud and "mirror_cam" in hud and hud.mirror_cam and is_instance_valid(hud.mirror_cam) and player_car:
+	# Update Live Rear-View Mirror Camera only while racing & mirror is visible
+	if _race_running and not _in_garage and hud and "mirror_cam" in hud and hud.mirror_cam and is_instance_valid(hud.mirror_cam) and player_car and hud.has_method("is_mirror_visible") and hud.is_mirror_visible():
 		var back_dir: Vector3 = player_car.global_transform.basis.z
 		var m_pos: Vector3 = player_car.global_position + Vector3(0.0, 1.55, 0.0) + back_dir * 0.4
 		hud.mirror_cam.global_position = m_pos
@@ -1666,18 +1805,21 @@ func _process(delta: float) -> void:
 			hud.update_accel_benchmarks(_t_0_100, _t_0_200, _t_0_300)
 			hud.show_event_banner("MARCA DE INGENIERÍA  ·  0–300 KM/H EN %.2fS" % _t_0_300, Color(1.0, 0.82, 0.20))
 
-	# Smart GP Pro Corner Advisory (reads real spline curvature 65m ahead!)
+	# Smart GP Pro Corner Advisory (throttled to ~10 Hz to avoid per-frame spline queries above 115 km/h!)
 	if hud and hud.has_method("update_turn_advisory"):
-		if _game_mode != 6 and cur_kmh > 115 and track and track.has_method("get_upcoming_turn_info"):
-			var t_info: Dictionary = track.get_upcoming_turn_info(float(player_car.track_dist), 65.0)
-			var sev: int = int(t_info.get("severity", 0))
-			if sev >= 2:
-				var c_col: Color = Color(1.0, 0.26, 0.22) if sev >= 3 else Color(1.0, 0.80, 0.18)
-				hud.update_turn_advisory(true, str(t_info.get("label", "")), c_col)
+		var now_turn_ms: int = Time.get_ticks_msec()
+		if now_turn_ms - int(get_meta("_turn_adv_ms", 0)) >= 100:
+			set_meta("_turn_adv_ms", now_turn_ms)
+			if _game_mode != 6 and cur_kmh > 115 and track and track.has_method("get_upcoming_turn_info"):
+				var t_info: Dictionary = track.get_upcoming_turn_info(float(player_car.track_dist), 65.0)
+				var sev: int = int(t_info.get("severity", 0))
+				if sev >= 2:
+					var c_col: Color = Color(1.0, 0.26, 0.22) if sev >= 3 else Color(1.0, 0.80, 0.18)
+					hud.update_turn_advisory(true, str(t_info.get("label", "")), c_col)
+				else:
+					hud.update_turn_advisory(false, "", Color.WHITE)
 			else:
 				hud.update_turn_advisory(false, "", Color.WHITE)
-		else:
-			hud.update_turn_advisory(false, "", Color.WHITE)
 
 	# Tactical AI Rival Personality Radio Callouts + High-Speed Doppler Whoosh on close overtakes!
 	_whoosh_cd = maxf(0.0, _whoosh_cd - delta)
@@ -1778,12 +1920,12 @@ func _process(delta: float) -> void:
 
 	hud.set_wrong_way(bool(player_car.is_wrong_way))
 
-	# On WebGL2, throttle 15+ HUD string/layout updates to 20 Hz (cuts UI CPU by 66% with identical visual smoothness!)
-	if OS.has_feature("web"):
-		var now_hud_ms: int = Time.get_ticks_msec()
-		if now_hud_ms - int(get_meta("_web_hud_ms", 0)) < 50:
-			return
-		set_meta("_web_hud_ms", now_hud_ms)
+	# Throttle 15+ HUD string/layout/canvas redraw updates (20 Hz Web / 30 Hz Desktop — cuts UI CPU in half!)
+	var now_hud_ms: int = Time.get_ticks_msec()
+	var hud_interval_ms: int = 50 if OS.has_feature("web") else 33
+	if now_hud_ms - int(get_meta("_web_hud_ms", 0)) < hud_interval_ms:
+		return
+	set_meta("_web_hud_ms", now_hud_ms)
 
 	hud.update_telemetry(
 		rank,
@@ -1850,13 +1992,17 @@ func _process(delta: float) -> void:
 		else:
 			hud.update_timing_tower(false, "")
 
-	# Smart Auto-FPS Safeguard for any University PC (steps down smoothly if <26 FPS for 4s)
-	if not _auto_downgraded and _gfx_quality <= 1 and _race_time > 5.0:
-		if Engine.get_frames_per_second() < 26:
+	# Smart Auto-FPS Safeguard for any University PC (steps down smoothly if <42 FPS for 3s)
+	var web_auto_active: bool = OS.has_feature("web") and _web_auto_enabled
+	if not web_auto_active and not _auto_downgraded and _gfx_quality != 3 and _race_time > 4.0:
+		if Engine.get_frames_per_second() < 42:
 			_low_fps_accum += delta
-			if _low_fps_accum >= 4.0:
-				_auto_downgraded = true
-				_apply_graphics_quality(2)
+			if _low_fps_accum >= 3.0:
+				_low_fps_accum = 0.0
+				var next_q: int = 3 if (OS.has_feature("web") or _gfx_quality == 2) else 2
+				if next_q == 3:
+					_auto_downgraded = true
+				_apply_graphics_quality(next_q)
 				if hud: hud.show_event_banner("AUTO-OPTIMIZACIÓN ACTIVADA · MODO FLUIDO [F2]", Color(0.32, 0.92, 1.0))
 		else:
 			_low_fps_accum = maxf(0.0, _low_fps_accum - delta)
@@ -1882,7 +2028,7 @@ func _process(delta: float) -> void:
 		# Epic Orbital Finish Camera circling the supercar under fireworks!
 		_finish_cam = Camera3D.new()
 		_finish_cam.fov = 50.0
-		_finish_cam.far = 1200.0
+		_finish_cam.far = 420.0 if OS.has_feature("web") else 1200.0
 		add_child(_finish_cam)
 		_finish_cam.current = true
 		var sm_fin := get_node_or_null("/root/SoundManager")

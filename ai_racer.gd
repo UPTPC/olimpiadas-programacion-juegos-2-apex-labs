@@ -42,10 +42,8 @@ func setup(r_name: String, paint_col: Color, start_dist: float, lane_x: float, s
 	_place_on_spline()
 
 func _build_visual(paint_col: Color, style_idx: int) -> void:
-	# Each AI rival drives one of the 3 real 3D GLB Supercars (APEX GT3, Valkyrie V12, Stradale 458 RS)!
-	var parts: Dictionary = RealCarMaker.build_real_supercar(self, paint_col, style_idx, paint_col.lightened(0.25), false)
-	if parts.is_empty():
-		parts = SupercarBuilder.build_supercar(self, paint_col, false, style_idx, false)
+	# Use sculpted lightweight supercar (~1.8k tris vs ~250k GLB) for AI rivals on all platforms (saves ~740k tris & ~330 draw calls!)
+	var parts: Dictionary = SupercarBuilder.build_supercar(self, paint_col, false, style_idx % 3, false, true)
 	_wheels.assign(parts["wheels"])
 	_taillight_mat = parts["taillight_mat"] as StandardMaterial3D
 

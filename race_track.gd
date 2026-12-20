@@ -1,4 +1,4 @@
-﻿extends Node3D
+extends Node3D
 class_name RaceTrack
 ## Photorealistic 3D Daytime Coastal Prand Prix Circuit ("APEX VELOCITY PP"):
 ##   - Closed-loop 3D Curve3D (~940m) with real rolling elevation (hills, crests & viaduct embankments!)
@@ -64,6 +64,11 @@ var _ph_props: Dictionary = {}
 var _lamp_toggle: int = 0
 var _palm_frond_mat: StandardMaterial3D = null
 var _oak_canopy_mat: StandardMaterial3D = null
+var _shared_beacon_mat: StandardMaterial3D = null
+var _shared_lamp_pole_mat: StandardMaterial3D = null
+var _shared_lamp_bulb_mat: StandardMaterial3D = null
+var _shared_lamp_cone_mat: StandardMaterial3D = null
+var _shared_shrub_mat: StandardMaterial3D = null
 
 func _get_ph_prop(prop_id: String) -> PackedScene:
 	if not _ph_props.has(prop_id):
@@ -125,6 +130,8 @@ func _ready() -> void:
 	_build_coastal_skyline_and_mountains()
 	# Disable unnecessary directional shadow casting on all trackside meshes (zero messy road shadows + higher iGPU FPS!)
 	_disable_prop_shadows(self)
+	# Merge static trackside meshes by material into batched ArrayMeshes (cuts ~2000+ draw calls -> ~40!)
+	_batch_static_meshes()
 
 func _process(delta: float) -> void:
 	_anim_time += delta
@@ -150,6 +157,13 @@ func _process(delta: float) -> void:
 				_heli_spotlight.visible = false
 	if _heli_rotor:
 		_heli_rotor.rotation.y += delta * 26.0
+
+	if OS.has_feature("web"):
+		var web_t: float = float(get_meta("_web_anim_acc", 0.0)) + delta
+		if web_t < 0.10:
+			set_meta("_web_anim_acc", web_t)
+			return
+		set_meta("_web_anim_acc", 0.0)
 
 	# Pliding coastal yachts on the Mediterranean bay
 	for y in _yachts:
@@ -1039,6 +1053,8 @@ func _build_start_gantry_and_paddock() -> void:
 		var sph := SphereMesh.new()
 		sph.radius = 0.24
 		sph.height = 0.48
+		sph.radial_segments = 10
+		sph.rings = 6
 		sph.material = l_mat
 		lamp.mesh = sph
 		lamp.position = Vector3(-2.4 + float(i) * 1.6, 10.1, -0.38)
@@ -1065,18 +1081,22 @@ func _build_start_gantry_and_paddock() -> void:
 	# Spanning ahead: Industrial Steel Truss Railway Overpass Bridge (exact Apex Velocity silhouette!)
 	_add_steel_truss_bridge(start_p + fwd * 54.0, yaw)
 
-	# Warm amber urban streetlamps along both sides of the main boulevard (casting real light pools on wet asphalt!)
-	for li in range(-1, 5):
+	# Warm amber urban streetlamps along both sides of the main boulevard (leaner count on WebGL2)
+	var lamp_range: Array = [-1, 1, 3] if OS.has_feature("web") else [-1, 0, 1, 2, 3, 4]
+	for li in lamp_range:
 		var z_off: float = float(li) * 24.0
 		_add_streetlamp(start_p - right * 11.4 + fwd * z_off, right, li % 2 == 0)
 		_add_streetlamp(start_p + right * 11.4 + fwd * z_off, -right, li % 2 == 1)
 
 	# Dense leafy urban street trees framing the gas station & boulevard
-	for ti in range(4):
-		_add_urban_leafy_tree(start_p + right * 14.5 + fwd * (6.0 + float(ti) * 26.0))
-		_add_urban_leafy_tree(start_p - right * 14.5 + fwd * (10.0 + float(ti) * 24.0))
+	var tree_n: int = 2 if OS.has_feature("web") else 4
+	for ti in range(tree_n):
+		_add_urban_leafy_tree(start_p + right * 14.5 + fwd * (6.0 + float(ti) * 32.0))
+		_add_urban_leafy_tree(start_p - right * 14.5 + fwd * (10.0 + float(ti) * 32.0))
 
 func _add_flag(pos: Vector3, col: Color) -> void:
+	if OS.has_feature("web"):
+		return
 	var pole := MeshInstance3D.new()
 	var pc := CylinderMesh.new()
 	pc.top_radius = 0.06
@@ -1120,6 +1140,8 @@ func set_start_lights(stage: int) -> void:
 			m.emission_energy_multiplier = 0.1
 
 func trigger_victory_fireworks(world_pos: Vector3) -> void:
+	if OS.has_feature("web"):
+		return
 	# Celebratory Polden & Crimson Olympiad oinish-Line oireworks!
 	var fw_cols: Array[Color] = [Color(1.0, 0.82, 0.16), Color(0.96, 0.18, 0.18), Color(0.24, 0.92, 1.0)]
 	for fi in range(3):
@@ -1154,10 +1176,11 @@ func _add_paddock_complex(pos: Vector3, yaw: float) -> void:
 
 	var pad_mat := ShaderMaterial.new()
 	pad_mat.shader = BuildingShader
-	pad_mat.set_shader_parameter("wall_tint", Color(0.90, 0.91, 0.92))
-	pad_mat.set_shader_parameter("glass_tint", Color(0.12, 0.22, 0.32))
-	pad_mat.set_shader_parameter("floor_height", 3.8)
-	pad_mat.set_shader_parameter("bay_width", 4.5)
+	pad_mat.set_shader_parameter("wall_tint", Color(0.18, 0.21, 0.26))
+	pad_mat.set_shader_parameter("glass_tint", Color(0.06, 0.14, 0.24))
+	pad_mat.set_shader_parameter("floor_height", 3.6)
+	pad_mat.set_shader_parameter("bay_width", 4.2)
+	pad_mat.set_shader_parameter("lit_ratio", 0.55)
 
 	var bldg := MeshInstance3D.new()
 	var bm := BoxMesh.new()
@@ -1313,9 +1336,14 @@ func _add_traffic_light(pos: Vector3, arm_dir: Vector3, road_fwd: Vector3, stree
 	_traffic_lights.append({"red": m_r, "amber": m_y, "green": m_g})
 
 func _init_real_building_materials() -> void:
-	# Load ALL 10 downloaded real photographed AmbientCP PBR Skyscraper & Urban Facades (incl. 2K Facade017 & 2K Facade009)!
+	# On WebGL2, load only 3 crisp illuminated urban facade packs (Color + Emission) to keep VRAM tiny (~25 MB vs ~200 MB)!
 	_real_bldg_mats.clear()
+	var is_web_tex: bool = OS.has_feature("web")
 	var packs: Array = [
+		["res://assets_pro/buildings/f10/Facade010_1K-JPG", 14.0, true],
+		["res://assets_pro/buildings/f11/Facade011_1K-JPG", 15.0, true],
+		["res://assets_pro/buildings/f19/Facade019A_1K-JPG", 13.0, true],
+	] if is_web_tex else [
 		["res://assets_pro/buildings/f17_2k/Facade017_2K-JPG", 14.0, true],
 		["res://assets_pro/buildings/f09_2k/Facade009_2K-JPG", 15.0, true],
 		["res://assets_pro/buildings/f05/Facade005_1K-JPG", 15.0, false],
@@ -1334,13 +1362,15 @@ func _init_real_building_materials() -> void:
 		var p_rgh: String = base + "_Roughness.jpg"
 		var p_met: String = base + "_Metalness.jpg"
 		var p_emi: String = base + "_Emission.jpg"
-		if ResourceLoader.exists(p_col) and ResourceLoader.exists(p_nrm):
+		if ResourceLoader.exists(p_col) and (is_web_tex or ResourceLoader.exists(p_nrm)):
 			var sm := ShaderMaterial.new()
 			sm.shader = BuildingShader
 			sm.set_shader_parameter("use_pbr_tex", true)
+			var has_detail: bool = ResourceLoader.exists(p_nrm)
+			sm.set_shader_parameter("has_pbr_detail", has_detail)
 			sm.set_shader_parameter("tile_size", float(pk[1]))
 			sm.set_shader_parameter("tex_albedo", load(p_col))
-			sm.set_shader_parameter("tex_normal", load(p_nrm))
+			if has_detail: sm.set_shader_parameter("tex_normal", load(p_nrm))
 			if ResourceLoader.exists(p_rgh): sm.set_shader_parameter("tex_roughness", load(p_rgh))
 			if ResourceLoader.exists(p_met): sm.set_shader_parameter("tex_metalness", load(p_met))
 			if bool(pk[2]) and ResourceLoader.exists(p_emi):
@@ -1402,25 +1432,27 @@ func _init_real_building_materials() -> void:
 
 func _make_triplanar_pbr(base_path: String, tint: Color, tri_scale: float, fallback_rough: float) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
+	var is_web_m: bool = OS.has_feature("web")
 	mat.albedo_color = tint
 	mat.roughness = fallback_rough
-	mat.uv1_triplanar = true
-	mat.uv1_world_triplanar = true
-	mat.uv1_scale = Vector3(tri_scale, tri_scale, tri_scale)
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	if not is_web_m:
+		mat.uv1_triplanar = true
+		mat.uv1_world_triplanar = true
+		mat.uv1_scale = Vector3(tri_scale, tri_scale, tri_scale)
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	var p_col: String = base_path + "_Color.jpg"
 	var p_nrm: String = base_path + "_NormalGL.jpg"
 	var p_rgh: String = base_path + "_Roughness.jpg"
 	if ResourceLoader.exists(p_col):
 		mat.albedo_texture = load(p_col) as Texture2D
 	else:
-		# Avoid bright untextured white blocks when heavy 2K textures are excluded in WebGL2 export
+		# Avoid bright untextured white blocks when heavy textures are excluded in WebGL2 export
 		mat.albedo_color = Color(tint.r * 0.44, tint.g * 0.39, tint.b * 0.36)
-	if ResourceLoader.exists(p_nrm):
+	if not is_web_m and ResourceLoader.exists(p_nrm):
 		mat.normal_enabled = true
 		mat.normal_texture = load(p_nrm) as Texture2D
 		mat.normal_scale = 0.65
-	if ResourceLoader.exists(p_rgh):
+	if not is_web_m and ResourceLoader.exists(p_rgh):
 		mat.roughness_texture = load(p_rgh) as Texture2D
 	return mat
 
@@ -1460,15 +1492,19 @@ func _add_downtown_block(pos: Vector3, sz: Vector3, wall_c: Color, glass_c: Colo
 	_h_box(root, Vector3(0.0, -1.5, 0.0), Vector3(sz.x + 1.4, 13.0, sz.z + 1.4), trim_mat)
 	_h_box(root, Vector3(0.0, 2.2, 0.0), Vector3(sz.x + 1.55, 3.0, sz.z - 2.4), shop_glow)
 
-	# 2. Main Architectural Tower Shaft (casts real crisp building shadow across the street!)
+	# 2. Main Architectural Tower Shaft (2-mesh lean skyscraper on WebGL2 -> 6x fewer draw calls!)
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = sz
 	mi.mesh = bm
 	mi.material_override = bmat
 	mi.position = Vector3(0.0, sz.y * 0.5 - 0.5, 0.0)
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if OS.has_feature("web") else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	root.add_child(mi)
+
+	if OS.has_feature("web"):
+		_h_box(root, Vector3(0.0, sz.y - 0.4, 0.0), Vector3(sz.x + 1.2, 1.1, sz.z + 1.2), trim_mat)
+		return
 
 	# 3. 3D Projecting Corner Pilasters & Mid-Tower Horizontal Ledge Band
 	for cx in [-1.0, 1.0]:
@@ -1507,14 +1543,15 @@ func _add_downtown_block(pos: Vector3, sz: Vector3, wall_c: Color, glass_c: Colo
 	if sz.y >= 32.0:
 		var beacon := MeshInstance3D.new()
 		var bsp := SphereMesh.new()
-		bsp.radius = 0.35; bsp.height = 0.70
-		var bcm := StandardMaterial3D.new()
-		bcm.albedo_color = Color(1.0, 0.12, 0.10)
-		bcm.emission_enabled = true
-		bcm.emission = Color(1.0, 0.10, 0.08)
-		bcm.emission_energy_multiplier = 6.0
-		_beacon_mats.append(bcm)
-		bsp.material = bcm
+		bsp.radius = 0.35; bsp.height = 0.70; bsp.radial_segments = 8; bsp.rings = 4
+		if _shared_beacon_mat == null:
+			_shared_beacon_mat = StandardMaterial3D.new()
+			_shared_beacon_mat.albedo_color = Color(1.0, 0.12, 0.10)
+			_shared_beacon_mat.emission_enabled = true
+			_shared_beacon_mat.emission = Color(1.0, 0.10, 0.08)
+			_shared_beacon_mat.emission_energy_multiplier = 6.0
+			_beacon_mats.append(_shared_beacon_mat)
+		bsp.material = _shared_beacon_mat
 		beacon.mesh = bsp
 		beacon.position = Vector3(0.0, sz.y + 4.5, 0.0)
 		beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1550,68 +1587,69 @@ func _add_downtown_block(pos: Vector3, sz: Vector3, wall_c: Color, glass_c: Colo
 
 func _add_streetlamp(pos: Vector3, inward_dir: Vector3, with_light: bool) -> void:
 	_lamp_toggle += 1
-	var lamp_id: String = "street_lamp_01" if (_lamp_toggle % 2 == 0) else "street_lamp_02"
-	var lamp_ps: PackedScene = _get_ph_prop(lamp_id)
-	if lamp_ps == null:
-		lamp_ps = _get_ph_prop("street_lamp_01")
+	if _shared_lamp_bulb_mat == null:
+		_shared_lamp_bulb_mat = StandardMaterial3D.new()
+		_shared_lamp_bulb_mat.albedo_color = Color(1.0, 0.86, 0.56)
+		_shared_lamp_bulb_mat.emission_enabled = true
+		_shared_lamp_bulb_mat.emission = Color(1.0, 0.80, 0.40)
+		_shared_lamp_bulb_mat.emission_energy_multiplier = 6.2
+	if _shared_lamp_pole_mat == null:
+		_shared_lamp_pole_mat = StandardMaterial3D.new()
+		_shared_lamp_pole_mat.albedo_color = Color(0.11, 0.12, 0.15)
+		_shared_lamp_pole_mat.metallic = 0.74
+		_shared_lamp_pole_mat.roughness = 0.36
+	if _shared_lamp_cone_mat == null:
+		_shared_lamp_cone_mat = StandardMaterial3D.new()
+		_shared_lamp_cone_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_shared_lamp_cone_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_shared_lamp_cone_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_shared_lamp_cone_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_shared_lamp_cone_mat.albedo_color = Color(1.0, 0.72, 0.32, 0.05)
 
-	var bulb_mat := StandardMaterial3D.new()
-	bulb_mat.albedo_color = Color(1.0, 0.86, 0.56)
-	bulb_mat.emission_enabled = true
-	bulb_mat.emission = Color(1.0, 0.80, 0.40)
-	bulb_mat.emission_energy_multiplier = 6.2
+	# Sleek procedural urban streetlamp (~40 tris vs 30,600-tri raw photogrammetry GLTF; batches into 3 draw calls!)
+	var pole := MeshInstance3D.new()
+	var pc := CylinderMesh.new()
+	pc.top_radius = 0.08; pc.bottom_radius = 0.14; pc.height = 7.4; pc.radial_segments = 6; pc.rings = 1; pc.material = _shared_lamp_pole_mat
+	pole.mesh = pc
+	pole.position = pos + Vector3(0, 3.7, 0)
+	pole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(pole)
 
-	var head_pos: Vector3 = pos + Vector3(0, 6.75, 0)
-	if lamp_ps != null:
-		# Real Poly Haven CC0 Blender Photogrammetry 3D Street Lamps (alternating 01 & 02!)
-		_spawn_ph_prop(lamp_id if _get_ph_prop(lamp_id) != null else "street_lamp_01", pos, atan2(inward_dir.x, inward_dir.z), Vector3(1.80, 1.80, 1.80))
-		var orb := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = 0.24; sm.height = 0.48; sm.radial_segments = 10; sm.rings = 6; sm.material = bulb_mat
-		orb.mesh = sm
-		orb.position = head_pos
-		orb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(orb)
-	else:
-		var pole_mat := StandardMaterial3D.new()
-		pole_mat.albedo_color = Color(0.10, 0.11, 0.13)
-		pole_mat.metallic = 0.72
-		pole_mat.roughness = 0.38
-		var pole := MeshInstance3D.new()
-		var pc := CylinderMesh.new()
-		pc.top_radius = 0.09; pc.bottom_radius = 0.15; pc.height = 8.4; pc.radial_segments = 8; pc.material = pole_mat
-		pole.mesh = pc
-		pole.position = pos + Vector3(0, 4.2, 0)
-		add_child(pole)
-		head_pos = pos + Vector3(0, 8.2, 0) + inward_dir * 1.4
-		var bulb := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.9, 0.20, 0.45); bm.material = bulb_mat
-		bulb.mesh = bm
-		bulb.position = head_pos
-		bulb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(bulb)
+	var head_pos: Vector3 = pos + Vector3(0, 7.25, 0) + inward_dir * 1.35
+	var arm := MeshInstance3D.new()
+	var am := BoxMesh.new()
+	am.size = Vector3(0.12, 0.10, 1.55); am.material = _shared_lamp_pole_mat
+	arm.mesh = am
+	arm.position = pos + Vector3(0, 7.30, 0) + inward_dir * 0.70
+	arm.rotation.y = atan2(inward_dir.x, inward_dir.z)
+	arm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(arm)
+
+	var bulb := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.42, 0.16, 0.85); bm.material = _shared_lamp_bulb_mat
+	bulb.mesh = bm
+	bulb.position = head_pos
+	bulb.rotation.y = atan2(inward_dir.x, inward_dir.z)
+	bulb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(bulb)
 
 	# Soft volumetric-look warm amber light cone through the rain (Apex Velocity atmosphere!)
 	var cone := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
-	cm.top_radius = 0.36
-	cm.bottom_radius = 3.6
-	cm.height = 6.4
-	cm.radial_segments = 12
-	var cmat := StandardMaterial3D.new()
-	cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	cmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	cmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	cmat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	cmat.albedo_color = Color(1.0, 0.72, 0.32, 0.05)
-	cm.material = cmat
+	cm.top_radius = 0.34
+	cm.bottom_radius = 3.4
+	cm.height = 6.2
+	cm.radial_segments = 8
+	cm.rings = 1
+	cm.material = _shared_lamp_cone_mat
 	cone.mesh = cm
-	cone.position = head_pos + Vector3(0.0, -3.3, 0.0)
+	cone.position = head_pos + Vector3(0.0, -3.2, 0.0)
 	cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(cone)
 
-	if with_light:
+	# Emissive lamp head + volumetric light cone illuminate the road at 0 dynamic light cost!
+	if false and with_light:
 		var ol := OmniLight3D.new()
 		ol.position = head_pos + Vector3(0, -0.6, 0)
 		ol.light_color = Color(1.0, 0.72, 0.34)
@@ -1760,14 +1798,15 @@ func _add_gas_station(pos: Vector3, yaw: float) -> void:
 	win.position = Vector3(6.95, 2.0, 0.0)
 	root.add_child(win)
 
-	# Real OmniLight3D casting blue-white glow onto the damp asphalt!
-	var glow_l := OmniLight3D.new()
-	glow_l.position = Vector3(-2.0, 4.6, 0.0)
-	glow_l.light_color = Color(0.45, 0.72, 1.0)
-	glow_l.light_energy = 5.5
-	glow_l.omni_range = 28.0
-	glow_l.shadow_enabled = false
-	root.add_child(glow_l)
+	# Emissive canopy illuminates the gas station at 0 dynamic light cost!
+	if false:
+		var glow_l := OmniLight3D.new()
+		glow_l.position = Vector3(-2.0, 4.6, 0.0)
+		glow_l.light_color = Color(0.45, 0.72, 1.0)
+		glow_l.light_energy = 5.5
+		glow_l.omni_range = 28.0
+		glow_l.shadow_enabled = false
+		root.add_child(glow_l)
 
 func _add_steel_truss_bridge(pos: Vector3, yaw: float) -> void:
 	# Industrial Steel Truss Railway Overpass Bridge (signature Apex Velocity street skyline!)
@@ -1946,7 +1985,8 @@ func _build_trackside_scenery() -> void:
 			[Color(0.40, 0.28, 0.22), Color(0.10, 0.16, 0.22)],
 			[Color(0.34, 0.32, 0.29), Color(0.14, 0.20, 0.26)],
 		]
-	for i in range(6, SAMPLES, 7):
+	var b_step: int = 11 if OS.has_feature("web") else 7
+	for i in range(6, SAMPLES, b_step):
 		if i >= int(SAMPLES * 0.33) and i <= int(SAMPLES * 0.47):
 			continue
 		var p_u: Vector3 = _sample_points[i]
@@ -1964,18 +2004,25 @@ func _build_trackside_scenery() -> void:
 			if curve.sample_baked(c_d).distance_to(h_pos) > ROAD_WIDTH * 0.5 + 7.2:
 				var face_road_yaw: float = atan2(-r_u.x * side_f, -r_u.z * side_f)
 				var lot_k: int = absi(i + int(s + 2)) % 5
-				if track_id == 1:
-					# NEO DISTRITO · AUTOPISTA: Dense futuristic high-rises + glowing vertical neon Shibuya signage!
+				if track_id == 1 or OS.has_feature("web"):
+					# Sleek illuminated high-rises & mid-rises (3 draw calls each vs ~45 boxes per brownstone!)
 					var b_pos_t: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 14.5) * side_f
 					b_pos_t.y = p_u.y
 					if not _has_structure_overlap(b_pos_t, 11.5) and curve.sample_baked(curve.get_closest_offset(b_pos_t)).distance_to(b_pos_t) > ROAD_WIDTH * 0.5 + 10.5:
 						var pal_t: Array = urban_palettes[(i + int(s + 2)) % urban_palettes.size()]
-						_add_downtown_block(b_pos_t, Vector3(randf_range(15.0, 19.0), randf_range(34.0, 76.0), randf_range(15.0, 19.0)), pal_t[0] as Color, pal_t[1] as Color, "", Color.WHITE, Vector3.RIGHT, face_road_yaw)
-						if i % 14 == 6:
+						var bh_min: float = 34.0 if track_id == 1 else 18.0
+						var bh_max: float = 76.0 if track_id == 1 else 46.0
+						_add_downtown_block(b_pos_t, Vector3(randf_range(15.0, 19.0), randf_range(bh_min, bh_max), randf_range(15.0, 19.0)), pal_t[0] as Color, pal_t[1] as Color, "", Color.WHITE, Vector3.RIGHT, face_road_yaw)
+						if track_id == 1 and i % 14 == 6:
 							var shib_texts: Array[String] = ["NEO BAY", "WANGAN", "APEX GT", "TURBO", "APEX"]
 							var shib_cols: Array[Color] = [Color(1.0, 0.14, 0.62), Color(0.14, 0.90, 1.0), Color(1.0, 0.78, 0.12), Color(0.66, 0.24, 1.0)]
 							var s_idx: int = absi(i + int(s + 2))
 							_add_city_neon_sign(p_u + r_u * (ROAD_WIDTH * 0.5 + 6.4) * side_f + Vector3(0, 7.5, 0), face_road_yaw, shib_texts[s_idx % shib_texts.size()], shib_cols[s_idx % shib_cols.size()], true)
+						elif track_id == 0 and i % 22 == 6:
+							var m_col: Color = Color(0.14, 0.96, 0.88) if (i % 2 == 0) else Color(1.0, 0.34, 0.52)
+							_add_city_neon_sign(p_u + r_u * (ROAD_WIDTH * 0.5 + 6.2) * side_f + Vector3(0, 5.2, 0), face_road_yaw, "COSTA DORADA", m_col, false)
+						elif track_id == 2 and i % 22 == 6:
+							_add_city_neon_sign(p_u + r_u * (ROAD_WIDTH * 0.5 + 6.2) * side_f + Vector3(0, 5.2, 0), face_road_yaw, "RIVIERA GP", Color(1.0, 0.82, 0.24), false)
 				elif lot_k == 0 or lot_k == 1 or lot_k == 2:
 					if not _has_structure_overlap(h_pos, 7.4):
 						_register_structure(h_pos, 7.4)
@@ -1997,36 +2044,37 @@ func _build_trackside_scenery() -> void:
 					if not _is_near_shortcut(b_pos, 17.0) and not _has_structure_overlap(b_pos, 12.2) and curve.sample_baked(curve.get_closest_offset(b_pos)).distance_to(b_pos) > ROAD_WIDTH * 0.5 + 12.0:
 						var pal: Array = urban_palettes[(i + int(s + 2)) % urban_palettes.size()]
 						_add_downtown_block(b_pos, Vector3(randf_range(16.0, 20.0), randf_range(28.0, 64.0), randf_range(16.0, 20.0)), pal[0] as Color, pal[1] as Color, "", Color.WHITE, Vector3.RIGHT, face_road_yaw)
-		# Pritty Brooklyn Curbside Dumpsters & Illuminated NYC Bus Shelters!
-		if i % 15 == 5:
-			var dm_pos: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 3.2)
-			if not _is_near_shortcut(dm_pos, 9.0):
-				_add_street_dumpster(dm_pos, atan2(-r_u.x, -r_u.z))
-		if i % 40 == 20:
-			var bs_pos: Vector3 = p_u - r_u * (ROAD_WIDTH * 0.5 + 3.0)
-			if not _is_near_shortcut(bs_pos, 10.0):
-				_add_bus_shelter(bs_pos, atan2(r_u.x, r_u.z))
-		if i % 15 == 0:
+		# Curbside micro-props (skipped on WebGL2 to save ~180 draw calls while keeping landmarks & streetlamps!)
+		if not OS.has_feature("web"):
+			if i % 15 == 5:
+				var dm_pos: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 3.2)
+				if not _is_near_shortcut(dm_pos, 9.0):
+					_add_street_dumpster(dm_pos, atan2(-r_u.x, -r_u.z))
+			if i % 40 == 20:
+				var bs_pos: Vector3 = p_u - r_u * (ROAD_WIDTH * 0.5 + 3.0)
+				if not _is_near_shortcut(bs_pos, 10.0):
+					_add_bus_shelter(bs_pos, atan2(r_u.x, r_u.z))
+		if i % (22 if OS.has_feature("web") else 15) == 0:
 			var lp_r: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 1.9)
 			var lp_l: Vector3 = p_u - r_u * (ROAD_WIDTH * 0.5 + 1.9)
 			if not _is_near_shortcut(lp_r, 9.0):
 				_add_streetlamp(lp_r, -r_u, false)
 			if not _is_near_shortcut(lp_l, 9.0):
 				_add_streetlamp(lp_l, r_u, false)
-		# Authentic American Red STOP Signs, Wooden Utility Poles & Working US Traffic Lights at neighborhood corners!
-		if i % 25 == 0:
-			var sp_pos: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 1.65)
-			if not _is_near_shortcut(sp_pos, 9.0):
-				_add_us_stop_sign(sp_pos, f_flat)
-		if i % 35 == 15:
-			var street_names: Array[String] = ["FLATBUSH AVE", "BEDFORD AVE", "FULTON ST", "ATLANTIC AVE", "BROOKLYN BLVD"]
-			var tl_pos: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 1.85)
-			if not _is_near_shortcut(tl_pos, 10.0):
-				_add_traffic_light(tl_pos, -r_u, f_flat, street_names[(i / 35) % street_names.size()])
-		if i % 20 == 10:
-			var up_pos: Vector3 = p_u - r_u * (ROAD_WIDTH * 0.5 + 2.4)
-			if not _is_near_shortcut(up_pos, 9.5):
-				_add_utility_pole(up_pos, f_flat)
+		if not OS.has_feature("web"):
+			if i % 25 == 0:
+				var sp_pos: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 1.65)
+				if not _is_near_shortcut(sp_pos, 9.0):
+					_add_us_stop_sign(sp_pos, f_flat)
+			if i % 35 == 15:
+				var street_names: Array[String] = ["FLATBUSH AVE", "BEDFORD AVE", "FULTON ST", "ATLANTIC AVE", "BROOKLYN BLVD"]
+				var tl_pos: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 1.85)
+				if not _is_near_shortcut(tl_pos, 10.0):
+					_add_traffic_light(tl_pos, -r_u, f_flat, street_names[(i / 35) % street_names.size()])
+			if i % 20 == 10:
+				var up_pos: Vector3 = p_u - r_u * (ROAD_WIDTH * 0.5 + 2.4)
+				if not _is_near_shortcut(up_pos, 9.5):
+					_add_utility_pole(up_pos, f_flat)
 
 	for i in range(0, SAMPLES, 6):
 		# Skip scenery inside the tunnel (0.33..0.47)
@@ -2050,30 +2098,60 @@ func _build_trackside_scenery() -> void:
 			add_child(board)
 			board.look_at(sign_pos - Vector3(f.x, 0.0, f.z), Vector3.UP)
 
-			# Real Poly Haven CC0 Blender Photogrammetry Concrete Road Barriers (01 & 02) at sharp corners!
-			var bar_id: String = "concrete_road_barrier" if ((i / 6) % 2 == 0) else "concrete_road_barrier_02"
+			# Crisp low-poly PBR Jersey Concrete Road Barriers (24 tris vs 60,928-tri raw photogrammetry GLTF!)
 			var br_pos: Vector3 = p + right * (ROAD_WIDTH * 0.5 + 1.55) * turn_side
-			if _spawn_ph_prop(bar_id, br_pos, atan2(f.x, f.z) + PI * 0.5, Vector3(1.50, 1.35, 1.40)) == null:
-				_spawn_ph_prop("concrete_road_barrier", br_pos, atan2(f.x, f.z) + PI * 0.5, Vector3(1.50, 1.35, 1.40))
+			var bar_mat: Material = _bk_concrete_mat if _bk_concrete_mat else chev_white
+			var bar_yaw: float = atan2(f.x, f.z)
+			var bar_base := MeshInstance3D.new()
+			var bbm := BoxMesh.new()
+			bbm.size = Vector3(0.72, 0.45, 3.2); bbm.material = bar_mat
+			bar_base.mesh = bbm
+			bar_base.position = br_pos + Vector3(0.0, 0.225, 0.0)
+			bar_base.rotation.y = bar_yaw
+			add_child(bar_base)
+			var bar_top := MeshInstance3D.new()
+			var btm := BoxMesh.new()
+			btm.size = Vector3(0.36, 0.65, 3.15); btm.material = bar_mat
+			bar_top.mesh = btm
+			bar_top.position = br_pos + Vector3(0.0, 0.75, 0.0)
+			bar_top.rotation.y = bar_yaw
+			add_child(bar_top)
 
-			# Real Blender 3D ooliage Shrubs & Coastal Boulders along roadside!
+			# Low-poly roadside foliage shrubs & coastal boulders (batches cleanly into 1 draw call!)
 			if i % 18 == 0:
 				var sh_pos: Vector3 = p + right * (ROAD_WIDTH * 0.5 + 4.8) * (-turn_side)
-				var s_sc: float = randf_range(1.6, 2.5)
-				_spawn_ph_prop("shrub_02", sh_pos, randf_range(0.0, TAU), Vector3(s_sc, s_sc, s_sc))
+				if _shared_shrub_mat == null:
+					_shared_shrub_mat = StandardMaterial3D.new()
+					_shared_shrub_mat.albedo_color = Color(0.14, 0.34, 0.14)
+					_shared_shrub_mat.roughness = 0.86
+				var sh := MeshInstance3D.new()
+				var shm := SphereMesh.new()
+				var s_rad: float = randf_range(0.95, 1.45)
+				shm.radius = s_rad; shm.height = s_rad * 1.4; shm.radial_segments = 8; shm.rings = 4; shm.material = _shared_shrub_mat
+				sh.mesh = shm
+				sh.position = sh_pos + Vector3(0.0, s_rad * 0.5, 0.0)
+				add_child(sh)
 			if i % 36 == 0:
 				var bld_pos: Vector3 = p + right * (ROAD_WIDTH * 0.5 + 11.5) * turn_side
-				var b_sc: float = randf_range(2.2, 4.0)
-				_spawn_ph_prop("boulder_01", bld_pos + Vector3(0.0, -0.35, 0.0), randf_range(0.0, TAU), Vector3(b_sc, b_sc * 0.85, b_sc))
+				var bld := MeshInstance3D.new()
+				var bldm := SphereMesh.new()
+				var b_rad: float = randf_range(1.6, 2.6)
+				bldm.radius = b_rad; bldm.height = b_rad * 1.3; bldm.radial_segments = 7; bldm.rings = 4; bldm.material = bar_mat
+				bld.mesh = bldm
+				bld.position = bld_pos + Vector3(0.0, b_rad * 0.35, 0.0)
+				bld.rotation.y = randf_range(0.0, TAU)
+				add_child(bld)
 
-			var tire_pos: Vector3 = p + right * (ROAD_WIDTH * 0.5 + 2.35) * turn_side
-			_add_tire_stack(tire_pos, chev_red if (i / 6) % 2 == 0 else chev_white)
+			if not OS.has_feature("web"):
+				var tire_pos: Vector3 = p + right * (ROAD_WIDTH * 0.5 + 2.35) * turn_side
+				_add_tire_stack(tire_pos, chev_red if (i / 6) % 2 == 0 else chev_white)
 
 		if i > 0 and i % 52 == 0:
 			var arch_mat: Material = bridge_red if (i / 52) % 2 == 0 else bridge_blue
 			_add_sponsor_arch(p, f, arch_mat, frame_white)
 
-	for i in range(0, SAMPLES, 16):
+	var t_step: int = 26 if OS.has_feature("web") else 16
+	for i in range(0, SAMPLES, t_step):
 		if i >= int(SAMPLES * 0.33) and i <= int(SAMPLES * 0.47):
 			continue
 		var pt: Vector3 = _sample_points[i]
@@ -2422,17 +2500,7 @@ func _add_brooklyn_brownstone(pos: Vector3, yaw: float, seed_i: int) -> void:
 		root.add_child(wt)
 
 func _add_street_dumpster(pos: Vector3, yaw: float) -> void:
-	# Replace procedural curbside dumpsters with Real Poly Haven Blender 3D Street Props!
-	var pick: int = absi(int(pos.x + pos.z)) % 4
-	if pick == 0 and _spawn_ph_prop("utility_box_01", pos, yaw, Vector3(1.45, 1.45, 1.45)) != null:
-		return
-	elif pick == 1 and _spawn_ph_prop("Barrel_01", pos, yaw, Vector3(1.35, 1.35, 1.35)) != null:
-		_spawn_ph_prop("Barrel_01", pos + Vector3(0.85, 0.0, 0.35), yaw + 0.8, Vector3(1.30, 1.30, 1.30))
-		return
-	elif pick == 2 and _spawn_ph_prop("shrub_02", pos, yaw, Vector3(1.9, 1.9, 1.9)) != null:
-		return
-	elif pick == 3 and _spawn_ph_prop("covered_car", pos + Vector3(0.0, 0.02, 0.0), yaw + PI * 0.5, Vector3(1.12, 1.12, 1.12)) != null:
-		return
+	# Lightweight procedural curbside dumpster & trash bags (batches cleanly into 2 draw calls!)
 	var root := Node3D.new()
 	root.position = pos
 	root.rotation.y = yaw
@@ -2848,9 +2916,10 @@ func _build_coastal_skyline_and_mountains() -> void:
 	mtn_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mtn_mi)
 
-	# Distant Manhattan / Brooklyn Metropolitan Skyline Ring (never collides with street buildings or shortcuts!)
-	for i in range(32):
-		var ang: float = (float(i) / 32.0) * TAU + randf_range(-0.05, 0.05)
+	# Distant Manhattan / Brooklyn Metropolitan Skyline Ring (16 lean towers on WebGL2 -> -48 draw calls!)
+	var sky_n: int = 16 if OS.has_feature("web") else 32
+	for i in range(sky_n):
+		var ang: float = (float(i) / float(sky_n)) * TAU + randf_range(-0.05, 0.05)
 		var dist: float = randf_range(235.0, 355.0)
 		var bx: float = 95.0 + cos(ang) * dist
 		var bz: float = sin(ang) * dist
@@ -2875,14 +2944,15 @@ func _build_coastal_skyline_and_mountains() -> void:
 		tower.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(tower)
 
-		var pent := MeshInstance3D.new()
-		var pm := BoxMesh.new()
-		pm.size = Vector3(bw * 0.55, randf_range(3.5, 7.0), bd * 0.55)
-		pm.material = roof_mech_mat
-		pent.mesh = pm
-		pent.position = Vector3(bx, bh + 1.0, bz)
-		pent.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(pent)
+		if not OS.has_feature("web"):
+			var pent := MeshInstance3D.new()
+			var pm := BoxMesh.new()
+			pm.size = Vector3(bw * 0.55, randf_range(3.5, 7.0), bd * 0.55)
+			pm.material = roof_mech_mat
+			pent.mesh = pm
+			pent.position = Vector3(bx, bh + 1.0, bz)
+			pent.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(pent)
 
 func get_upcoming_turn_info(dist: float, lookahead: float = 65.0) -> Dictionary:
 	# Computes real upcoming road curvature 65m ahead along the 3D spline for PP Pro Corner Advisories!
@@ -2903,3 +2973,110 @@ func get_upcoming_turn_info(dist: float, lookahead: float = 65.0) -> Dictionary:
 	elif total_deg >= 40.0:
 		return {"severity": 2, "dir": 1 if is_left else -1, "label": "%s  CURVA CERRADA %s  ·  REDUCE  %s" % [arrow, dir_txt, arrow]}
 	return {"severity": 1, "dir": 1 if is_left else -1, "label": "%s  CURVA %s  %s" % [arrow, dir_txt, arrow]}
+
+func _batch_static_meshes() -> void:
+	# Build set of animated/dynamic subtrees to exclude from static batching
+	var skip_nodes: Dictionary = {}
+	if _heli_root:
+		skip_nodes[_heli_root.get_instance_id()] = true
+	if _racing_line_mi:
+		skip_nodes[_racing_line_mi.get_instance_id()] = true
+	for y in _yachts:
+		var yn: Node = y.get("node", null) as Node
+		if yn:
+			skip_nodes[yn.get_instance_id()] = true
+	for fl in _flags:
+		if fl:
+			skip_nodes[fl.get_instance_id()] = true
+
+	# Build set of animated materials (keep their exact instance ID so emission animations still work!)
+	var anim_mats: Dictionary = {}
+	for m in _start_lights:
+		if m: anim_mats[m.get_instance_id()] = true
+	for m in _beacon_mats:
+		if m: anim_mats[m.get_instance_id()] = true
+	for m in _shortcut_chevron_mats:
+		if m: anim_mats[m.get_instance_id()] = true
+	for m in _night_emissive_mats:
+		if m: anim_mats[m.get_instance_id()] = true
+	for tl in _traffic_lights:
+		for k in ["red", "amber", "green"]:
+			var tm: Material = tl.get(k, null) as Material
+			if tm: anim_mats[tm.get_instance_id()] = true
+
+	var buckets: Dictionary = {} # key -> { "mat": StandardMaterial3D, "items": Array[Dictionary] }
+	var stack: Array = [[self, Transform3D.IDENTITY]]
+	while not stack.is_empty():
+		var pair: Array = stack.pop_back()
+		var cur: Node = pair[0] as Node
+		var xf: Transform3D = pair[1] as Transform3D
+		if cur != self and skip_nodes.has(cur.get_instance_id()):
+			continue
+		var cur_xf: Transform3D = xf if cur == self else (xf * (cur as Node3D).transform if cur is Node3D else xf)
+		if cur is MeshInstance3D and cur.get_child_count() == 0:
+			var mi := cur as MeshInstance3D
+			var m: Mesh = mi.mesh
+			if m != null and (m is PrimitiveMesh or m is ArrayMesh) and m.get_surface_count() == 1:
+				var mat: Material = mi.material_override
+				if mat == null:
+					mat = mi.get_surface_override_material(0)
+				if mat == null:
+					mat = m.surface_get_material(0)
+				if mat is StandardMaterial3D:
+					var sm := mat as StandardMaterial3D
+					var key: String = _std_mat_batch_key(sm, anim_mats.has(sm.get_instance_id()))
+					if not buckets.has(key):
+						buckets[key] = {"mat": sm, "items": []}
+					(buckets[key]["items"] as Array).append({"mi": mi, "xf": cur_xf})
+		for ch in cur.get_children():
+			stack.append([ch, cur_xf])
+
+	var batch_root := Node3D.new()
+	batch_root.name = "StaticTrackBatches"
+	add_child(batch_root)
+
+	for key in buckets.keys():
+		var entry: Dictionary = buckets[key]
+		var items: Array = entry["items"] as Array
+		if items.size() < 2:
+			continue
+		var sm: StandardMaterial3D = entry["mat"] as StandardMaterial3D
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var added: int = 0
+		for it in items:
+			var mi: MeshInstance3D = it["mi"] as MeshInstance3D
+			var xf_i: Transform3D = it["xf"] as Transform3D
+			if mi.mesh:
+				st.append_from(mi.mesh, 0, xf_i)
+				added += 1
+		if added < 2:
+			continue
+		var merged: ArrayMesh = st.commit()
+		merged.surface_set_material(0, sm)
+		var bmi := MeshInstance3D.new()
+		bmi.mesh = merged
+		bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		batch_root.add_child(bmi)
+		for it in items:
+			var mi: MeshInstance3D = it["mi"] as MeshInstance3D
+			if mi.get_parent():
+				mi.get_parent().remove_child(mi)
+			mi.queue_free()
+
+func _std_mat_batch_key(sm: StandardMaterial3D, is_anim: bool) -> String:
+	if is_anim:
+		return "A_%d" % sm.get_instance_id()
+	var c: Color = sm.albedo_color
+	var e: Color = sm.emission if sm.emission_enabled else Color.BLACK
+	var at_id: int = sm.albedo_texture.get_instance_id() if sm.albedo_texture else 0
+	var nt_id: int = sm.normal_texture.get_instance_id() if sm.normal_texture else 0
+	var rt_id: int = sm.roughness_texture.get_instance_id() if sm.roughness_texture else 0
+	return "S_%d_%d_%d_%d|%d_%d|%d_%d_%d_%d|%d_%d_%d_%d|%d_%d_%d|%d_%d" % [
+		int(round(c.r * 255.0)), int(round(c.g * 255.0)), int(round(c.b * 255.0)), int(round(c.a * 255.0)),
+		int(round(sm.metallic * 100.0)), int(round(sm.roughness * 100.0)),
+		1 if sm.emission_enabled else 0, int(round(e.r * 100.0)), int(round(e.g * 100.0)), int(round(sm.emission_energy_multiplier * 10.0)),
+		sm.transparency, sm.blend_mode, sm.cull_mode, sm.shading_mode,
+		at_id, nt_id, rt_id,
+		1 if sm.uv1_triplanar else 0, int(round(sm.uv1_scale.x * 100.0))
+	]
