@@ -537,27 +537,35 @@ func _build_garage_login() -> void:
 	prof_row.add_child(logout_btn)
 
 	var title := Label.new()
-	title.text = "GARAJE // PREPARACIÓN"
+	title.text = "GARAJE · CONFIGURA TU COCHE"
 	title.add_theme_font_override("font", AAAType.get_title_font())
-	title.add_theme_font_size_override("font_size", 28)
-	title.add_theme_color_override("font_color", Color(0.97, 0.98, 0.99))
+	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_color_override("font_color", Color(0.98, 0.99, 1.0))
 	vbox.add_child(title)
+
+	var guide_lbl := Label.new()
+	guide_lbl.text = "1. Elige tu coche y color  ·  2. Elige pista y modo  ·  3. Pulsa INICIAR CARRERA"
+	guide_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	guide_lbl.add_theme_font_size_override("font_size", 11)
+	guide_lbl.add_theme_color_override("font_color", Color(0.56, 0.84, 1.0, 0.92))
+	vbox.add_child(guide_lbl)
 
 	vbox.add_child(HSeparator.new())
 
-	# 3-Tab Professional Garage Navigation (Zero overflow on 1280x720 / 1366x768!)
+	# 3-Tab Professional Garage Navigation (Clear, readable on both Desktop & Mobile!)
 	var tab_row := HBoxContainer.new()
-	tab_row.add_theme_constant_override("separation", 6)
+	tab_row.add_theme_constant_override("separation", 8)
 	vbox.add_child(tab_row)
 	_tab_btns.clear()
 	_tab_pages.clear()
-	var tab_titles: Array[String] = ["VEHÍCULO", "CARRERA", "ONLINE / INFO"]
+	var tab_titles: Array[String] = ["1. MI COCHE", "2. PISTA Y MODO", "3. MULTIJUGADOR"]
 	for tbi in range(3):
 		var tb := Button.new()
 		tb.text = tab_titles[tbi]
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tb.custom_minimum_size = Vector2(0, 32)
-		tb.add_theme_font_size_override("font_size", 11)
+		tb.custom_minimum_size = Vector2(0, 38)
+		tb.add_theme_font_override("font", AAAType.get_bold_font())
+		tb.add_theme_font_size_override("font_size", 12)
 		_style_subtle_button(tb)
 		var tbi_copy: int = tbi
 		tb.pressed.connect(func(): _select_garage_tab(tbi_copy))
@@ -573,44 +581,48 @@ func _build_garage_login() -> void:
 
 	var scroll_host := VBoxContainer.new()
 	scroll_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll_host.add_theme_constant_override("separation", 10)
+	scroll_host.add_theme_constant_override("separation", 12)
 	scroll.add_child(scroll_host)
 
 	# ==================== TAB 0: VEHÍCULO & TUNING ====================
 	var page_veh := VBoxContainer.new()
 	page_veh.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	page_veh.add_theme_constant_override("separation", 8)
+	page_veh.add_theme_constant_override("separation", 11)
 	scroll_host.add_child(page_veh)
 	_tab_pages.append(page_veh)
 
 	var car_hdr_row := HBoxContainer.new()
-	car_hdr_row.add_theme_constant_override("separation", 6)
+	car_hdr_row.add_theme_constant_override("separation", 8)
 	page_veh.add_child(car_hdr_row)
 
 	var car_lbl := Label.new()
-	car_lbl.text = "MODELO DE SUPERDEPORTIVO  ·  ARRASTRA MOUSE 360°"
+	car_lbl.text = "ELIGE TU SUPERDEPORTIVO"
 	car_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	car_lbl.add_theme_font_size_override("font_size", 10)
-	car_lbl.add_theme_color_override("font_color", Color(0.60, 0.64, 0.70))
+	car_lbl.add_theme_font_override("font", AAAType.get_bold_font())
+	car_lbl.add_theme_font_size_override("font_size", 12)
+	car_lbl.add_theme_color_override("font_color", Color(0.86, 0.92, 0.98))
 	car_hdr_row.add_child(car_lbl)
 
 	var rev_btn := Button.new()
 	rev_btn.text = "PROBAR MOTOR"
-	rev_btn.custom_minimum_size = Vector2(108, 22)
-	rev_btn.add_theme_font_size_override("font_size", 9)
+	rev_btn.custom_minimum_size = Vector2(118, 28)
+	rev_btn.add_theme_font_override("font", AAAType.get_bold_font())
+	rev_btn.add_theme_font_size_override("font_size", 10)
 	_style_subtle_button(rev_btn)
 	rev_btn.pressed.connect(func(): emit_signal("showroom_rev_requested"))
 	car_hdr_row.add_child(rev_btn)
 
 	var car_row := HBoxContainer.new()
-	car_row.add_theme_constant_override("separation", 6)
+	car_row.add_theme_constant_override("separation", 8)
 	page_veh.add_child(car_row)
 	_car_btns.clear()
 	for ci in range(CAR_SPECS.size()):
 		var cbtn := Button.new()
 		cbtn.text = str(CAR_SPECS[ci][0])
 		cbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		cbtn.custom_minimum_size = Vector2(0, 32)
+		cbtn.custom_minimum_size = Vector2(0, 38)
+		cbtn.add_theme_font_override("font", AAAType.get_bold_font())
+		cbtn.add_theme_font_size_override("font_size", 12)
 		_style_subtle_button(cbtn)
 		var idx_c: int = ci
 		cbtn.pressed.connect(func():
@@ -623,24 +635,25 @@ func _build_garage_login() -> void:
 		_car_btns.append(cbtn)
 
 	_car_stats_lbl = Label.new()
-	_car_stats_lbl.add_theme_font_size_override("font_size", 11)
-	_car_stats_lbl.add_theme_color_override("font_color", Color(0.84, 0.87, 0.92))
+	_car_stats_lbl.add_theme_font_size_override("font_size", 12)
+	_car_stats_lbl.add_theme_color_override("font_color", Color(0.88, 0.92, 0.96))
 	page_veh.add_child(_car_stats_lbl)
 
 	var stat_grid := GridContainer.new()
 	stat_grid.columns = 2
 	stat_grid.add_theme_constant_override("h_separation", 10)
-	stat_grid.add_theme_constant_override("v_separation", 5)
+	stat_grid.add_theme_constant_override("v_separation", 6)
 	page_veh.add_child(stat_grid)
 	_stat_spd_bar = _add_stat_row(stat_grid, "VELOCIDAD", Color(0.92, 0.94, 0.96))
-	_stat_acc_bar = _add_stat_row(stat_grid, "ACELERACIÓN", Color(0.86, 0.14, 0.16))
-	_stat_drf_bar = _add_stat_row(stat_grid, "MANEJO", Color(0.62, 0.68, 0.76))
+	_stat_acc_bar = _add_stat_row(stat_grid, "ACELERACIÓN", Color(0.92, 0.22, 0.24))
+	_stat_drf_bar = _add_stat_row(stat_grid, "MANEJO", Color(0.32, 0.84, 1.0))
 	_update_car_stats_label()
 
 	var paint_lbl := Label.new()
-	paint_lbl.text = "ACABADO DE CARROCERÍA"
-	paint_lbl.add_theme_font_size_override("font_size", 10)
-	paint_lbl.add_theme_color_override("font_color", Color(0.60, 0.64, 0.70))
+	paint_lbl.text = "COLOR DE PINTURA"
+	paint_lbl.add_theme_font_override("font", AAAType.get_bold_font())
+	paint_lbl.add_theme_font_size_override("font_size", 12)
+	paint_lbl.add_theme_color_override("font_color", Color(0.86, 0.92, 0.98))
 	page_veh.add_child(paint_lbl)
 
 	var paint_row := HBoxContainer.new()
@@ -652,8 +665,9 @@ func _build_garage_login() -> void:
 		var btn := Button.new()
 		btn.text = p_name
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2(0, 30)
-		btn.add_theme_font_size_override("font_size", 10)
+		btn.custom_minimum_size = Vector2(0, 36)
+		btn.add_theme_font_override("font", AAAType.get_bold_font())
+		btn.add_theme_font_size_override("font_size", 11)
 		btn.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.08, 0.09, 0.12, 0.95), p_col.lightened(0.20), 3))
 		btn.add_theme_stylebox_override("hover", _make_pro_button_style(Color(0.14, 0.16, 0.20, 0.98), p_col.lightened(0.35), 3))
 		btn.pressed.connect(func():
@@ -664,13 +678,14 @@ func _build_garage_login() -> void:
 
 	# Special Luxury Finishes (Clearcoat / Mirror Chrome / Chameleon / Matte Carbon) + Mountable GT3 Wing!
 	var fin_lbl := Label.new()
-	fin_lbl.text = "TEXTURA ESPECIAL Y AERODINÁMICA GT3"
-	fin_lbl.add_theme_font_size_override("font_size", 10)
-	fin_lbl.add_theme_color_override("font_color", Color(0.60, 0.64, 0.70))
+	fin_lbl.text = "ACABADO Y ALERÓN GT3"
+	fin_lbl.add_theme_font_override("font", AAAType.get_bold_font())
+	fin_lbl.add_theme_font_size_override("font_size", 12)
+	fin_lbl.add_theme_color_override("font_color", Color(0.86, 0.92, 0.98))
 	page_veh.add_child(fin_lbl)
 
 	var fin_row := HBoxContainer.new()
-	fin_row.add_theme_constant_override("separation", 5)
+	fin_row.add_theme_constant_override("separation", 6)
 	page_veh.add_child(fin_row)
 	_finish_btns.clear()
 	var fin_names: Array[String] = ["ESTÁNDAR", "CROMO", "CAMALEÓN", "CARBONO"]
@@ -678,8 +693,9 @@ func _build_garage_login() -> void:
 		var fbtn := Button.new()
 		fbtn.text = fin_names[fi]
 		fbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		fbtn.custom_minimum_size = Vector2(0, 26)
-		fbtn.add_theme_font_size_override("font_size", 10)
+		fbtn.custom_minimum_size = Vector2(0, 34)
+		fbtn.add_theme_font_override("font", AAAType.get_bold_font())
+		fbtn.add_theme_font_size_override("font_size", 11)
 		_style_subtle_button(fbtn)
 		var fi_copy: int = fi
 		fbtn.pressed.connect(func():
@@ -691,13 +707,14 @@ func _build_garage_login() -> void:
 		_finish_btns.append(fbtn)
 
 	_wing_btn = Button.new()
-	_wing_btn.text = "ALERÓN TRASERO GT3 CARBONO: DESACTIVADO"
-	_wing_btn.custom_minimum_size = Vector2(0, 28)
-	_wing_btn.add_theme_font_size_override("font_size", 10)
+	_wing_btn.text = "ALERÓN TRASERO GT3: DESACTIVADO"
+	_wing_btn.custom_minimum_size = Vector2(0, 34)
+	_wing_btn.add_theme_font_override("font", AAAType.get_bold_font())
+	_wing_btn.add_theme_font_size_override("font_size", 11)
 	_style_subtle_button(_wing_btn)
 	_wing_btn.pressed.connect(func():
 		selected_wing = not selected_wing
-		_wing_btn.text = "ALERÓN TRASERO GT3 CARBONO: MONTADO" if selected_wing else "ALERÓN TRASERO GT3 CARBONO: DESACTIVADO"
+		_wing_btn.text = "ALERÓN TRASERO GT3: MONTADO" if selected_wing else "ALERÓN TRASERO GT3: DESACTIVADO"
 		if selected_wing:
 			_wing_btn.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.56, 0.08, 0.10, 0.98), Color(0.98, 0.24, 0.24, 1.0), 3))
 		else:
@@ -708,8 +725,9 @@ func _build_garage_login() -> void:
 
 	var ug_lbl := Label.new()
 	ug_lbl.text = "PINZAS DE FRENO Y NEÓN"
-	ug_lbl.add_theme_font_size_override("font_size", 10)
-	ug_lbl.add_theme_color_override("font_color", Color(0.60, 0.64, 0.70))
+	ug_lbl.add_theme_font_override("font", AAAType.get_bold_font())
+	ug_lbl.add_theme_font_size_override("font_size", 12)
+	ug_lbl.add_theme_color_override("font_color", Color(0.86, 0.92, 0.98))
 	page_veh.add_child(ug_lbl)
 
 	var ug_row := HBoxContainer.new()
@@ -2601,38 +2619,64 @@ func _make_steer_arrow_pad(is_left: bool, key_name: String, al: float, ar: float
 		if sz.x < 12.0 or sz.y < 12.0:
 			return
 		var pressed: bool = bool(_touch_state.get(key_name, false))
-		var press_y: float = 3.0 if pressed else 0.0
-		var pad_r := Rect2(Vector2(2.0, 2.0 + press_y), Vector2(sz.x - 4.0, sz.y - 6.0))
-		# Sombra y cuerpo metálico oscuro estilo volante/consola deportiva
-		ctrl.draw_rect(Rect2(pad_r.position + Vector2(0, 4.0), pad_r.size), Color(0.0, 0.0, 0.0, 0.48), true)
-		var bg_col := Color(0.10, 0.28, 0.44, 0.90) if pressed else Color(0.08, 0.10, 0.14, 0.78)
-		ctrl.draw_rect(pad_r, bg_col, true)
-		# Franja superior metálica biselada
-		ctrl.draw_rect(Rect2(pad_r.position + Vector2(3, 3), Vector2(pad_r.size.x - 6, pad_r.size.y * 0.26)), Color(0.85, 0.92, 1.0, 0.12 if not pressed else 0.22), true)
-		# Borde metálico / LED cian
-		var rim_col := Color(0.32, 0.92, 1.0, 1.0) if pressed else Color(0.58, 0.68, 0.80, 0.80)
-		ctrl.draw_rect(pad_r, rim_col, false, 2.8 if pressed else 2.0)
-		# Barra LED superior indicadora de giro
-		var led_w: float = pad_r.size.x * 0.46
-		var led_x: float = pad_r.position.x + (pad_r.size.x - led_w) * 0.5
-		ctrl.draw_rect(Rect2(Vector2(led_x, pad_r.position.y + 6.0), Vector2(led_w, 4.0)), Color(0.24, 0.92, 1.0, 1.0) if pressed else Color(0.30, 0.55, 0.75, 0.55), true)
-		# Flecha vectorial deportiva (gruesa y nítida)
-		var cx: float = pad_r.position.x + pad_r.size.x * 0.5
-		var cy: float = pad_r.position.y + pad_r.size.y * 0.54
-		var aw: float = minf(pad_r.size.x, pad_r.size.y) * 0.30
-		var ah: float = minf(pad_r.size.x, pad_r.size.y) * 0.28
+		var press_y: float = 4.0 if pressed else 0.0
+		var m: float = 3.0
+		var cut: float = minf(sz.x, sz.y) * 0.16
+		var x0: float = m
+		var y0: float = m + press_y
+		var x1: float = sz.x - m
+		var y1: float = sz.y - m - (2.0 if pressed else 5.0)
+		var poly := PackedVector2Array([
+			Vector2(x0 + cut, y0), Vector2(x1 - cut, y0),
+			Vector2(x1, y0 + cut), Vector2(x1, y1 - cut),
+			Vector2(x1 - cut, y1), Vector2(x0 + cut, y1),
+			Vector2(x0, y1 - cut), Vector2(x0, y0 + cut),
+		])
+		# Sombra 3D proyectada
+		if not pressed:
+			var sh_poly := PackedVector2Array()
+			for p in poly:
+				sh_poly.append(p + Vector2(0.0, 5.0))
+			ctrl.draw_colored_polygon(sh_poly, Color(0.0, 0.0, 0.0, 0.55))
+		# Cuerpo carbono oscuro con brillo metálico al pulsar
+		var bg_col := Color(0.08, 0.30, 0.48, 0.92) if pressed else Color(0.07, 0.09, 0.13, 0.84)
+		ctrl.draw_colored_polygon(poly, bg_col)
+		# Reflejo superior tipo cristal/metal
+		var gloss := PackedVector2Array([
+			Vector2(x0 + cut, y0 + 2.0), Vector2(x1 - cut, y0 + 2.0),
+			Vector2(x1 - 2.0, y0 + cut), Vector2(x1 - 2.0, y0 + (y1 - y0) * 0.36),
+			Vector2(x0 + 2.0, y0 + (y1 - y0) * 0.36), Vector2(x0 + 2.0, y0 + cut),
+		])
+		ctrl.draw_colored_polygon(gloss, Color(0.88, 0.95, 1.0, 0.18 if pressed else 0.10))
+		# Borde metálico biselado + halo LED cian
+		var rim_col := Color(0.26, 0.94, 1.0, 1.0) if pressed else Color(0.66, 0.76, 0.88, 0.82)
+		var closed := PackedVector2Array(poly)
+		closed.append(poly[0])
+		ctrl.draw_polyline(closed, rim_col, 3.0 if pressed else 2.2, true)
+		# Barra LED superior indicadora
+		var led_w: float = (x1 - x0) * 0.44
+		var led_x: float = x0 + ((x1 - x0) - led_w) * 0.5
+		ctrl.draw_rect(Rect2(Vector2(led_x, y0 + 6.0), Vector2(led_w, 4.0)), Color(0.22, 0.96, 1.0, 1.0) if pressed else Color(0.24, 0.62, 0.86, 0.60), true)
+		# Flecha vectorial deportiva con doble chevron
+		var cx: float = (x0 + x1) * 0.5
+		var cy: float = (y0 + y1) * 0.52
+		var aw: float = minf(x1 - x0, y1 - y0) * 0.30
+		var ah: float = minf(x1 - x0, y1 - y0) * 0.27
 		var dir_x: float = -1.0 if is_left else 1.0
 		var arrow_pts := PackedVector2Array([
-			Vector2(cx + dir_x * aw, cy),
-			Vector2(cx - dir_x * aw * 0.15, cy - ah),
-			Vector2(cx - dir_x * aw * 0.15, cy - ah * 0.44),
-			Vector2(cx - dir_x * aw * 0.92, cy - ah * 0.44),
-			Vector2(cx - dir_x * aw * 0.92, cy + ah * 0.44),
-			Vector2(cx - dir_x * aw * 0.15, cy + ah * 0.44),
-			Vector2(cx - dir_x * aw * 0.15, cy + ah),
+			Vector2(cx + dir_x * aw * 1.05, cy),
+			Vector2(cx - dir_x * aw * 0.08, cy - ah),
+			Vector2(cx - dir_x * aw * 0.08, cy - ah * 0.42),
+			Vector2(cx - dir_x * aw * 0.95, cy - ah * 0.42),
+			Vector2(cx - dir_x * aw * 0.95, cy + ah * 0.42),
+			Vector2(cx - dir_x * aw * 0.08, cy + ah * 0.42),
+			Vector2(cx - dir_x * aw * 0.08, cy + ah),
 		])
-		var arrow_col := Color(0.95, 0.99, 1.0, 1.0) if pressed else Color(0.86, 0.92, 0.98, 0.92)
+		var arrow_col := Color(1.0, 1.0, 1.0, 1.0) if pressed else Color(0.90, 0.95, 1.0, 0.94)
 		ctrl.draw_colored_polygon(arrow_pts, arrow_col)
+		# Etiqueta sutil inferior
+		var fnt: Font = AAAType.get_bold_font()
+		ctrl.draw_string(fnt, Vector2(x0, y1 - 7.0), "IZQ" if is_left else "DER", HORIZONTAL_ALIGNMENT_CENTER, x1 - x0, 11, rim_col)
 	)
 	return ctrl
 
@@ -2649,63 +2693,100 @@ func _make_car_pedal(is_gas: bool, key_name: String, al: float, ar: float, at: f
 		if sz.x < 14.0 or sz.y < 14.0:
 			return
 		var pressed: bool = bool(_touch_state.get(key_name, false))
-		var press_shift: float = 6.0 if pressed else 0.0
-		var accent: Color = Color(0.18, 0.95, 0.56, 1.0) if is_gas else Color(1.0, 0.24, 0.26, 1.0)
+		var press_shift: float = 7.0 if pressed else 0.0
+		var accent: Color = Color(0.16, 0.96, 0.56, 1.0) if is_gas else Color(1.0, 0.22, 0.26, 1.0)
 
-		# Brazo metálico superior del pedal (como un pedal real colgado del tablero)
+		# Brazo metálico articulado superior (igual a pedales deportivos reales)
 		var arm_w: float = sz.x * 0.22
 		var arm_x: float = (sz.x - arm_w) * 0.5
-		ctrl.draw_rect(Rect2(Vector2(arm_x, 0.0), Vector2(arm_w, sz.y * 0.16 + press_shift)), Color(0.20, 0.23, 0.28, 0.90), true)
-		ctrl.draw_rect(Rect2(Vector2(arm_x + 2.0, 0.0), Vector2(arm_w * 0.35, sz.y * 0.16 + press_shift)), Color(0.68, 0.74, 0.82, 0.45), true)
+		ctrl.draw_rect(Rect2(Vector2(arm_x, 0.0), Vector2(arm_w, sz.y * 0.16 + press_shift)), Color(0.16, 0.19, 0.24, 0.94), true)
+		ctrl.draw_rect(Rect2(Vector2(arm_x + 2.0, 0.0), Vector2(arm_w * 0.36, sz.y * 0.16 + press_shift)), Color(0.76, 0.82, 0.90, 0.52), true)
 
-		# Placa principal del pedal de aluminio cepillado GT3
-		var pad_top: float = sz.y * 0.10 + press_shift
-		var pad_h: float = sz.y - pad_top - 4.0
-		var pad_x: float = sz.x * (0.10 if is_gas else 0.04)
-		var pad_w: float = sz.x - pad_x * 2.0
-		var pad_r := Rect2(Vector2(pad_x, pad_top), Vector2(pad_w, maxf(pad_h, 20.0)))
+		# Silueta trapezoidal realista (más ancha arriba, ligeramente estilizada abajo)
+		var top_y: float = sz.y * 0.10 + press_shift
+		var bot_y: float = sz.y - (2.0 if pressed else 6.0)
+		var top_inset: float = sz.x * (0.08 if is_gas else 0.03)
+		var bot_inset: float = sz.x * (0.16 if is_gas else 0.10)
+		var outer_poly := PackedVector2Array([
+			Vector2(top_inset, top_y),
+			Vector2(sz.x - top_inset, top_y),
+			Vector2(sz.x - bot_inset, bot_y),
+			Vector2(bot_inset, bot_y),
+		])
 
-		# Sombra debajo del pedal (se acorta al pisarlo)
+		# Sombra 3D realista debajo del pedal
 		if not pressed:
-			ctrl.draw_rect(Rect2(pad_r.position + Vector2(3.0, 6.0), pad_r.size), Color(0.0, 0.0, 0.0, 0.55), true)
+			var sh_p := PackedVector2Array()
+			for p in outer_poly:
+				sh_p.append(p + Vector2(3.0, 6.0))
+			ctrl.draw_colored_polygon(sh_p, Color(0.0, 0.0, 0.0, 0.60))
 
-		# Base de goma oscura antideslizante + placa aluminio cepillado
-		var metal_col := Color(0.62, 0.68, 0.76, 0.94) if not pressed else Color(0.46, 0.54, 0.64, 0.96)
-		ctrl.draw_rect(pad_r, Color(0.10, 0.11, 0.14, 0.92), true)
-		var plate := Rect2(pad_r.position + Vector2(4.0, 4.0), pad_r.size - Vector2(8.0, 8.0))
-		ctrl.draw_rect(plate, metal_col, true)
-		# Reflejo metálico diagonal/vertical
-		ctrl.draw_rect(Rect2(plate.position, Vector2(plate.size.x * 0.42, plate.size.y)), Color(0.92, 0.96, 1.0, 0.22), true)
+		# Base negra de goma antideslizante + placa interior de aluminio cepillado GT3
+		ctrl.draw_colored_polygon(outer_poly, Color(0.09, 0.10, 0.13, 0.95))
+		var inner_poly := PackedVector2Array([
+			Vector2(top_inset + 4.5, top_y + 4.5),
+			Vector2(sz.x - top_inset - 4.5, top_y + 4.5),
+			Vector2(sz.x - bot_inset - 4.5, bot_y - 4.5),
+			Vector2(bot_inset + 4.5, bot_y - 4.5),
+		])
+		var metal_col := Color(0.70, 0.76, 0.84, 0.96) if not pressed else Color(0.50, 0.58, 0.68, 0.98)
+		ctrl.draw_colored_polygon(inner_poly, metal_col)
+		# Brillo especular diagonal de aluminio cepillado
+		var sheen := PackedVector2Array([
+			inner_poly[0],
+			Vector2(lerpf(inner_poly[0].x, inner_poly[1].x, 0.48), inner_poly[0].y),
+			Vector2(lerpf(inner_poly[3].x, inner_poly[2].x, 0.34), inner_poly[3].y),
+			inner_poly[3],
+		])
+		ctrl.draw_colored_polygon(sheen, Color(0.96, 0.98, 1.0, 0.28))
 
-		# Borde LED deportivo (verde al acelerar, rojo al frenar)
-		ctrl.draw_rect(pad_r, accent if pressed else Color(0.84, 0.89, 0.95, 0.78), false, 3.0 if pressed else 2.0)
+		# Contorno metálico / LED luminoso al pisar
+		var rim := PackedVector2Array(outer_poly)
+		rim.append(outer_poly[0])
+		ctrl.draw_polyline(rim, accent if pressed else Color(0.88, 0.92, 0.98, 0.85), 3.2 if pressed else 2.2, true)
 
-		# Barra LED indicadora en el tope del pedal
-		ctrl.draw_rect(Rect2(plate.position + Vector2(6.0, 5.0), Vector2(plate.size.x - 12.0, 5.0)), accent if pressed else Color(accent.r, accent.g, accent.b, 0.50), true)
+		# Barra LED superior (verde al acelerar, rojo al frenar)
+		var led_l: float = top_inset + 10.0
+		var led_w: float = (sz.x - top_inset * 2.0) - 20.0
+		ctrl.draw_rect(Rect2(Vector2(led_l, top_y + 8.0), Vector2(maxf(led_w, 10.0), 5.0)), accent if pressed else Color(accent.r, accent.g, accent.b, 0.58), true)
 
-		# Estrías de goma antideslizante y orificios deportivos perforados GT3
+		# Remaches metálicos en las 4 esquinas del pedal
+		for rp in [
+			inner_poly[0] + Vector2(6.0, 12.0),
+			inner_poly[1] + Vector2(-6.0, 12.0),
+			inner_poly[2] + Vector2(-6.0, -20.0),
+			inner_poly[3] + Vector2(6.0, -20.0),
+		]:
+			ctrl.draw_circle(rp, 2.3, Color(0.18, 0.21, 0.26, 0.95))
+			ctrl.draw_arc(rp, 2.3, 0.0, TAU, 10, Color(0.95, 0.97, 1.0, 0.70), 1.0, true)
+
+		# Tacos de goma antideslizantes y perforaciones deportivas GT3
 		var rows: int = 5 if is_gas else 3
-		var start_y: float = plate.position.y + 18.0
-		var usable_h: float = maxf(plate.size.y - 44.0, 20.0)
+		var start_y: float = top_y + 22.0
+		var usable_h: float = maxf((bot_y - 28.0) - start_y, 24.0)
 		var step_y: float = usable_h / float(rows)
 		for i in range(rows):
-			var ry: float = start_y + float(i) * step_y + step_y * 0.35
-			# Banda de goma negra antideslizante
-			ctrl.draw_rect(Rect2(Vector2(plate.position.x + 8.0, ry - 3.0), Vector2(plate.size.x - 16.0, 6.0)), Color(0.10, 0.12, 0.15, 0.90), true)
-			# Orificios metálicos de competición
+			var frac: float = (float(i) + 0.35) / float(rows)
+			var ry: float = start_y + float(i) * step_y + step_y * 0.28
+			var lx: float = lerpf(top_inset + 11.0, bot_inset + 11.0, frac)
+			var rx: float = lerpf(sz.x - top_inset - 11.0, sz.x - bot_inset - 11.0, frac)
+			# Banda de goma negra antideslizante con brillo sutil
+			ctrl.draw_rect(Rect2(Vector2(lx, ry - 3.5), Vector2(maxf(rx - lx, 10.0), 7.0)), Color(0.08, 0.10, 0.13, 0.94), true)
+			ctrl.draw_rect(Rect2(Vector2(lx + 2.0, ry - 3.5), Vector2(maxf(rx - lx - 4.0, 6.0), 1.6)), Color(0.42, 0.48, 0.56, 0.55), true)
+			# Orificios metálicos perforados entre bandas
 			var cols: int = 2 if is_gas else 3
-			for c_idx in range(cols):
-				var hx: float = plate.position.x + plate.size.x * (float(c_idx + 1) / float(cols + 1))
-				var hy: float = ry + step_y * 0.42
-				if hy < plate.position.y + plate.size.y - 24.0:
-					ctrl.draw_circle(Vector2(hx, hy), 3.6, Color(0.12, 0.14, 0.18, 0.95))
-					ctrl.draw_arc(Vector2(hx, hy), 3.6, 0.0, TAU, 12, Color(0.88, 0.93, 0.98, 0.55), 1.0, true)
+			var hy: float = ry + step_y * 0.46
+			if hy < bot_y - 26.0:
+				for c_idx in range(cols):
+					var hx: float = lerpf(lx, rx, float(c_idx + 1) / float(cols + 1))
+					ctrl.draw_circle(Vector2(hx, hy), 3.6, Color(0.10, 0.12, 0.16, 0.96))
+					ctrl.draw_arc(Vector2(hx, hy), 3.6, 0.0, TAU, 12, Color(0.92, 0.96, 1.0, 0.65), 1.1, true)
 
-		# Etiqueta limpia en la base del pedal
-		var lbl_txt: String = "ACEL" if is_gas else "FRENO"
+		# Etiqueta clara en la base del pedal
+		var lbl_txt: String = "ACELERAR" if is_gas else "FRENAR"
 		var fnt: Font = AAAType.get_bold_font()
-		var txt_col := accent if pressed else Color(0.08, 0.10, 0.14, 0.95)
-		ctrl.draw_string(fnt, Vector2(plate.position.x, plate.position.y + plate.size.y - 6.0), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, plate.size.x, 12, txt_col)
+		var txt_col := accent if pressed else Color(0.06, 0.08, 0.12, 0.98)
+		ctrl.draw_string(fnt, Vector2(bot_inset, bot_y - 9.0), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, maxf(sz.x - bot_inset * 2.0, 20.0), 11, txt_col)
 	)
 	return ctrl
 
