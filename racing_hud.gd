@@ -1609,20 +1609,23 @@ func _build_racing_hud() -> void:
 
 	# Top-Center Sleek GP Broadcast Event Ticker (clean, refined, zero arcade clutter!)
 	_event_toast = PanelContainer.new()
-	_event_toast.anchor_left = 0.32
-	_event_toast.anchor_right = 0.68
-	_event_toast.anchor_top = 0.082
-	_event_toast.anchor_bottom = 0.126
-	_event_toast.add_theme_stylebox_override("panel", _make_broadcast_pill(Color(0.86, 0.14, 0.16, 0.95), 0.88))
+	_event_toast.anchor_left = 0.14
+	_event_toast.anchor_right = 0.86
+	_event_toast.anchor_top = 0.088
+	_event_toast.anchor_bottom = 0.168
+	_event_toast.add_theme_stylebox_override("panel", _make_broadcast_pill(Color(0.86, 0.14, 0.16, 0.95), 0.92))
 	_event_toast.theme = _aaa_theme
+	_event_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_event_toast.visible = false
 	add_child(_event_toast)
 
 	_event_toast_lbl = Label.new()
 	_event_toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_event_toast_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_event_toast_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_event_toast_lbl.add_theme_font_override("font", AAAType.get_title_font())
-	_event_toast_lbl.add_theme_font_size_override("font_size", 13)
+	_event_toast_lbl.add_theme_font_size_override("font_size", 28)
+	_event_toast_lbl.add_theme_constant_override("outline_size", 5)
 	_event_toast.add_child(_event_toast_lbl)
 
 	# Sleek Top-Center Police Pursuit Broadcast Strip
@@ -1658,26 +1661,27 @@ func _build_racing_hud() -> void:
 	pur_v.add_child(_pursuit_bar)
 
 	_wrong_way_lbl = Label.new()
-	_wrong_way_lbl.anchor_left = 0.22
-	_wrong_way_lbl.anchor_right = 0.78
-	_wrong_way_lbl.anchor_top = 0.19
-	_wrong_way_lbl.anchor_bottom = 0.26
+	_wrong_way_lbl.anchor_left = 0.08
+	_wrong_way_lbl.anchor_right = 0.92
+	_wrong_way_lbl.anchor_top = 0.24
+	_wrong_way_lbl.anchor_bottom = 0.34
 	_wrong_way_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_wrong_way_lbl.text = "SENTIDO CONTRARIO  ·  PULSA [R] PARA REUBICAR"
+	_wrong_way_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_wrong_way_lbl.text = "SENTIDO CONTRARIO  ·  PULSA VOLVER A PISTA"
 	_wrong_way_lbl.add_theme_font_override("font", AAAType.get_title_font())
-	_wrong_way_lbl.add_theme_font_size_override("font_size", 24)
-	_wrong_way_lbl.add_theme_color_override("font_color", Color(0.96, 0.20, 0.20))
-	_wrong_way_lbl.add_theme_constant_override("outline_size", 6)
+	_wrong_way_lbl.add_theme_font_size_override("font_size", 36)
+	_wrong_way_lbl.add_theme_color_override("font_color", Color(0.98, 0.22, 0.22))
+	_wrong_way_lbl.add_theme_constant_override("outline_size", 8)
 	_wrong_way_lbl.visible = false
 	add_child(_wrong_way_lbl)
 
-	# Smart GP Pro Corner Advisory Badge (reads spline curvature 65m ahead!)
+	# Smart GP Pro Corner Advisory Badge (large & adaptable across all screens!)
 	_turn_alert_panel = PanelContainer.new()
-	_turn_alert_panel.anchor_left = 0.36
-	_turn_alert_panel.anchor_right = 0.64
-	_turn_alert_panel.anchor_top = 0.135
-	_turn_alert_panel.anchor_bottom = 0.18
-	_turn_alert_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.96, 0.72, 0.14, 0.95), 0.86))
+	_turn_alert_panel.anchor_left = 0.22
+	_turn_alert_panel.anchor_right = 0.78
+	_turn_alert_panel.anchor_top = 0.176
+	_turn_alert_panel.anchor_bottom = 0.240
+	_turn_alert_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.96, 0.72, 0.14, 0.95), 0.88))
 	_turn_alert_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_turn_alert_panel.visible = false
 	_hud_root.add_child(_turn_alert_panel)
@@ -1685,24 +1689,27 @@ func _build_racing_hud() -> void:
 	_turn_alert_lbl = Label.new()
 	_turn_alert_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_turn_alert_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_turn_alert_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_turn_alert_lbl.add_theme_font_override("font", AAAType.get_bold_font())
-	_turn_alert_lbl.add_theme_font_size_override("font_size", 14)
-	_turn_alert_lbl.add_theme_color_override("font_color", Color(1.0, 0.84, 0.22))
+	_turn_alert_lbl.add_theme_font_size_override("font_size", 24)
+	_turn_alert_lbl.add_theme_constant_override("outline_size", 4)
+	_turn_alert_lbl.add_theme_color_override("font_color", Color(1.0, 0.86, 0.24))
 	_turn_alert_panel.add_child(_turn_alert_lbl)
 
 	_build_mobile_touch_controls()
 
 func _build_countdown_and_finish() -> void:
 	_countdown_lbl = Label.new()
-	_countdown_lbl.anchor_left = 0.25
-	_countdown_lbl.anchor_right = 0.75
-	_countdown_lbl.anchor_top = 0.28
-	_countdown_lbl.anchor_bottom = 0.48
+	_countdown_lbl.anchor_left = 0.08
+	_countdown_lbl.anchor_right = 0.92
+	_countdown_lbl.anchor_top = 0.22
+	_countdown_lbl.anchor_bottom = 0.50
 	_countdown_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_countdown_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_countdown_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_countdown_lbl.add_theme_font_override("font", AAAType.get_title_font())
-	_countdown_lbl.add_theme_font_size_override("font_size", 104)
-	_countdown_lbl.add_theme_constant_override("outline_size", 12)
+	_countdown_lbl.add_theme_font_size_override("font_size", 132)
+	_countdown_lbl.add_theme_constant_override("outline_size", 14)
 	_countdown_lbl.visible = false
 	add_child(_countdown_lbl)
 
@@ -2842,19 +2849,21 @@ func _make_ps5_pad(label_txt: String, sub_txt: String, accent: Color, key_name: 
 	btn.anchor_top = at; btn.anchor_bottom = ab
 	btn.offset_left = 0; btn.offset_right = 0; btn.offset_top = 0; btn.offset_bottom = 0
 	btn.add_theme_font_override("font", AAAType.get_bold_font())
-	btn.add_theme_font_size_override("font_size", 14 if (is_circle and not sub_txt.is_empty()) else (18 if is_circle else 14))
-	btn.add_theme_color_override("font_color", accent if is_circle else Color(0.95, 0.97, 1.0))
+	btn.add_theme_font_size_override("font_size", 20 if not sub_txt.is_empty() else 22)
+	btn.add_theme_color_override("font_color", Color(0.97, 0.99, 1.0))
 
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.07, 0.085, 0.125, 0.78)
-	sb.border_width_left = 2; sb.border_width_right = 2
-	sb.border_width_top = 2; sb.border_width_bottom = 2
-	sb.border_color = Color(accent.r, accent.g, accent.b, 0.92)
-	var rad: int = 52 if is_circle else 14
+	sb.bg_color = Color(0.06, 0.08, 0.13, 0.88)
+	sb.border_width_left = 3; sb.border_width_right = 3
+	sb.border_width_top = 3; sb.border_width_bottom = 4
+	sb.border_color = Color(accent.r, accent.g, accent.b, 0.96)
+	var rad: int = 20 if is_circle else 14
 	sb.corner_radius_top_left = rad; sb.corner_radius_top_right = rad
 	sb.corner_radius_bottom_left = rad; sb.corner_radius_bottom_right = rad
-	sb.shadow_color = Color(accent.r, accent.g, accent.b, 0.28)
-	sb.shadow_size = 7
+	sb.shadow_color = Color(accent.r, accent.g, accent.b, 0.34)
+	sb.shadow_size = 9
+	sb.content_margin_left = 8; sb.content_margin_right = 8
+	sb.content_margin_top = 6; sb.content_margin_bottom = 6
 	btn.add_theme_stylebox_override("normal", sb)
 	btn.add_theme_stylebox_override("hover", sb)
 
@@ -2904,50 +2913,51 @@ func _build_mobile_touch_controls() -> void:
 	_touch_root.add_child(_make_car_pedal(false, "brake", 0.735, 0.840, 0.73, 0.95))
 	_touch_root.add_child(_make_car_pedal(true,  "gas",   0.858, 0.972, 0.61, 0.95))
 
-	# === BOTONES DEPORTIVOS SECUNDARIOS (NITRO · DRIFT · CÁMARA · PISTA) ===
-	_touch_root.add_child(_make_ps5_pad("N2O",   "NITRO", ps_blue, "nitro", 0.875, 0.968, 0.43, 0.57, true, false))
-	_touch_root.add_child(_make_ps5_pad("DRIFT", "",      ps_amb,  "drift", 0.755, 0.842, 0.54, 0.68, true, false))
-	_touch_root.add_child(_make_ps5_pad("CÁM",   "",      ps_wht,  "",      0.025, 0.105, 0.59, 0.68, false, false, func(): touch_cam_requested.emit()))
-	_touch_root.add_child(_make_ps5_pad("PISTA", "",      ps_wht,  "",      0.118, 0.205, 0.59, 0.68, false, false, func(): touch_reset_requested.emit()))
+	# === BOTONES SECUNDARIOS GRANDES, CLAROS Y ESPECÍFICOS ===
+	_touch_root.add_child(_make_ps5_pad("TURBO",   "NITRO",      ps_blue, "nitro", 0.835, 0.975, 0.44, 0.58, true, false))
+	_touch_root.add_child(_make_ps5_pad("DERRAPE", "FRENO MANO", ps_amb,  "drift", 0.675, 0.820, 0.55, 0.69, true, false))
+	_touch_root.add_child(_make_ps5_pad("CAMBIAR", "CÁMARA",     ps_wht,  "",      0.020, 0.155, 0.56, 0.69, false, false, func(): touch_cam_requested.emit()))
+	_touch_root.add_child(_make_ps5_pad("VOLVER",  "A PISTA",    ps_wht,  "",      0.168, 0.305, 0.56, 0.69, false, false, func(): touch_reset_requested.emit()))
 
-	# === BARRA SUPERIOR ESTILO MANDO: DEBAJO DE LA BARRA GT3 (SIN SOLAPAMIENTO) ===
+	# === BARRA SUPERIOR DE CONTROLES (GRANDE Y CLARA) ===
 	var top_bar := HBoxContainer.new()
 	top_bar.anchor_left = 1.0; top_bar.anchor_right = 1.0
 	top_bar.anchor_top = 0.0; top_bar.anchor_bottom = 0.0
-	top_bar.offset_left = -360; top_bar.offset_right = -24
-	top_bar.offset_top = 68; top_bar.offset_bottom = 100
+	top_bar.offset_left = -650; top_bar.offset_right = -18
+	top_bar.offset_top = 70; top_bar.offset_bottom = 118
 	top_bar.alignment = BoxContainer.ALIGNMENT_END
-	top_bar.add_theme_constant_override("separation", 8)
+	top_bar.add_theme_constant_override("separation", 10)
 	top_bar.mouse_filter = Control.MOUSE_FILTER_PASS
 	top_bar.z_index = 51
 	top_bar.visible = show_toggle_bar
 	_hud_root.add_child(top_bar)
 
 	var pill_sb := StyleBoxFlat.new()
-	pill_sb.bg_color = Color(0.08, 0.10, 0.15, 0.84)
-	pill_sb.border_width_left = 1; pill_sb.border_width_right = 1
-	pill_sb.border_width_top = 1; pill_sb.border_width_bottom = 2
+	pill_sb.bg_color = Color(0.07, 0.09, 0.14, 0.90)
+	pill_sb.border_width_left = 2; pill_sb.border_width_right = 2
+	pill_sb.border_width_top = 2; pill_sb.border_width_bottom = 3
 	pill_sb.border_color = ps_wht
 	pill_sb.corner_radius_top_left = 12; pill_sb.corner_radius_top_right = 12
 	pill_sb.corner_radius_bottom_left = 12; pill_sb.corner_radius_bottom_right = 12
-	pill_sb.content_margin_left = 11; pill_sb.content_margin_right = 11
+	pill_sb.content_margin_left = 14; pill_sb.content_margin_right = 14
+	pill_sb.content_margin_top = 6; pill_sb.content_margin_bottom = 6
 
 	var pill_on := pill_sb.duplicate() as StyleBoxFlat
-	pill_on.bg_color = Color(0.10, 0.42, 0.24, 0.92)
+	pill_on.bg_color = Color(0.10, 0.44, 0.24, 0.95)
 	pill_on.border_color = ps_grn
 
 	var b_auto := Button.new()
-	b_auto.text = "AUTO-GAS: OFF"
+	b_auto.text = "AUTO-ACELERAR: OFF"
 	b_auto.focus_mode = Control.FOCUS_NONE
 	b_auto.visible = show_by_default
 	b_auto.add_theme_font_override("font", AAAType.get_bold_font())
-	b_auto.add_theme_font_size_override("font_size", 11)
+	b_auto.add_theme_font_size_override("font_size", 17)
 	b_auto.add_theme_stylebox_override("normal", pill_sb)
 	b_auto.add_theme_stylebox_override("hover", pill_sb)
 	b_auto.add_theme_stylebox_override("pressed", pill_on)
 	b_auto.pressed.connect(func():
 		_touch_auto_gas = not _touch_auto_gas
-		b_auto.text = "AUTO-GAS: ON" if _touch_auto_gas else "AUTO-GAS: OFF"
+		b_auto.text = "AUTO-ACELERAR: ON" if _touch_auto_gas else "AUTO-ACELERAR: OFF"
 		b_auto.add_theme_stylebox_override("normal", pill_on if _touch_auto_gas else pill_sb)
 		b_auto.add_theme_stylebox_override("hover", pill_on if _touch_auto_gas else pill_sb)
 		_emit_touch_state()
@@ -2955,11 +2965,11 @@ func _build_mobile_touch_controls() -> void:
 	top_bar.add_child(b_auto)
 
 	var b_pause := Button.new()
-	b_pause.text = "OPTIONS  II"
+	b_pause.text = "PAUSA  II"
 	b_pause.focus_mode = Control.FOCUS_NONE
 	b_pause.visible = show_by_default
 	b_pause.add_theme_font_override("font", AAAType.get_bold_font())
-	b_pause.add_theme_font_size_override("font_size", 11)
+	b_pause.add_theme_font_size_override("font_size", 17)
 	b_pause.add_theme_stylebox_override("normal", pill_sb)
 	b_pause.add_theme_stylebox_override("hover", pill_sb)
 	b_pause.add_theme_stylebox_override("pressed", pill_on)
@@ -2967,10 +2977,10 @@ func _build_mobile_touch_controls() -> void:
 	top_bar.add_child(b_pause)
 
 	var b_tog := Button.new()
-	b_tog.text = "MANDO: ON" if show_by_default else "MANDO: OFF"
+	b_tog.text = "CONTROLES: ON" if show_by_default else "CONTROLES: OFF"
 	b_tog.focus_mode = Control.FOCUS_NONE
 	b_tog.add_theme_font_override("font", AAAType.get_bold_font())
-	b_tog.add_theme_font_size_override("font_size", 11)
+	b_tog.add_theme_font_size_override("font_size", 17)
 	b_tog.add_theme_stylebox_override("normal", pill_on if show_by_default else pill_sb)
 	b_tog.add_theme_stylebox_override("hover", pill_on if show_by_default else pill_sb)
 	b_tog.add_theme_stylebox_override("pressed", pill_on)
@@ -2980,7 +2990,7 @@ func _build_mobile_touch_controls() -> void:
 			var is_on: bool = _touch_root.visible
 			b_auto.visible = is_on
 			b_pause.visible = is_on
-			b_tog.text = "MANDO: ON" if is_on else "MANDO: OFF"
+			b_tog.text = "CONTROLES: ON" if is_on else "CONTROLES: OFF"
 			b_tog.add_theme_stylebox_override("normal", pill_on if is_on else pill_sb)
 			b_tog.add_theme_stylebox_override("hover", pill_on if is_on else pill_sb)
 	)
