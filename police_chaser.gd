@@ -109,14 +109,15 @@ func _build_police_visual() -> void:
 		gr_b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(gr_b)
 
-	# Alternating High-Energy Red/Blue Strobe OmniLight washing over the wet highway!
-	_strobe_light = OmniLight3D.new()
-	_strobe_light.position = Vector3(0.0, 1.65, 0.12)
-	_strobe_light.light_color = Color(1.0, 0.12, 0.12)
-	_strobe_light.light_energy = 11.5
-	_strobe_light.omni_range = 32.0
-	_strobe_light.shadow_enabled = false
-	add_child(_strobe_light)
+	# Alternating High-Energy Red/Blue Strobe OmniLight (skipped on WebGL2 to prevent shader compile freezes!)
+	if not OS.has_feature("web"):
+		_strobe_light = OmniLight3D.new()
+		_strobe_light.position = Vector3(0.0, 1.65, 0.12)
+		_strobe_light.light_color = Color(1.0, 0.12, 0.12)
+		_strobe_light.light_energy = 11.5
+		_strobe_light.omni_range = 32.0
+		_strobe_light.shadow_enabled = false
+		add_child(_strobe_light)
 
 	var lbl := Label3D.new()
 	lbl.text = "INTERCEPTOR"
@@ -306,13 +307,14 @@ func _spawn_roadblock(rb_d: float) -> void:
 		barr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_rb_root.add_child(barr)
 
-	var rb_light := OmniLight3D.new()
-	rb_light.position = Vector3(0.0, 2.4, 1.5)
-	rb_light.light_color = Color(1.0, 0.16, 0.18)
-	rb_light.light_energy = 10.0
-	rb_light.omni_range = 30.0
-	rb_light.shadow_enabled = false
-	_rb_root.add_child(rb_light)
+	if not OS.has_feature("web"):
+		var rb_light := OmniLight3D.new()
+		rb_light.position = Vector3(0.0, 2.4, 1.5)
+		rb_light.light_color = Color(1.0, 0.16, 0.18)
+		rb_light.light_energy = 10.0
+		rb_light.omni_range = 30.0
+		rb_light.shadow_enabled = false
+		_rb_root.add_child(rb_light)
 	emit_signal("roadblock_deployed")
 
 func _check_roadblock_interaction(p_d: float, t_len: float) -> void:

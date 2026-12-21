@@ -427,17 +427,7 @@ func _build_supercar_mesh(paint_col: Color, style_idx: int = 0) -> void:
 		_wheels.assign(parts["wheels"])
 		_front_pivots.assign(parts["front_pivots"])
 		_headlights.assign(parts["headlights"])
-		if is_web_car:
-			var hl_web := SpotLight3D.new()
-			hl_web.position = Vector3(0.0, 0.65, -2.28)
-			hl_web.light_color = Color(0.92, 0.97, 1.0)
-			hl_web.light_energy = 14.0
-			hl_web.spot_range = 60.0
-			hl_web.spot_angle = 46.0
-			hl_web.shadow_enabled = false
-			hl_web.visible = _headlights_saved
-			_car_root.add_child(hl_web)
-			_headlights.append(hl_web)
+		# On WebGL2 skip dynamic SpotLight3D headlights (emissive LEDs stay bright without mid-race shader recompiles!)
 
 	# Twin Explosive Apex Rivals HDR Plasma Nitro & Backfire Flames + Real Blue Road Glow!
 	var flame_mat := StandardMaterial3D.new()
@@ -701,14 +691,15 @@ func _build_supercar_mesh(paint_col: Color, style_idx: int = 0) -> void:
 	_esf_shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_car_root.add_child(_esf_shell)
 
-	_esf_light = OmniLight3D.new()
-	_esf_light.position = Vector3(0.0, 0.85, 0.0)
-	_esf_light.light_color = Color(0.18, 0.86, 1.0)
-	_esf_light.light_energy = 9.0
-	_esf_light.omni_range = 16.0
-	_esf_light.shadow_enabled = false
-	_esf_light.visible = false
-	_car_root.add_child(_esf_light)
+	if not OS.has_feature("web"):
+		_esf_light = OmniLight3D.new()
+		_esf_light.position = Vector3(0.0, 0.85, 0.0)
+		_esf_light.light_color = Color(0.18, 0.86, 1.0)
+		_esf_light.light_energy = 9.0
+		_esf_light.omni_range = 16.0
+		_esf_light.shadow_enabled = false
+		_esf_light.visible = false
+		_car_root.add_child(_esf_light)
 
 	# Incandescent Red-Hot Brake Rotors (glow orange-red inside wheel hubs during hard high-speed braking!)
 	_brake_glow_mat = StandardMaterial3D.new()
@@ -1225,12 +1216,13 @@ func _process(raw_delta: float) -> void:
 		esf_timer -= delta
 		if esf_timer <= 0.0:
 			esf_active = false
-	if _esf_shell and _esf_light:
+	if _esf_shell:
 		_esf_shell.visible = esf_active
-		_esf_light.visible = esf_active
 		if esf_active:
 			var pulse: float = 1.0 + sin(float(Time.get_ticks_msec()) * 0.025) * 0.04
 			_esf_shell.scale = Vector3(pulse, pulse, pulse)
+	if _esf_light:
+		_esf_light.visible = esf_active
 
 	# Chameleon Iridescent Paint Live Hue Shift
 	if _paint_finish_mode == 2 and _paint_mat is StandardMaterial3D:
@@ -1530,13 +1522,13 @@ func _enforce_track_bounds_and_elevation(delta: float) -> float:
 				var target_basis: Basis = Basis.looking_at(align_dir, Vector3.UP)
 				global_transform.basis = global_transform.basis.slerp(target_basis, clampf(delta * 12.0, 0.0, 1.0))
 
-		# Smooth delta-scaled curb friction (NEVER stops the car dead when rubbing the sidewalk!)
-		if into_curb >= 0.50 and _wall_hit_cd <= 0.0:
-			current_speed *= 0.84
-			apply_collision_impact(clampf(absf(current_speed) / 75.0, 0.30, 0.85), 3.0)
-			_wall_hit_cd = 0.32
+		# Smooth delta-scaled curb friction (car glides smoothly along barriers without sticking!)
+		if into_curb >= 0.55 and _wall_hit_cd <= 0.0:
+			current_speed *= 0.90
+			apply_collision_impact(clampf(absf(current_speed) / 85.0, 0.25, 0.75), 2.5)
+			_wall_hit_cd = 0.35
 		else:
-			current_speed = move_toward(current_speed, maxf(current_speed * 0.92, 16.0), 5.5 * delta)
+			current_speed = move_toward(current_speed, maxf(current_speed * 0.96, 20.0), 3.0 * delta)
 			_wall_spark_timer = maxf(_wall_spark_timer, 0.10)
 
 	# Return road pitch relative to car heading + detect Wrong Way driving!

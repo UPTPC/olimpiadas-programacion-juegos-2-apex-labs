@@ -2794,16 +2794,17 @@ func _build_living_world() -> void:
 		blade.mesh = blm
 		_heli_rotor.add_child(blade)
 
-	# Police Helicopter White Searchlight Beam (locks onto player during Heat 1-3 Pursuits!)
-	_heli_spotlight = SpotLight3D.new()
-	_heli_spotlight.position = Vector3(0.0, -1.1, -1.8)
-	_heli_spotlight.light_color = Color(0.95, 0.98, 1.0)
-	_heli_spotlight.light_energy = 18.0
-	_heli_spotlight.spot_range = 65.0
-	_heli_spotlight.spot_angle = 26.0
-	_heli_spotlight.shadow_enabled = false
-	_heli_spotlight.visible = false
-	_heli_root.add_child(_heli_spotlight)
+	# Police Helicopter White Searchlight Beam (skipped on WebGL2 to prevent dynamic SpotLight3D shader stalls!)
+	if not OS.has_feature("web"):
+		_heli_spotlight = SpotLight3D.new()
+		_heli_spotlight.position = Vector3(0.0, -1.1, -1.8)
+		_heli_spotlight.light_color = Color(0.95, 0.98, 1.0)
+		_heli_spotlight.light_energy = 18.0
+		_heli_spotlight.spot_range = 65.0
+		_heli_spotlight.spot_angle = 26.0
+		_heli_spotlight.shadow_enabled = false
+		_heli_spotlight.visible = false
+		_heli_root.add_child(_heli_spotlight)
 
 	# 2. 3 Luxury Mediterranean Yachts gliding across the bay
 	var yacht_specs: Array = [
