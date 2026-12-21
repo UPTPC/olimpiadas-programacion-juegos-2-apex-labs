@@ -1262,21 +1262,22 @@ func _apply_web_auto_tier(tier: int) -> void:
 	var use_glow: bool = false
 	var use_shadow: bool = false
 	if _web_auto_tier == 2 and not _is_mobile_web:
-		# AUTO ALTO WEB (PC): nitidez HiDPI compensada + Glow sin tirones de MSAA/sombras al acelerar!
-		sc = clampf(1.0 / dpr, 0.65, 1.0)
+		# AUTO ALTO WEB (PC): nitidez máxima sin bloom borroso ni tirones al acelerar
+		sc = clampf(1.0 / dpr, 0.85, 1.0)
 		far_d = 420.0
 		use_msaa = false
-		use_glow = true
+		use_glow = false
 		use_shadow = false
 	elif _web_auto_tier >= 1:
-		# AUTO MEDIO WEB (PC fallback / Móvil gama alta): 3D rápido + UI 100% Retina
-		sc = clampf(1.05 / dpr, 0.48, 0.82) if _is_mobile_web else clampf(0.85 / dpr, 0.58, 0.85)
+		# AUTO MEDIO WEB: nítido y rápido sin bajar a escala borrosa
+		sc = clampf(1.0 / dpr, 0.78, 0.92) if _is_mobile_web else clampf(0.92 / dpr, 0.78, 0.92)
 		far_d = 300.0 if _is_mobile_web else 360.0
 		use_glow = false
 	else:
-		# AUTO LIGERO WEB (Móvil rápido / iGPU débil): compensa DPR 2x-3x para 0 tirones al acelerar!
-		sc = clampf(0.90 / dpr, 0.40, 0.72) if _is_mobile_web else clampf(0.72 / dpr, 0.50, 0.72)
+		# AUTO LIGERO WEB (solo si baja mucho el FPS): conserva nitidez mínima 0.72 sin borrosidad
+		sc = clampf(0.95 / dpr, 0.72, 0.85) if _is_mobile_web else clampf(0.82 / dpr, 0.72, 0.82)
 		far_d = 240.0 if _is_mobile_web else 300.0
+		use_glow = false
 
 	if vp:
 		vp.msaa_3d = Viewport.MSAA_2X if use_msaa else Viewport.MSAA_DISABLED
@@ -1327,12 +1328,12 @@ func _update_web_adaptive_quality(delta: float) -> void:
 			_web_good_streak = 0
 			_apply_web_auto_tier(_web_auto_tier + 1)
 			_web_cooldown = 3.0
-	elif avg_fps < 38.0 and _web_auto_tier > 0:
+	elif avg_fps < 30.0 and _web_auto_tier > 0:
 		_web_good_streak = 0
 		_web_downgrades += 1
 		_apply_web_auto_tier(0)
-		_web_cooldown = 3.0
-	elif avg_fps < 52.0 and _web_auto_tier > 0:
+		_web_cooldown = 3.5
+	elif avg_fps < 38.0 and _web_auto_tier > 1:
 		# Drop quickly as soon as FPS dips below ~52 so the game never "se pone lento"
 		_web_good_streak = 0
 		_web_downgrades += 1

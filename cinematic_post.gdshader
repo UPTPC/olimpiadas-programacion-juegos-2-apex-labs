@@ -53,13 +53,7 @@ void fragment() {
 	vec2 sample_uv = clamp(uv + drop_off, vec2(0.001), vec2(0.999));
 	vec3 col = texture(screen_tex, sample_uv).rgb;
 	col += vec3(0.75, 0.86, 1.0) * glint;
-
-	if (nitro_amount > 0.05) {
-		float ca = nitro_amount * 0.0032 * smoothstep(0.32, 0.78, dist);
-		vec2 dir = normalize(centered + vec2(0.0001));
-		col.r = texture(screen_tex, clamp(sample_uv + dir * ca, vec2(0.001), vec2(0.999))).r;
-		col.b = texture(screen_tex, clamp(sample_uv - dir * ca, vec2(0.001), vec2(0.999))).b;
-	}
+	// Chromatic aberration removed to keep high-speed & Nitro driving 100% razor-sharp
 
 	// Interactive Photo Mode Cinema Filters
 	if (photo_filter == 1) {

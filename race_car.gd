@@ -1149,7 +1149,7 @@ func _process(raw_delta: float) -> void:
 	for w in _wheels:
 		w.rotation.x = fposmod(w.rotation.x + _wheel_spin_sign * visual_step, TAU)
 	if _wheel_blur_mat:
-		var blur_alpha: float = clampf((absf(current_speed) * 3.6 - 75.0) / 145.0, 0.0, 0.56)
+		var blur_alpha: float = clampf((absf(current_speed) * 3.6 - 120.0) / 220.0, 0.0, 0.22)
 		_wheel_blur_mat.albedo_color.a = blur_alpha
 
 	if _car_root:
