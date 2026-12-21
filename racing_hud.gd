@@ -85,6 +85,7 @@ const SETUP_PATH: String = "user://setup_f1.json"
 var _chal_row: HBoxContainer = null
 var _chal_btns: Array[Button] = []
 var _turn_alert_panel: PanelContainer = null
+var _turn_alert_sb: StyleBoxFlat = null
 var _turn_alert_lbl: Label = null
 var bank_cash: int = 1200
 var lvl_engine: int = 0
@@ -144,7 +145,10 @@ var _start_cta_btn: Button = null
 var _garage_panel: PanelContainer = null
 var _hud_root: Control = null
 var _pause_panel: PanelContainer = null
+var _countdown_panel: PanelContainer = null
 var _countdown_lbl: Label = null
+var _countdown_sub_lbl: Label = null
+var _countdown_lights: Array[Panel] = []
 var _finish_panel: PanelContainer = null
 var _finish_title_lbl: Label = null
 var _finish_stats_lbl: Label = null
@@ -153,12 +157,15 @@ var _photo_filter_btn: Button = null
 var _photo_filter_idx: int = 0
 var _last_finish_data: Dictionary = {}
 var _event_toast: PanelContainer = null
+var _event_toast_sb: StyleBoxFlat = null
+var _event_toast_kicker: Label = null
 var _event_toast_lbl: Label = null
 var _event_toast_timer: float = 0.0
 var _pursuit_panel: PanelContainer = null
 var _pursuit_lbl: Label = null
 var _pursuit_bar: ProgressBar = null
 var _pursuit_border_sb: StyleBoxFlat = null
+var _wrong_way_panel: PanelContainer = null
 var _wrong_way_lbl: Label = null
 
 var _car_stats_lbl: Label = null
@@ -339,8 +346,8 @@ func _build_speed_lines_overlay() -> void:
 	add_child(_speed_overlay)
 
 func _draw_speed_lines() -> void:
-	if _speed_intensity <= 0.02:
-		return
+	# Desactivado para mantener máxima nitidez a alta velocidad y ahorrar redibujado 2D
+	return
 	var sz: Vector2 = _speed_overlay.size
 	var center: Vector2 = sz * 0.5
 	var max_r: float = center.length()
@@ -1607,26 +1614,55 @@ func _build_racing_hud() -> void:
 	ph_save_btn.pressed.connect(func(): emit_signal("photo_capture_requested"))
 	ph_box.add_child(ph_save_btn)
 
-	# Top-Center Sleek GP Broadcast Event Ticker (clean, refined, zero arcade clutter!)
+	# Top-Center Pro F1/GT Broadcast Event Ticker (crisp obsidian glass + dynamic 6px accent stripe + kicker)
 	_event_toast = PanelContainer.new()
 	_event_toast.anchor_left = 0.14
 	_event_toast.anchor_right = 0.86
-	_event_toast.anchor_top = 0.088
-	_event_toast.anchor_bottom = 0.168
-	_event_toast.add_theme_stylebox_override("panel", _make_broadcast_pill(Color(0.86, 0.14, 0.16, 0.95), 0.92))
+	_event_toast.anchor_top = 0.082
+	_event_toast.anchor_bottom = 0.172
+	_event_toast_sb = StyleBoxFlat.new()
+	_event_toast_sb.bg_color = Color(0.035, 0.045, 0.068, 0.94)
+	_event_toast_sb.border_width_left = 6
+	_event_toast_sb.border_width_right = 2
+	_event_toast_sb.border_width_top = 1
+	_event_toast_sb.border_width_bottom = 2
+	_event_toast_sb.border_color = Color(0.86, 0.14, 0.16, 0.98)
+	_event_toast_sb.corner_radius_top_left = 6; _event_toast_sb.corner_radius_top_right = 6
+	_event_toast_sb.corner_radius_bottom_left = 6; _event_toast_sb.corner_radius_bottom_right = 6
+	_event_toast_sb.content_margin_left = 22; _event_toast_sb.content_margin_right = 22
+	_event_toast_sb.content_margin_top = 8; _event_toast_sb.content_margin_bottom = 10
+	_event_toast_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
+	_event_toast_sb.shadow_size = 0 if OS.has_feature("web") else 12
+	_event_toast.add_theme_stylebox_override("panel", _event_toast_sb)
 	_event_toast.theme = _aaa_theme
 	_event_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_event_toast.visible = false
 	add_child(_event_toast)
+
+	var toast_v := VBoxContainer.new()
+	toast_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	toast_v.add_theme_constant_override("separation", 2)
+	toast_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_event_toast.add_child(toast_v)
+
+	_event_toast_kicker = Label.new()
+	_event_toast_kicker.text = "DIRECCIÓN DE CARRERA  ·  APEX VELOCITY GP"
+	_event_toast_kicker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_event_toast_kicker.add_theme_font_override("font", AAAType.get_bold_font())
+	_event_toast_kicker.add_theme_font_size_override("font_size", 12)
+	_event_toast_kicker.add_theme_color_override("font_color", Color(0.68, 0.74, 0.84, 0.92))
+	toast_v.add_child(_event_toast_kicker)
 
 	_event_toast_lbl = Label.new()
 	_event_toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_event_toast_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_event_toast_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_event_toast_lbl.add_theme_font_override("font", AAAType.get_title_font())
-	_event_toast_lbl.add_theme_font_size_override("font_size", 28)
-	_event_toast_lbl.add_theme_constant_override("outline_size", 5)
-	_event_toast.add_child(_event_toast_lbl)
+	_event_toast_lbl.add_theme_font_size_override("font_size", 26)
+	_event_toast_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.82))
+	_event_toast_lbl.add_theme_constant_override("shadow_offset_x", 2)
+	_event_toast_lbl.add_theme_constant_override("shadow_offset_y", 2)
+	toast_v.add_child(_event_toast_lbl)
 
 	# Sleek Top-Center Police Pursuit Broadcast Strip
 	_pursuit_panel = PanelContainer.new()
@@ -1660,28 +1696,67 @@ func _build_racing_hud() -> void:
 	_pursuit_bar.add_theme_stylebox_override("fill", pbf)
 	pur_v.add_child(_pursuit_bar)
 
+	# Pro FIA Race Control Wrong-Way Banner
+	_wrong_way_panel = PanelContainer.new()
+	_wrong_way_panel.anchor_left = 0.16
+	_wrong_way_panel.anchor_right = 0.84
+	_wrong_way_panel.anchor_top = 0.25
+	_wrong_way_panel.anchor_bottom = 0.35
+	var ww_sb := StyleBoxFlat.new()
+	ww_sb.bg_color = Color(0.14, 0.02, 0.03, 0.94)
+	ww_sb.border_width_left = 6; ww_sb.border_width_right = 6
+	ww_sb.border_width_top = 2; ww_sb.border_width_bottom = 2
+	ww_sb.border_color = Color(1.0, 0.20, 0.22, 0.98)
+	ww_sb.corner_radius_top_left = 6; ww_sb.corner_radius_top_right = 6
+	ww_sb.corner_radius_bottom_left = 6; ww_sb.corner_radius_bottom_right = 6
+	ww_sb.content_margin_left = 20; ww_sb.content_margin_right = 20
+	ww_sb.content_margin_top = 8; ww_sb.content_margin_bottom = 8
+	_wrong_way_panel.add_theme_stylebox_override("panel", ww_sb)
+	_wrong_way_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wrong_way_panel.visible = false
+	add_child(_wrong_way_panel)
+
+	var ww_v := VBoxContainer.new()
+	ww_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	ww_v.add_theme_constant_override("separation", 2)
+	_wrong_way_panel.add_child(ww_v)
+
+	var ww_k := Label.new()
+	ww_k.text = "ALERTA DE SEGURIDAD  ·  DIRECCIÓN DE PISTA"
+	ww_k.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ww_k.add_theme_font_override("font", AAAType.get_bold_font())
+	ww_k.add_theme_font_size_override("font_size", 12)
+	ww_k.add_theme_color_override("font_color", Color(1.0, 0.72, 0.72, 0.95))
+	ww_v.add_child(ww_k)
+
 	_wrong_way_lbl = Label.new()
-	_wrong_way_lbl.anchor_left = 0.08
-	_wrong_way_lbl.anchor_right = 0.92
-	_wrong_way_lbl.anchor_top = 0.24
-	_wrong_way_lbl.anchor_bottom = 0.34
 	_wrong_way_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_wrong_way_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_wrong_way_lbl.text = "SENTIDO CONTRARIO  ·  PULSA VOLVER A PISTA"
 	_wrong_way_lbl.add_theme_font_override("font", AAAType.get_title_font())
-	_wrong_way_lbl.add_theme_font_size_override("font_size", 36)
-	_wrong_way_lbl.add_theme_color_override("font_color", Color(0.98, 0.22, 0.22))
-	_wrong_way_lbl.add_theme_constant_override("outline_size", 8)
-	_wrong_way_lbl.visible = false
-	add_child(_wrong_way_lbl)
+	_wrong_way_lbl.add_theme_font_size_override("font_size", 28)
+	_wrong_way_lbl.add_theme_color_override("font_color", Color(1.0, 0.96, 0.96))
+	_wrong_way_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
+	_wrong_way_lbl.add_theme_constant_override("shadow_offset_x", 2)
+	_wrong_way_lbl.add_theme_constant_override("shadow_offset_y", 2)
+	ww_v.add_child(_wrong_way_lbl)
 
-	# Smart GP Pro Corner Advisory Badge (large & adaptable across all screens!)
+	# Smart GP Pro Corner Advisory Badge (Broadcast TV style)
 	_turn_alert_panel = PanelContainer.new()
-	_turn_alert_panel.anchor_left = 0.22
-	_turn_alert_panel.anchor_right = 0.78
-	_turn_alert_panel.anchor_top = 0.176
-	_turn_alert_panel.anchor_bottom = 0.240
-	_turn_alert_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.96, 0.72, 0.14, 0.95), 0.88))
+	_turn_alert_panel.anchor_left = 0.24
+	_turn_alert_panel.anchor_right = 0.76
+	_turn_alert_panel.anchor_top = 0.180
+	_turn_alert_panel.anchor_bottom = 0.246
+	_turn_alert_sb = StyleBoxFlat.new()
+	_turn_alert_sb.bg_color = Color(0.04, 0.05, 0.08, 0.90)
+	_turn_alert_sb.border_width_left = 5; _turn_alert_sb.border_width_right = 1
+	_turn_alert_sb.border_width_top = 1; _turn_alert_sb.border_width_bottom = 2
+	_turn_alert_sb.border_color = Color(0.98, 0.74, 0.16, 0.96)
+	_turn_alert_sb.corner_radius_top_left = 5; _turn_alert_sb.corner_radius_top_right = 5
+	_turn_alert_sb.corner_radius_bottom_left = 5; _turn_alert_sb.corner_radius_bottom_right = 5
+	_turn_alert_sb.content_margin_left = 18; _turn_alert_sb.content_margin_right = 18
+	_turn_alert_sb.content_margin_top = 6; _turn_alert_sb.content_margin_bottom = 6
+	_turn_alert_panel.add_theme_stylebox_override("panel", _turn_alert_sb)
 	_turn_alert_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_turn_alert_panel.visible = false
 	_hud_root.add_child(_turn_alert_panel)
@@ -1690,68 +1765,129 @@ func _build_racing_hud() -> void:
 	_turn_alert_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_turn_alert_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_turn_alert_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_turn_alert_lbl.add_theme_font_override("font", AAAType.get_bold_font())
-	_turn_alert_lbl.add_theme_font_size_override("font_size", 24)
-	_turn_alert_lbl.add_theme_constant_override("outline_size", 4)
-	_turn_alert_lbl.add_theme_color_override("font_color", Color(1.0, 0.86, 0.24))
+	_turn_alert_lbl.add_theme_font_override("font", AAAType.get_title_font())
+	_turn_alert_lbl.add_theme_font_size_override("font_size", 23)
+	_turn_alert_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.28))
+	_turn_alert_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
+	_turn_alert_lbl.add_theme_constant_override("shadow_offset_x", 2)
+	_turn_alert_lbl.add_theme_constant_override("shadow_offset_y", 2)
 	_turn_alert_panel.add_child(_turn_alert_lbl)
 
 	_build_mobile_touch_controls()
 
 func _build_countdown_and_finish() -> void:
+	# Pro FIA / F1 Starting Gantry Countdown Panel (5 starting lights + crisp motorsport numeral)
+	_countdown_panel = PanelContainer.new()
+	_countdown_panel.anchor_left = 0.28
+	_countdown_panel.anchor_right = 0.72
+	_countdown_panel.anchor_top = 0.20
+	_countdown_panel.anchor_bottom = 0.50
+	var cd_sb := StyleBoxFlat.new()
+	cd_sb.bg_color = Color(0.035, 0.045, 0.068, 0.90)
+	cd_sb.border_width_left = 2; cd_sb.border_width_right = 2
+	cd_sb.border_width_top = 4; cd_sb.border_width_bottom = 2
+	cd_sb.border_color = Color(0.88, 0.16, 0.18, 0.95)
+	cd_sb.corner_radius_top_left = 10; cd_sb.corner_radius_top_right = 10
+	cd_sb.corner_radius_bottom_left = 10; cd_sb.corner_radius_bottom_right = 10
+	cd_sb.content_margin_left = 24; cd_sb.content_margin_right = 24
+	cd_sb.content_margin_top = 16; cd_sb.content_margin_bottom = 14
+	_countdown_panel.add_theme_stylebox_override("panel", cd_sb)
+	_countdown_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_countdown_panel.visible = false
+	add_child(_countdown_panel)
+
+	var cd_v := VBoxContainer.new()
+	cd_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	cd_v.add_theme_constant_override("separation", 6)
+	cd_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_countdown_panel.add_child(cd_v)
+
+	var lights_row := HBoxContainer.new()
+	lights_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	lights_row.add_theme_constant_override("separation", 14)
+	cd_v.add_child(lights_row)
+	_countdown_lights.clear()
+	for _li in range(5):
+		var lp := Panel.new()
+		lp.custom_minimum_size = Vector2(28, 28)
+		var lsb := StyleBoxFlat.new()
+		lsb.bg_color = Color(0.14, 0.16, 0.20, 0.95)
+		lsb.border_width_left = 2; lsb.border_width_right = 2
+		lsb.border_width_top = 2; lsb.border_width_bottom = 2
+		lsb.border_color = Color(0.32, 0.36, 0.44, 0.85)
+		lsb.corner_radius_top_left = 14; lsb.corner_radius_top_right = 14
+		lsb.corner_radius_bottom_left = 14; lsb.corner_radius_bottom_right = 14
+		lp.add_theme_stylebox_override("panel", lsb)
+		lights_row.add_child(lp)
+		_countdown_lights.append(lp)
+
 	_countdown_lbl = Label.new()
-	_countdown_lbl.anchor_left = 0.08
-	_countdown_lbl.anchor_right = 0.92
-	_countdown_lbl.anchor_top = 0.22
-	_countdown_lbl.anchor_bottom = 0.50
 	_countdown_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_countdown_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_countdown_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_countdown_lbl.add_theme_font_override("font", AAAType.get_title_font())
-	_countdown_lbl.add_theme_font_size_override("font_size", 132)
-	_countdown_lbl.add_theme_constant_override("outline_size", 14)
-	_countdown_lbl.visible = false
-	add_child(_countdown_lbl)
+	_countdown_lbl.add_theme_font_size_override("font_size", 104)
+	_countdown_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.88))
+	_countdown_lbl.add_theme_constant_override("shadow_offset_x", 4)
+	_countdown_lbl.add_theme_constant_override("shadow_offset_y", 4)
+	cd_v.add_child(_countdown_lbl)
+
+	_countdown_sub_lbl = Label.new()
+	_countdown_sub_lbl.text = "SECUENCIA DE LARGADA  ·  PREPÁRATE"
+	_countdown_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_countdown_sub_lbl.add_theme_font_override("font", AAAType.get_bold_font())
+	_countdown_sub_lbl.add_theme_font_size_override("font_size", 15)
+	_countdown_sub_lbl.add_theme_color_override("font_color", Color(0.76, 0.82, 0.90, 0.96))
+	cd_v.add_child(_countdown_sub_lbl)
 
 	_finish_panel = PanelContainer.new()
-	_finish_panel.anchor_left = 0.28
-	_finish_panel.anchor_right = 0.72
-	_finish_panel.anchor_top = 0.18
-	_finish_panel.anchor_bottom = 0.82
-	_finish_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.86, 0.12, 0.14, 0.95), 0.94))
+	_finish_panel.anchor_left = 0.12
+	_finish_panel.anchor_right = 0.88
+	_finish_panel.anchor_top = 0.04
+	_finish_panel.anchor_bottom = 0.96
+	_finish_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.86, 0.12, 0.14, 0.96), 0.95))
 	_finish_panel.theme = _aaa_theme
 	_finish_panel.visible = false
 	add_child(_finish_panel)
 
 	var fv := VBoxContainer.new()
-	fv.add_theme_constant_override("separation", 14)
+	fv.add_theme_constant_override("separation", 18)
 	_finish_panel.add_child(fv)
 
 	_finish_title_lbl = Label.new()
 	_finish_title_lbl.text = "CLASIFICACIÓN FINAL"
 	_finish_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_finish_title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_finish_title_lbl.add_theme_font_override("font", AAAType.get_title_font())
-	_finish_title_lbl.add_theme_font_size_override("font_size", 32)
-	_finish_title_lbl.add_theme_color_override("font_color", Color(0.97, 0.98, 0.99))
+	_finish_title_lbl.add_theme_font_size_override("font_size", 52)
+	_finish_title_lbl.add_theme_color_override("font_color", Color(0.98, 0.99, 1.0))
+	_finish_title_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
+	_finish_title_lbl.add_theme_constant_override("shadow_offset_x", 3)
+	_finish_title_lbl.add_theme_constant_override("shadow_offset_y", 3)
 	fv.add_child(_finish_title_lbl)
 
 	fv.add_child(HSeparator.new())
 
-	_finish_stats_lbl = Label.new()
-	_finish_stats_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_finish_stats_lbl.add_theme_font_size_override("font_size", 15)
-	_finish_stats_lbl.add_theme_color_override("font_color", Color(0.84, 0.87, 0.92))
-	fv.add_child(_finish_stats_lbl)
+	var fin_scroll := ScrollContainer.new()
+	fin_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	fin_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fin_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	fv.add_child(fin_scroll)
 
-	var sp := Control.new()
-	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	fv.add_child(sp)
+	_finish_stats_lbl = Label.new()
+	_finish_stats_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_finish_stats_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_finish_stats_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_finish_stats_lbl.add_theme_font_override("font", AAAType.get_bold_font())
+	_finish_stats_lbl.add_theme_font_size_override("font_size", 26)
+	_finish_stats_lbl.add_theme_color_override("font_color", Color(0.90, 0.93, 0.97))
+	fin_scroll.add_child(_finish_stats_lbl)
 
 	_next_cup_btn = Button.new()
-	_next_cup_btn.text = "SIGUIENTE RONDA · COPA OLIMPIADA >>"
-	_next_cup_btn.custom_minimum_size = Vector2(0, 46)
-	_next_cup_btn.add_theme_font_size_override("font_size", 15)
-	_next_cup_btn.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.10, 0.56, 0.24, 1.0), Color(0.24, 0.90, 0.44, 1.0)))
+	_next_cup_btn.text = "SIGUIENTE RONDA  ·  COPA OLIMPIADA"
+	_next_cup_btn.custom_minimum_size = Vector2(0, 76)
+	_next_cup_btn.add_theme_font_override("font", AAAType.get_title_font())
+	_next_cup_btn.add_theme_font_size_override("font_size", 26)
+	_next_cup_btn.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.10, 0.56, 0.24, 1.0), Color(0.24, 0.90, 0.44, 1.0), 3))
 	_next_cup_btn.visible = false
 	_next_cup_btn.pressed.connect(func():
 		_finish_panel.visible = false
@@ -1760,14 +1896,15 @@ func _build_countdown_and_finish() -> void:
 	fv.add_child(_next_cup_btn)
 
 	var fin_extra_row := HBoxContainer.new()
-	fin_extra_row.add_theme_constant_override("separation", 8)
+	fin_extra_row.add_theme_constant_override("separation", 14)
 	fv.add_child(fin_extra_row)
 
 	var tv_btn := Button.new()
-	tv_btn.text = "VER REPETICIÓN TV (15S)"
+	tv_btn.text = "VER REPETICIÓN TV"
 	tv_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tv_btn.custom_minimum_size = Vector2(0, 40)
-	tv_btn.add_theme_font_size_override("font_size", 12)
+	tv_btn.custom_minimum_size = Vector2(0, 72)
+	tv_btn.add_theme_font_override("font", AAAType.get_bold_font())
+	tv_btn.add_theme_font_size_override("font_size", 22)
 	_style_subtle_button(tv_btn)
 	tv_btn.pressed.connect(func():
 		_finish_panel.visible = false
@@ -1776,19 +1913,21 @@ func _build_countdown_and_finish() -> void:
 	fin_extra_row.add_child(tv_btn)
 
 	var rep_btn := Button.new()
-	rep_btn.text = "EXPORTAR REPORTE (.HTML)"
+	rep_btn.text = "EXPORTAR REPORTE"
 	rep_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rep_btn.custom_minimum_size = Vector2(0, 40)
-	rep_btn.add_theme_font_size_override("font_size", 12)
+	rep_btn.custom_minimum_size = Vector2(0, 72)
+	rep_btn.add_theme_font_override("font", AAAType.get_bold_font())
+	rep_btn.add_theme_font_size_override("font_size", 22)
 	_style_subtle_button(rep_btn)
 	rep_btn.pressed.connect(_export_html_race_report)
 	fin_extra_row.add_child(rep_btn)
 
 	var replay_btn := Button.new()
-	replay_btn.text = "VOLVER AL GARAJE / NUEVA CARRERA"
-	replay_btn.custom_minimum_size = Vector2(0, 48)
-	replay_btn.add_theme_font_size_override("font_size", 15)
-	replay_btn.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.84, 0.12, 0.14, 1.0), Color(0.96, 0.28, 0.28, 1.0)))
+	replay_btn.text = "VOLVER AL GARAJE  /  NUEVA CARRERA"
+	replay_btn.custom_minimum_size = Vector2(0, 88)
+	replay_btn.add_theme_font_override("font", AAAType.get_title_font())
+	replay_btn.add_theme_font_size_override("font_size", 28)
+	replay_btn.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.84, 0.12, 0.14, 1.0), Color(0.96, 0.28, 0.28, 1.0), 4))
 	replay_btn.pressed.connect(func(): emit_signal("restart_requested"))
 	fv.add_child(replay_btn)
 
@@ -2261,19 +2400,25 @@ func set_pause_visible(active: bool) -> void:
 func show_event_banner(text_str: String, col: Color) -> void:
 	if not _event_toast or not _event_toast_lbl:
 		return
+	if _event_toast_sb:
+		_event_toast_sb.border_color = Color(col.r, col.g, col.b, 0.98)
+	if _event_toast_kicker:
+		_event_toast_kicker.add_theme_color_override("font_color", col.lerp(Color(0.86, 0.90, 0.96), 0.45))
 	_event_toast_lbl.text = text_str
-	_event_toast_lbl.add_theme_color_override("font_color", col)
+	_event_toast_lbl.add_theme_color_override("font_color", Color(0.97, 0.98, 1.0))
 	_event_toast.modulate.a = 1.0
 	_event_toast.visible = true
-	_event_toast_timer = 2.6
+	_event_toast_timer = 2.8
 
 func set_wrong_way(active: bool) -> void:
-	if _wrong_way_lbl:
-		_wrong_way_lbl.visible = active
+	if _wrong_way_panel:
+		_wrong_way_panel.visible = active
 
 func update_turn_advisory(active: bool, txt: String, col: Color) -> void:
 	if _turn_alert_panel:
 		_turn_alert_panel.visible = active
+	if _turn_alert_sb and active:
+		_turn_alert_sb.border_color = Color(col.r, col.g, col.b, 0.98)
 	if _turn_alert_lbl and active:
 		_turn_alert_lbl.text = txt
 		_turn_alert_lbl.add_theme_color_override("font_color", col)
@@ -2419,9 +2564,47 @@ func set_minimap_track(pts: PackedVector2Array, d_name: String = "Costa Dorada �
 		_minimap.set_track_points(pts)
 
 func show_countdown(text_str: String, col: Color) -> void:
+	if not _countdown_panel or not _countdown_lbl:
+		return
+	var is_vis: bool = not text_str.is_empty()
+	_countdown_panel.visible = is_vis
+	if not is_vis:
+		return
 	_countdown_lbl.text = text_str
-	_countdown_lbl.add_theme_color_override("font_color", col)
-	_countdown_lbl.visible = not text_str.is_empty()
+	_countdown_lbl.add_theme_color_override("font_color", Color(0.98, 0.99, 1.0) if text_str != "¡YA!" else Color(0.20, 1.0, 0.52))
+	var panel_sb := _countdown_panel.get_theme_stylebox("panel") as StyleBoxFlat
+	if panel_sb:
+		panel_sb.border_color = Color(col.r, col.g, col.b, 0.98)
+	var lit_count: int = 0
+	var is_go: bool = (text_str == "¡YA!" or text_str == "GO!")
+	if text_str == "3":
+		lit_count = 2
+	elif text_str == "2":
+		lit_count = 4
+	elif text_str == "1":
+		lit_count = 5
+	elif is_go:
+		lit_count = 5
+	for i in range(_countdown_lights.size()):
+		var lsb := _countdown_lights[i].get_theme_stylebox("panel") as StyleBoxFlat
+		if not lsb:
+			continue
+		if is_go:
+			lsb.bg_color = Color(0.16, 0.96, 0.44, 1.0)
+			lsb.border_color = Color(0.75, 1.0, 0.85, 1.0)
+		elif i < lit_count:
+			lsb.bg_color = Color(0.96, 0.16, 0.16, 1.0)
+			lsb.border_color = Color(1.0, 0.65, 0.65, 1.0)
+		else:
+			lsb.bg_color = Color(0.14, 0.16, 0.20, 0.95)
+			lsb.border_color = Color(0.32, 0.36, 0.44, 0.85)
+	if _countdown_sub_lbl:
+		if is_go:
+			_countdown_sub_lbl.text = "LARGADA OFICIAL  ·  ¡ACELERA A FONDO!"
+			_countdown_sub_lbl.add_theme_color_override("font_color", Color(0.34, 1.0, 0.62, 1.0))
+		else:
+			_countdown_sub_lbl.text = "SECUENCIA DE LARGADA  ·  PREPÁRATE"
+			_countdown_sub_lbl.add_theme_color_override("font_color", Color(0.78, 0.84, 0.92, 0.96))
 
 func update_telemetry(pos_rank: int, total_cars: int, lap: int, total_laps: int, elapsed: float, best_lap: float, kmh: int, gear: int, nitro_val: float, drifting: bool, boosting: bool, slipstreaming: bool, drift_pts: int, drift_chain: int, p_world: Vector3, p_yaw: float, thr_in: float, brk_in: float, str_in: float, rivals: Array, combo_mult: int = 1, gap_txt: String = "") -> void:
 	if _pos_lbl: _pos_lbl.text = "POS %d / %d" % [pos_rank, total_cars]
@@ -3011,8 +3194,8 @@ func _apply_responsive_layout() -> void:
 			_garage_panel.anchor_left = 0.01; _garage_panel.anchor_right = 0.99
 			_garage_panel.anchor_top = 0.01; _garage_panel.anchor_bottom = 0.99
 		if _finish_panel:
-			_finish_panel.anchor_left = 0.04; _finish_panel.anchor_right = 0.96
-			_finish_panel.anchor_top = 0.08; _finish_panel.anchor_bottom = 0.92
+			_finish_panel.anchor_left = 0.02; _finish_panel.anchor_right = 0.98
+			_finish_panel.anchor_top = 0.02; _finish_panel.anchor_bottom = 0.98
 		if _pause_panel:
 			_pause_panel.anchor_left = 0.06; _pause_panel.anchor_right = 0.94
 			_pause_panel.anchor_top = 0.12; _pause_panel.anchor_bottom = 0.88
@@ -3024,8 +3207,8 @@ func _apply_responsive_layout() -> void:
 			_garage_panel.anchor_left = 0.01; _garage_panel.anchor_right = 0.99
 			_garage_panel.anchor_top = 0.01; _garage_panel.anchor_bottom = 0.99
 		if _finish_panel:
-			_finish_panel.anchor_left = 0.10; _finish_panel.anchor_right = 0.90
-			_finish_panel.anchor_top = 0.06; _finish_panel.anchor_bottom = 0.94
+			_finish_panel.anchor_left = 0.02; _finish_panel.anchor_right = 0.98
+			_finish_panel.anchor_top = 0.02; _finish_panel.anchor_bottom = 0.98
 		if _pause_panel:
 			_pause_panel.anchor_left = 0.18; _pause_panel.anchor_right = 0.82
 			_pause_panel.anchor_top = 0.08; _pause_panel.anchor_bottom = 0.92
@@ -3037,8 +3220,8 @@ func _apply_responsive_layout() -> void:
 			_garage_panel.anchor_left = 0.01; _garage_panel.anchor_right = 0.72
 			_garage_panel.anchor_top = 0.01; _garage_panel.anchor_bottom = 0.99
 		if _finish_panel:
-			_finish_panel.anchor_left = 0.28; _finish_panel.anchor_right = 0.72
-			_finish_panel.anchor_top = 0.18; _finish_panel.anchor_bottom = 0.82
+			_finish_panel.anchor_left = 0.12; _finish_panel.anchor_right = 0.88
+			_finish_panel.anchor_top = 0.04; _finish_panel.anchor_bottom = 0.96
 		if _pause_panel:
 			_pause_panel.anchor_left = 0.34; _pause_panel.anchor_right = 0.66
 			_pause_panel.anchor_top = 0.18; _pause_panel.anchor_bottom = 0.82
