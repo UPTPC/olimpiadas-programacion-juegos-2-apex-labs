@@ -7,6 +7,11 @@
 build/
 build_web/
 
+# Heavy local-only PC Forward+ photogrammetry (>50MB .bin files exceed GitHub 100MB limit)
+assets_pro/props/fir_tree_01/
+assets_pro/props/jacaranda_tree/
+assets_pro/props/island_tree_01/
+
 # OS & temporary artifacts
 .DS_Store
 Thumbs.db

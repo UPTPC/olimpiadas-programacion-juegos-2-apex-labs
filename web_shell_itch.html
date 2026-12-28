@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
+	<!-- iPhone / iOS Safari Fullscreen Web App (PWA) -->
+	<meta name="apple-mobile-web-app-capable" content="yes">
+	<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+	<meta name="apple-mobile-web-app-title" content="APEX VELOCITY GP">
+	<meta name="mobile-web-app-capable" content="yes">
+	<meta name="theme-color" content="#080a0f">
+	<link rel="apple-touch-icon" href="index.apple-touch-icon.png">
+	<title>$GODOT_PROJECT_NAME</title>
+	<style>
+html, body, #canvas {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+body {
+	color: #f4f7fb;
+	background-color: #080a0f;
+	overflow: hidden;
+	touch-action: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+	font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+#canvas {
+	display: block;
+	width: 100vw;
+	height: 100vh;
+	height: 100dvh;
+}
+#canvas:focus {
+	outline: none;
+}
+
+/* Decoupled External HTML/CSS Web HUD Overlay (Event-Driven, Zero Canvas Redraw Cost) */
+#apex-web-hud {
+	position: fixed;
+	top: max(10px, env(safe-area-inset-top));
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 20;
+	display: none;
+	align-items: center;
+	gap: 12px;
+	padding: 6px 14px;
+	border-radius: 999px;
+	background: rgba(9, 13, 22, 0.84);
+	border: 1px solid rgba(56, 208, 255, 0.45);
+	backdrop-filter: blur(6px);
+	box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+	pointer-events: auto;
+	user-select: none;
+	font-size: 13px;
+	letter-spacing: 0.04em;
+}
+#apex-web-hud.visible {
+	display: flex;
+}
+.awh-pill {
+	font-weight: 700;
+	color: #e8f1fb;
+	white-space: nowrap;
+}
+.awh-accent {
+	color: #38d6ff;
+}
+.awh-btn {
+	appearance: none;
+	border: 1px solid rgba(255, 255, 255, 0.22);
+	background: rgba(255, 255, 255, 0.08);
+	color: #ffffff;
+	border-radius: 999px;
+	padding: 4px 11px;
+	font-size: 12px;
+	font-weight: 700;
+	cursor: pointer;
+}
+.awh-btn:hover {
+	background: rgba(56, 208, 255, 0.22);
+	border-color: rgba(56, 208, 255, 0.75);
+}
+
+/* Lightweight CSS Loader (No Heavy 1MB Splash PNG Required) */
+#status {
+	position: fixed;
+	inset: 0;
+	z-index: 30;
+	background: radial-gradient(circle at 50% 42%, #111827 0%, #070a10 72%);
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	gap: 16px;
+}
+#status-ring {
+	width: 68px;
+	height: 68px;
+	border-radius: 50%;
+	border: 5px solid rgba(56, 208, 255, 0.18);
+	border-top-color: #38d6ff;
+	border-right-color: #e62632;
+	animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+	to { transform: rotate(360deg); }
+}
+#status-title {
+	font-size: 20px;
+	font-weight: 800;
+	letter-spacing: 0.14em;
+	color: #f8fafc;
+}
+#status-progress {
+	width: min(320px, 76vw);
+	height: 8px;
+	border-radius: 999px;
+	overflow: hidden;
+	appearance: none;
+}
+#status-progress::-webkit-progress-bar {
+	background: rgba(255, 255, 255, 0.12);
+}
+#status-progress::-webkit-progress-value {
+	background: linear-gradient(90deg, #e62632, #38d6ff);
+}
+#status-notice {
+	display: none;
+	max-width: 82vw;
+	padding: 12px 16px;
+	border-radius: 10px;
+	background: rgba(140, 24, 30, 0.92);
+	border: 1px solid rgba(255, 110, 110, 0.8);
+	color: #fff;
+	font-size: 13px;
+	text-align: center;
+}
+	</style>
+	$GODOT_HEAD_INCLUDE
+</head>
+<body>
+	<canvas id="canvas">Tu navegador no soporta HTML5 Canvas / WebGL2.</canvas>
+
+	<!-- External HTML/CSS Broadcast Strip (updated only on discrete race events) -->
+	<div id="apex-web-hud" aria-live="polite">
+		<span class="awh-pill awh-accent" id="awh-state">GP</span>
+		<span class="awh-pill" id="awh-pos">POS 1/4</span>
+		<span class="awh-pill" id="awh-lap">VUELTA 1/3</span>
+		<button class="awh-btn" id="awh-pause" type="button">PAUSA</button>
+		<button class="awh-btn" id="awh-mute" type="button">AUDIO: ON</button>
+	</div>
+
+	<div id="status">
+		<div id="status-ring"></div>
+		<div id="status-title">APEX VELOCITY · GRAND PRIX</div>
+		<progress id="status-progress" value="0" max="100"></progress>
+		<div id="status-notice"></div>
+	</div>
+
+	<script src="$GODOT_URL"></script>
+	<script>
+const GODOT_CONFIG = $GODOT_CONFIG;
+const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
+const engine = new Engine(GODOT_CONFIG);
+
+(function () {
+	const canvas = document.getElementById('canvas');
+	const statusOverlay = document.getElementById('status');
+	const statusProgress = document.getElementById('status-progress');
+	const statusNotice = document.getElementById('status-notice');
+	const hudEl = document.getElementById('apex-web-hud');
+	const hudState = document.getElementById('awh-state');
+	const hudPos = document.getElementById('awh-pos');
+	const hudLap = document.getElementById('awh-lap');
+	const btnPause = document.getElementById('awh-pause');
+	const btnMute = document.getElementById('awh-mute');
+
+	let muted = false;
+	let onPauseCb = null;
+	let onMuteCb = null;
+
+	window.ApexWebHUD = {
+		registerHandlers(pauseCb, muteCb) {
+			onPauseCb = pauseCb;
+			onMuteCb = muteCb;
+		},
+		update(state, lap, totalLaps, pos, totalCars) {
+			if (state === 'RACE' || state === 'PAUSED') {
+				hudEl.classList.add('visible');
+				hudState.textContent = state === 'PAUSED' ? 'PAUSADO' : 'EN CARRERA';
+				hudPos.textContent = 'POS ' + pos + '/' + totalCars;
+				hudLap.textContent = 'VUELTA ' + lap + '/' + totalLaps;
+				btnPause.textContent = state === 'PAUSED' ? 'REANUDAR' : 'PAUSA';
+			} else {
+				hudEl.classList.remove('visible');
+			}
+		}
+	};
+
+	btnPause.addEventListener('click', function () {
+		if (typeof onPauseCb === 'function') onPauseCb();
+		canvas.focus();
+	});
+	btnMute.addEventListener('click', function () {
+		muted = !muted;
+		btnMute.textContent = muted ? 'AUDIO: OFF' : 'AUDIO: ON';
+		if (typeof onMuteCb === 'function') onMuteCb(muted ? 1 : 0);
+		canvas.focus();
+	});
+
+	// WebGL Context Loss Safeguard inside itch.io iframe
+	canvas.addEventListener('webglcontextlost', function (ev) {
+		ev.preventDefault();
+		statusNotice.textContent = 'Contexto WebGL2 pausado por el navegador. Restaurando...';
+		statusNotice.style.display = 'block';
+		statusOverlay.style.display = 'flex';
+	}, false);
+	canvas.addEventListener('webglcontextrestored', function () {
+		statusNotice.style.display = 'none';
+		statusOverlay.style.display = 'none';
+	}, false);
+
+	function showError(msg) {
+		statusNotice.textContent = String(msg);
+		statusNotice.style.display = 'block';
+		statusOverlay.style.display = 'flex';
+	}
+
+	const missing = Engine.getMissingFeatures({ threads: GODOT_THREADS_ENABLED });
+	if (missing.length !== 0) {
+		showError('Faltan funciones del navegador: ' + missing.join(', '));
+		return;
+	}
+
+	engine.startGame({
+		onProgress: function (current, total) {
+			if (current > 0 && total > 0) {
+				statusProgress.value = Math.round((current / total) * 100);
+			}
+		}
+	}).then(function () {
+		statusOverlay.style.display = 'none';
+	}, function (err) {
+		showError(err instanceof Error ? err.message : err);
+	});
+})();
+	</script>
+</body>
+</html>
