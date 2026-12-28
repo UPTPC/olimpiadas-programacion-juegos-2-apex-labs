@@ -3,6 +3,12 @@ extends Node
 ## catálogo de 10 autos deportivos, color seleccionado, récord de vuelta, dinero y dificultad IA.
 
 const SAVE_PATH := "user://save_data.cfg"
+const SAVE_ENC_KEY := "ApexVel_GP_2026_Secret_v11!"
+const FULL_STORE_URL := "https://oviedodeivis194-debug.itch.io/apex-velocity-grand-prix"
+const FULL_PRICE_LABEL := "$3.99 USD"
+const DEMO_MAX_TRACKS := 4
+const DEMO_MAX_CARS := 3
+const DEMO_ALLOWED_MODES: Array[String] = ["Carrera", "Contrarreloj"]
 
 var race_scene_path: String = "res://main.tscn"
 var main_menu_scene_path: String = "res://scenes/main_menu.tscn"
@@ -292,12 +298,16 @@ func save_data() -> void:
 	cfg.set_value("garage", "underglow_idx", underglow_idx)
 	cfg.set_value("garage", "spoiler_idx", spoiler_idx)
 	cfg.set_value("garage", "rim_idx", rim_idx)
-	cfg.save(SAVE_PATH)
+	cfg.save_encrypted_pass(SAVE_PATH, SAVE_ENC_KEY)
 
 func load_data() -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(SAVE_PATH) != OK:
-		return
+	var err: Error = cfg.load_encrypted_pass(SAVE_PATH, SAVE_ENC_KEY)
+	if err != OK:
+		# Migración automática desde guardado plano anterior
+		err = cfg.load(SAVE_PATH)
+		if err != OK:
+			return
 	best_lap_time = float(cfg.get_value("player", "best_lap_time", 0.0))
 	var saved_tr: Variant = cfg.get_value("player", "track_records", {})
 	if saved_tr is Dictionary:
@@ -332,6 +342,28 @@ func load_data() -> void:
 	underglow_idx = clampi(int(cfg.get_value("garage", "underglow_idx", 0)), 0, 5)
 	spoiler_idx = clampi(int(cfg.get_value("garage", "spoiler_idx", 0)), 0, 1)
 	rim_idx = clampi(int(cfg.get_value("garage", "rim_idx", 0)), 0, 3)
+	if is_demo_build():
+		selected_track_index = clampi(selected_track_index, 0, DEMO_MAX_TRACKS - 1)
+		if not (game_mode in DEMO_ALLOWED_MODES):
+			game_mode = "Carrera"
+
+func is_demo_build() -> bool:
+	return OS.has_feature("web") and not OS.has_feature("full_web")
+
+func is_track_locked_by_demo(track_idx: int) -> bool:
+	return is_demo_build() and track_idx >= DEMO_MAX_TRACKS
+
+func is_car_locked_by_demo(car_idx: int) -> bool:
+	return is_demo_build() and car_idx >= DEMO_MAX_CARS
+
+func is_mode_locked_by_demo(mode_name: String) -> bool:
+	return is_demo_build() and not (mode_name in DEMO_ALLOWED_MODES)
+
+func open_full_store_page() -> void:
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.open('%s', '_blank');" % FULL_STORE_URL)
+	else:
+		OS.shell_open(FULL_STORE_URL)
 
 func check_and_save_best_lap(lap_time: float) -> bool:
 	if lap_time <= 1.0:

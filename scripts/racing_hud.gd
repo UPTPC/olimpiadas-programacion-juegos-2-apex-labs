@@ -497,7 +497,8 @@ func _build_ui() -> void:
 		var gc := get_node_or_null("/root/GameConfig")
 		if gc:
 			var cur_t: int = int(gc.get("selected_track_index"))
-			gc.set("selected_track_index", (cur_t + 1) % 27)
+			var max_t: int = int(gc.get("DEMO_MAX_TRACKS")) if (gc.has_method("is_demo_build") and bool(gc.call("is_demo_build"))) else 27
+			gc.set("selected_track_index", (cur_t + 1) % maxi(1, max_t))
 			gc.set("launched_from_3d_menu", true)
 			if gc.has_method("save_data"):
 				gc.call("save_data")
@@ -513,6 +514,13 @@ func _build_ui() -> void:
 		var mp: String = str(gc.get("main_menu_scene_path")) if gc else "res://scenes/main_menu.tscn"
 		get_tree().change_scene_to_file(mp)
 	)
+	var gc_demo_f := get_node_or_null("/root/GameConfig")
+	if gc_demo_f and gc_demo_f.has_method("is_demo_build") and bool(gc_demo_f.call("is_demo_build")):
+		_add_menu_btn(f_vb, "⭐ COMPRAR FULL · 27 PISTAS + ULTRA ($3.99)", Color(0.96, 0.76, 0.20), func():
+			var g := get_node_or_null("/root/GameConfig")
+			if g and g.has_method("open_full_store_page"):
+				g.call("open_full_store_page")
+		)
 
 func _add_menu_btn(parent: Node, title: String, accent: Color, cb: Callable) -> Button:
 	var btn := Button.new()

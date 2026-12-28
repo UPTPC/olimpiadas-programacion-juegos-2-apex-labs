@@ -603,9 +603,11 @@ func _build_menu_ui() -> void:
 	top_vb.add_child(hdr_hb)
 
 	var t_lbl := Label.new()
+	var gc_hdr := _get_gc()
+	var is_demo_hdr: bool = (gc_hdr != null and gc_hdr.has_method("is_demo_build") and bool(gc_hdr.call("is_demo_build")))
 	var is_ultra_lbl: bool = OS.has_feature("ultra_edition") or (not OS.has_feature("web") and not OS.has_feature("android"))
-	const MENU_BUILD_VERSION: String = "11.0.0"
-	t_lbl.text = ("APEX VELOCITY · v" + MENU_BUILD_VERSION + " ULTRA") if is_ultra_lbl else ("APEX VELOCITY · v" + MENU_BUILD_VERSION)
+	const MENU_BUILD_VERSION: String = "11.1.0"
+	t_lbl.text = ("APEX VELOCITY · v" + MENU_BUILD_VERSION + " DEMO") if is_demo_hdr else (("APEX VELOCITY · v" + MENU_BUILD_VERSION + " ULTRA") if is_ultra_lbl else ("APEX VELOCITY · v" + MENU_BUILD_VERSION))
 	t_lbl.add_theme_font_override("font", AAATypography.get_title_font())
 	t_lbl.add_theme_font_size_override("font_size", 28)
 	t_lbl.add_theme_color_override("font_color", Color(0.97, 0.98, 1.0))
@@ -642,6 +644,10 @@ func _build_menu_ui() -> void:
 
 	var rank_btn := _make_top_util_btn("TOP / LOGROS", AAATypography.COL_HAIRLINE, _open_ranking_modal, 146.0)
 	hdr_hb.add_child(rank_btn)
+
+	if is_demo_hdr:
+		var buy_btn := _make_top_util_btn("⭐ FULL / ULTRA ($3.99)", Color(0.98, 0.78, 0.22), _open_buy_full_modal, 210.0)
+		hdr_hb.add_child(buy_btn)
 
 	if not OS.has_feature("web"):
 		var quit_btn := _make_top_util_btn("SALIR", AAATypography.COL_ACCENT_RED, func(): get_tree().quit(), 98.0)
@@ -1002,14 +1008,15 @@ func _populate_track_modal_grid() -> void:
 			continue
 		var idx_cap: int = i
 		var is_cur: bool = (i == cur_idx)
-		var bcol: Color = BIOME_COLORS.get(biome, Color(0.26, 0.82, 1.0)) as Color
+		var is_demo_locked: bool = (gc != null and gc.has_method("is_track_locked_by_demo") and bool(gc.call("is_track_locked_by_demo", i)))
+		var bcol: Color = Color(0.96, 0.76, 0.22) if is_demo_locked else (BIOME_COLORS.get(biome, Color(0.26, 0.82, 1.0)) as Color)
 		var btn := Button.new()
-		btn.text = "%s\n[%s]" % [TRACK_NAMES[i], biome]
+		btn.text = ("🔒 %s\n[%s · EDICIÓN FULL]" % [TRACK_NAMES[i], biome]) if is_demo_locked else ("%s\n[%s]" % [TRACK_NAMES[i], biome])
 		btn.custom_minimum_size = Vector2(0, 78)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.add_theme_font_size_override("font_size", 20)
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = bcol.darkened(0.32) if is_cur else Color(0.06, 0.09, 0.16, 0.94)
+		sb.bg_color = Color(0.08, 0.07, 0.04, 0.88) if is_demo_locked else (bcol.darkened(0.32) if is_cur else Color(0.06, 0.09, 0.16, 0.94))
 		sb.border_color = Color(0.34, 1.0, 0.72) if is_cur else bcol
 		sb.set_border_width_all(4 if is_cur else 2)
 		sb.set_corner_radius_all(12)
@@ -1018,6 +1025,11 @@ func _populate_track_modal_grid() -> void:
 		sbh.bg_color = bcol.darkened(0.18)
 		btn.add_theme_stylebox_override("hover", sbh)
 		btn.pressed.connect(func():
+			if is_demo_locked:
+				if _track_modal:
+					_track_modal.visible = false
+				_open_buy_full_modal()
+				return
 			_play_ui_click(1.18)
 			if gc:
 				gc.set("selected_track_index", idx_cap)
@@ -1333,7 +1345,8 @@ func _cycle_track(dir: int) -> void:
 	if not gc:
 		return
 	var cur: int = int(gc.get("selected_track_index"))
-	cur = posmod(cur + dir, TRACK_NAMES.size())
+	var max_t: int = int(gc.get("DEMO_MAX_TRACKS")) if (gc.has_method("is_demo_build") and bool(gc.call("is_demo_build"))) else TRACK_NAMES.size()
+	cur = posmod(cur + dir, maxi(1, max_t))
 	gc.set("selected_track_index", cur)
 	if gc.has_method("save_data"):
 		gc.call("save_data")
@@ -1390,7 +1403,16 @@ func _refresh_ui() -> void:
 		var active: bool = (str(d_name) == diff)
 		AAATypography.style_luxury_button(b, AAATypography.COL_ACCENT_RED if active else AAATypography.COL_HAIRLINE, active, 6)
 
-	if unlocked:
+	var is_demo_car_locked: bool = (gc.has_method("is_car_locked_by_demo") and bool(gc.call("is_car_locked_by_demo", idx)))
+	if is_demo_car_locked:
+		if _car_price_lbl:
+			_car_price_lbl.text = "🔒 EXCLUSIVO EDICIÓN FULL / ULTRA ($3.99)"
+			_car_price_lbl.add_theme_color_override("font_color", Color(0.98, 0.80, 0.28))
+		if _start_btn:
+			_start_btn.text = "⭐ DESBLOQUEAR EN FULL ($3.99)"
+			_start_btn.disabled = false
+			AAATypography.style_luxury_button(_start_btn, Color(0.96, 0.76, 0.20), true, 8)
+	elif unlocked:
 		if _car_price_lbl:
 			_car_price_lbl.text = "EN TU GARAJE · LISTO"
 			_car_price_lbl.add_theme_color_override("font_color", Color(0.76, 0.82, 0.88))
@@ -1419,6 +1441,7 @@ var _tuning_money_lbl: Label = null
 var _ranking_modal: ColorRect = null
 var _ranking_lb_lbl: Label = null
 var _ranking_ach_vb: VBoxContainer = null
+var _buy_full_modal: ColorRect = null
 var _turso_db: Node = null
 
 func _cycle_game_mode() -> void:
@@ -1426,13 +1449,75 @@ func _cycle_game_mode() -> void:
 	var gc := _get_gc()
 	if not gc:
 		return
-	var modes: Array = gc.get("GAME_MODES") as Array
+	var modes: Array = (gc.get("DEMO_ALLOWED_MODES") as Array) if (gc.has_method("is_demo_build") and bool(gc.call("is_demo_build"))) else (gc.get("GAME_MODES") as Array)
 	var cur: String = str(gc.get("game_mode"))
 	var idx: int = modes.find(cur)
 	var nxt: String = str(modes[(idx + 1) % modes.size()])
 	gc.set("game_mode", nxt)
 	gc.call("save_data")
 	_refresh_ui()
+
+func _open_buy_full_modal() -> void:
+	_play_ui_click(1.14)
+	var gc := _get_gc()
+	if _buy_full_modal == null:
+		_buy_full_modal = ColorRect.new()
+		_buy_full_modal.name = "BuyFullModal"
+		_buy_full_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_buy_full_modal.color = Color(0.02, 0.025, 0.04, 0.88)
+		_ui_layer.add_child(_buy_full_modal)
+
+		var cc := CenterContainer.new()
+		cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_buy_full_modal.add_child(cc)
+
+		var card := PanelContainer.new()
+		card.custom_minimum_size = Vector2(600, 0)
+		card.add_theme_stylebox_override("panel", AAATypography.make_luxury_panel(Color(0.98, 0.78, 0.22, 0.92), 12, 26, 22))
+		cc.add_child(card)
+
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 12)
+		card.add_child(vb)
+
+		var ttl := Label.new()
+		ttl.text = "⭐ APEX VELOCITY · EDICIÓN COMPLETA / ULTRA"
+		ttl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ttl.add_theme_font_size_override("font_size", 24)
+		ttl.add_theme_color_override("font_color", Color(1.0, 0.84, 0.30))
+		vb.add_child(ttl)
+
+		var sub := Label.new()
+		sub.text = "Estás jugando la DEMO GRATUITA en navegador (4 pistas · 3 autos).\nDesbloquea la experiencia completa sin límites por un solo pago de $3.99 USD:"
+		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		sub.add_theme_font_size_override("font_size", 16)
+		sub.add_theme_color_override("font_color", Color(0.86, 0.90, 0.96))
+		vb.add_child(sub)
+
+		var feats := Label.new()
+		feats.text = "✅  Los 27 circuitos únicos (Mónaco, Tokio, Alpes, Volcán, Sahara, Dubai, Cyber 2099...)\n✅  Los 10 superdeportivos 3D (Formula GP, Bugatti W16, Hyper EV, Le Mans, JDM...)\n✅  Los 5 modos de juego (Persecución Policial, Drift, Campeonato de Copa, Carrera, Contrarreloj)\n✅  Descarga directa: PC Windows ULTRA (Forward+ 2K/4K) + APK Android ULTRA 64-bit"
+		feats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		feats.add_theme_font_size_override("font_size", 15)
+		feats.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
+		vb.add_child(feats)
+
+		var cta_btn := Button.new()
+		cta_btn.text = "💳  COMPRAR EN ITCH.IO ($3.99 USD)"
+		cta_btn.custom_minimum_size = Vector2(0, 56)
+		cta_btn.add_theme_font_size_override("font_size", 20)
+		AAATypography.style_luxury_button(cta_btn, AAATypography.COL_ACCENT_RED, true, 8)
+		cta_btn.pressed.connect(func():
+			_play_ui_click(1.22)
+			var g := _get_gc()
+			if g and g.has_method("open_full_store_page"):
+				g.call("open_full_store_page")
+		)
+		vb.add_child(cta_btn)
+
+		var close_b := _make_top_util_btn("SEGUIR PROBANDO LA DEMO", AAATypography.COL_HAIRLINE, func(): _buy_full_modal.visible = false, 260.0)
+		vb.add_child(close_b)
+	_buy_full_modal.visible = true
 
 func _cycle_weather_mode() -> void:
 	_play_ui_click(1.04)
@@ -1736,6 +1821,9 @@ func _on_start_or_unlock_pressed() -> void:
 		get_tree().call_deferred("change_scene_to_file", "res://main.tscn")
 		return
 	var idx: int = int(gc.get("selected_car_index"))
+	if gc.has_method("is_car_locked_by_demo") and bool(gc.call("is_car_locked_by_demo", idx)):
+		_open_buy_full_modal()
+		return
 	if not bool(gc.call("is_car_unlocked", idx)):
 		if bool(gc.call("unlock_car", idx)):
 			_refresh_ui()
