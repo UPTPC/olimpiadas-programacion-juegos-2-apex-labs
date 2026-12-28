@@ -39,9 +39,16 @@ signal touch_reset_requested()
 signal touch_pause_requested()
 
 const CAR_SPECS: Array = [
-	["APEX GT3",       "Concept GT3 · Equilibrado",   86, 84, 85],
-	["VALKYRIE V12",  "V12 Biturbo · Hypercar",  99, 90, 78],
-	["STRADALE 458 RS", "Track & Drift · V8 RS", 88, 96, 98],
+	["APEX GT3",            "Concept GT3 · Equilibrado",           86, 84, 85],
+	["VALKYRIE V12",        "V12 Biturbo · Hypercar",              96, 89, 78],
+	["STRADALE 458 RS",     "Track & Drift · V8 RS",               88, 92, 95],
+	["TITAN 4x4 RALLY",     "Todo Terreno · Rey en Tierra",        89, 93, 96],
+	["APEX F1 FORMULA",     "Monoplaza GP · Velocidad Máx",        98, 96, 97],
+	["VENOM HYPER-X",       "Prototipo LMP1 · Le Mans",            98, 94, 93],
+	["MUSTANG GT-R MUSCLE", "V8 Supercargado · Torque Brutal",     92, 95, 84],
+	["CYBER BLADE EV",      "Hyper-EV · Aceleración Instantánea",  96, 100, 91],
+	["DRIFT KING JDM",      "Widebody Tuner · Rey del Drift",      89, 93, 100],
+	["PHANTOM BUGATTI W16", "Megacar W16 · Velocidad Absoluta",   100, 98, 90],
 ]
 
 const PAINT_OPTIONS: Array = [
@@ -88,6 +95,39 @@ var _turn_alert_panel: PanelContainer = null
 var _turn_alert_sb: StyleBoxFlat = null
 var _turn_alert_lbl: Label = null
 var bank_cash: int = 1200
+var gold_coins: int = 20
+var vip_pass: bool = false
+var ads_removed: bool = false
+var daily_streak: int = 1
+var last_daily_day: String = ""
+var unlocked_cars: Array = [0]
+var car_damage: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+const CAR_PRICES_CASH: Array[int] = [0, 4500, 3200, 3800, 6500, 5500, 4200, 5800, 3600, 8500]
+const CAR_PRICES_GOLD: Array[int] = [0, 25, 20, 22, 35, 30, 24, 32, 21, 45]
+var _car_unlock_row: HBoxContainer = null
+var _car_buy_cash_btn: Button = null
+var _car_buy_gold_btn: Button = null
+var _car_repair_row: HBoxContainer = null
+var _car_repair_cash_btn: Button = null
+var _car_repair_ad_btn: Button = null
+var _car_status_lbl: Label = null
+var _vip_wallet_lbl: Label = null
+var _daily_reward_btn: Button = null
+var _used_car_lbl: Label = null
+var _used_car_buy_btn: Button = null
+var _used_car_flip_btn: Button = null
+var _owned_flip_car: Dictionary = {}
+var _market_flip_offer: Dictionary = {}
+var _double_ad_btn: Button = null
+var _last_finish_cash: int = 0
+var _finish_doubled: bool = false
+var _ad_overlay: PanelContainer = null
+var _ad_title_lbl: Label = null
+var _ad_timer_lbl: Label = null
+var _ad_bar: ProgressBar = null
+var _ad_active: bool = false
+var _ad_elapsed: float = 0.0
+var _ad_placement: String = ""
 var lvl_engine: int = 0
 var lvl_nitro: int = 0
 var lvl_grip: int = 0
@@ -139,7 +179,32 @@ var _login_user_input: LineEdit = null
 var _login_pass_input: LineEdit = null
 var _login_remember: CheckBox = null
 var _login_err_lbl: Label = null
+var _turso_db: Node = null
+var _turso_status_lbl: Label = null
+var _garage_wallet_lbl: Label = null
+var _garage_avatar: Control = null
+var _race_avatar: Control = null
+var _race_pilot_lbl: Label = null
+var _races_played_count: int = 0
+var _last_best_lap_sec: float = 0.0
+var _update_btn: Button = null
+var _ota_http: HTTPRequest = null
+var _ota_busy: bool = false
+var _ota_overlay: Control = null
+var _ota_angle: float = 0.0
+var _ota_pct: int = -1
+var _ota_title: String = "ACTUALIZANDO"
+var _ota_sub: String = "Conectando con el servidor..."
+const OTA_PATCH_URL: String = "https://github.com/UPTPC/olimpiadas-programacion-juegos-2-apex-labs/releases/download/v1.0.0/apex_patch.pck"
+const OTA_PATCH_TMP: String = "user://apex_patch_tmp.pck"
+const OTA_PATCH_FINAL: String = "user://apex_patch.pck"
 var _profile_hdr_lbl: Label = null
+var _track_desc_lbl: Label = null
+var _garage_map_canvas: Control = null
+var _garage_map_pts: PackedVector2Array = PackedVector2Array()
+var _garage_map_name: String = "COSTA DORADA"
+var _garage_hide_btn: Button = null
+var _garage_hidden_for_3d: bool = false
 var _start_cta_btn: Button = null
 
 var _garage_panel: PanelContainer = null
@@ -243,6 +308,33 @@ func _process(delta: float) -> void:
 		_flash_alpha = maxf(0.0, _flash_alpha - delta * 3.8)
 		_flash_rect.color.a = _flash_alpha
 		_flash_rect.visible = _flash_alpha > 0.01
+	# Animar anuncio recompensado AdMob (modo prueba 3s -> acredita premio real al instante)
+	if _ad_active:
+		_ad_elapsed += delta
+		var ad_pct: float = clampf(_ad_elapsed / 3.0, 0.0, 1.0)
+		if _ad_bar:
+			_ad_bar.value = ad_pct * 100.0
+		if _ad_timer_lbl:
+			_ad_timer_lbl.text = "Recompensa lista en %ds..." % maxi(0, int(ceil(3.0 - _ad_elapsed)))
+		if _ad_elapsed >= 3.0:
+			_ad_active = false
+			if _ad_overlay:
+				_ad_overlay.visible = false
+			_complete_rewarded_ad(_ad_placement)
+	# Actualizar progreso y animar círculo giratorio profesional OTA
+	if _ota_overlay and is_instance_valid(_ota_overlay) and _ota_overlay.visible:
+		_ota_angle = fmod(_ota_angle + delta * 5.2, TAU)
+		if _ota_busy and _ota_http and is_instance_valid(_ota_http):
+			var dl_b: int = _ota_http.get_downloaded_bytes()
+			var tot_b: int = _ota_http.get_body_size()
+			if tot_b > 0:
+				_ota_pct = clampi(int(float(dl_b) * 100.0 / float(tot_b)), 0, 100)
+				_ota_title = "ACTUALIZANDO"
+				_ota_sub = "Descargando %.1f / %.1f MB" % [float(dl_b) / 1048576.0, float(tot_b) / 1048576.0]
+			elif dl_b > 0:
+				_ota_pct = -1
+				_ota_sub = "Descargando %.1f MB..." % (float(dl_b) / 1048576.0)
+		_ota_overlay.queue_redraw()
 	# Throttle Rear-View Mirror SubViewport to 15 FPS only while HUD & mirror are visible (saves ~50% GPU/CPU!)
 	if _mirror_vp and _hud_root and _hud_root.visible and _mirror_panel and _mirror_panel.visible:
 		_mirror_accum += delta
@@ -445,52 +537,291 @@ func _build_login_screen() -> void:
 	_login_err_lbl.add_theme_color_override("font_color", Color(0.95, 0.28, 0.26))
 	vbox.add_child(_login_err_lbl)
 
+	_turso_status_lbl = Label.new()
+	_turso_status_lbl.add_theme_font_override("font", AAAType.get_bold_font())
+	_turso_status_lbl.add_theme_font_size_override("font_size", 12)
+	var t_script: Variant = load("res://turso_db.gd")
+	if t_script is Script:
+		_turso_db = (t_script as Script).new()
+		add_child(_turso_db)
+		if _turso_db.has_signal("auth_completed"):
+			_turso_db.connect("auth_completed", _on_turso_auth_completed)
+	if _turso_db and _turso_db.call("is_cloud_configured"):
+		_turso_status_lbl.text = "● TURSO CLOUD CONECTADO  ·  v5.0.0"
+		_turso_status_lbl.add_theme_color_override("font_color", Color(0.28, 0.96, 0.58))
+	else:
+		_turso_status_lbl.text = "● REGISTRO DE PILOTOS (TURSO LISTO)  ·  v5.0.0"
+		_turso_status_lbl.add_theme_color_override("font_color", Color(0.36, 0.88, 1.0))
+	vbox.add_child(_turso_status_lbl)
+
 	var sp := Control.new()
 	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_child(sp)
 
+	var auth_row := HBoxContainer.new()
+	auth_row.add_theme_constant_override("separation", 12)
+	vbox.add_child(auth_row)
+
 	var login_btn := Button.new()
 	login_btn.text = "INICIAR SESIÓN"
+	login_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	login_btn.custom_minimum_size = Vector2(0, 48)
 	login_btn.add_theme_font_size_override("font_size", 15)
 	login_btn.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.84, 0.12, 0.14, 1.0), Color(0.96, 0.26, 0.26, 1.0)))
 	login_btn.add_theme_stylebox_override("hover", _make_pro_button_style(Color(0.95, 0.18, 0.18, 1.0), Color(1.0, 0.40, 0.40, 1.0)))
-	login_btn.pressed.connect(func(): _submit_login(false))
-	vbox.add_child(login_btn)
+	login_btn.pressed.connect(func(): _submit_login(false, false))
+	auth_row.add_child(login_btn)
+
+	var reg_btn := Button.new()
+	reg_btn.text = "CREAR CUENTA"
+	reg_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reg_btn.custom_minimum_size = Vector2(0, 48)
+	reg_btn.add_theme_font_override("font", AAAType.get_bold_font())
+	reg_btn.add_theme_font_size_override("font_size", 15)
+	reg_btn.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.08, 0.44, 0.28, 1.0), Color(0.26, 0.96, 0.62, 1.0), 3))
+	reg_btn.add_theme_stylebox_override("hover", _make_pro_button_style(Color(0.12, 0.56, 0.36, 1.0), Color(0.40, 1.0, 0.72, 1.0), 3))
+	reg_btn.add_theme_color_override("font_color", Color(0.96, 1.0, 0.98))
+	reg_btn.pressed.connect(func(): _submit_login(false, true))
+	auth_row.add_child(reg_btn)
 
 	var guest_btn := Button.new()
 	guest_btn.text = "ACCESO RÁPIDO (INVITADO)"
 	guest_btn.custom_minimum_size = Vector2(0, 78)
 	guest_btn.add_theme_font_size_override("font_size", 26)
 	_style_subtle_button(guest_btn)
-	guest_btn.pressed.connect(func(): _submit_login(true))
+	guest_btn.pressed.connect(func(): _submit_login(true, false))
 	vbox.add_child(guest_btn)
+
+	_update_btn = Button.new()
+	_update_btn.text = "ACTUALIZAR JUEGO (EN LÍNEA)"
+	_update_btn.custom_minimum_size = Vector2(0, 72)
+	_update_btn.add_theme_font_override("font", AAAType.get_bold_font())
+	_update_btn.add_theme_font_size_override("font_size", 24)
+	_update_btn.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.06, 0.28, 0.44, 0.96), Color(0.20, 0.88, 1.0, 1.0), 3))
+	_update_btn.add_theme_stylebox_override("hover", _make_pro_button_style(Color(0.10, 0.38, 0.58, 1.0), Color(0.36, 0.95, 1.0, 1.0), 3))
+	_update_btn.add_theme_color_override("font_color", Color(0.95, 0.99, 1.0))
+	_update_btn.pressed.connect(_start_online_ota_update)
+	vbox.add_child(_update_btn)
 
 	# Escalar toda la pantalla de inicio de sesión al mismo tamaño gigante y legible que el Garaje
 	_enlarge_garage_ui(_login_panel, brand)
-	login_btn.custom_minimum_size.y = 88.0
-	login_btn.add_theme_font_size_override("font_size", 30)
+	login_btn.custom_minimum_size.y = 84.0
+	login_btn.add_theme_font_size_override("font_size", 26)
+	reg_btn.custom_minimum_size.y = 84.0
+	reg_btn.add_theme_font_size_override("font_size", 26)
+	_update_btn.custom_minimum_size.y = 74.0
+	_update_btn.add_theme_font_size_override("font_size", 24)
 	_login_user_input.custom_minimum_size.y = 74.0
 	_login_user_input.add_theme_font_size_override("font_size", 26)
 	_login_pass_input.custom_minimum_size.y = 74.0
 	_login_pass_input.add_theme_font_size_override("font_size", 26)
 
-func _submit_login(as_guest: bool) -> void:
+func _ensure_ota_spinner_overlay() -> void:
+	if _ota_overlay and is_instance_valid(_ota_overlay):
+		return
+	_ota_overlay = Control.new()
+	_ota_overlay.name = "ProOTASpinnerOverlay"
+	_ota_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ota_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_ota_overlay.z_index = 250
+	_ota_overlay.visible = false
+	_ota_overlay.draw.connect(func():
+		var sz: Vector2 = _ota_overlay.size
+		if sz.x < 40.0 or sz.y < 40.0:
+			return
+		# Fondo oscuro elegante en lugar de pantalla negra vacía
+		_ota_overlay.draw_rect(Rect2(Vector2.ZERO, sz), Color(0.032, 0.042, 0.068, 0.96), true)
+		var cx: float = sz.x * 0.5
+		var cy: float = sz.y * 0.44
+		var r: float = clampf(minf(sz.x, sz.y) * 0.11, 52.0, 92.0)
+
+		# Anillo base metálico + aro giratorio cian + contragiro carmesí GP
+		_ota_overlay.draw_arc(Vector2(cx, cy), r, 0.0, TAU, 48, Color(0.18, 0.24, 0.34, 0.72), 9.0, true)
+		_ota_overlay.draw_arc(Vector2(cx, cy), r, _ota_angle, _ota_angle + PI * 1.35, 40, Color(0.18, 0.92, 1.0, 1.0), 9.5, true)
+		_ota_overlay.draw_arc(Vector2(cx, cy), r - 15.0, -_ota_angle * 1.4, -_ota_angle * 1.4 + PI * 0.85, 32, Color(0.96, 0.18, 0.24, 0.92), 5.0, true)
+
+		var f_title: Font = AAAType.get_title_font()
+		var f_bold: Font = AAAType.get_bold_font()
+		# Porcentaje nítido en el centro del círculo
+		if _ota_pct >= 0:
+			_ota_overlay.draw_string(f_title, Vector2(cx - r, cy + 12.0), "%d%%" % _ota_pct, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, 32, Color(0.96, 0.99, 1.0, 1.0))
+
+		# Título principal ACTUALIZANDO debajo del círculo
+		_ota_overlay.draw_string(f_title, Vector2(0.0, cy + r + 52.0), _ota_title, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 38, Color(0.98, 0.99, 1.0, 1.0))
+		# Subtítulo de estado
+		_ota_overlay.draw_string(f_bold, Vector2(0.0, cy + r + 94.0), _ota_sub, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 22, Color(0.36, 0.88, 1.0, 0.95))
+	)
+	add_child(_ota_overlay)
+
+func _start_online_ota_update() -> void:
+	if _ota_busy:
+		return
+	if OS.has_feature("web"):
+		if _login_err_lbl:
+			_login_err_lbl.add_theme_color_override("font_color", Color(0.26, 0.94, 1.0))
+			_login_err_lbl.text = "Recargando última versión web..."
+		JavaScriptBridge.eval("var u='https://oviedodeivis194-debug.itch.io/apex-velocity-grand-prix?v='+Date.now(); try{window.top.location.href=u;}catch(e){window.open(u,'_top');}")
+		return
+	_ensure_ota_spinner_overlay()
+	_ota_busy = true
+	_ota_pct = 0
+	_ota_title = "ACTUALIZANDO"
+	_ota_sub = "Conectando con el servidor..."
+	if _ota_overlay:
+		_ota_overlay.visible = true
+	if _update_btn:
+		_update_btn.disabled = true
+	if _ota_http and is_instance_valid(_ota_http):
+		_ota_http.queue_free()
+	_ota_http = HTTPRequest.new()
+	_ota_http.use_threads = true
+	_ota_http.max_redirects = 8
+	_ota_http.timeout = 90.0
+	_ota_http.download_file = OTA_PATCH_TMP
+	_ota_http.request_completed.connect(_on_ota_download_finished)
+	add_child(_ota_http)
+	var cache_bust_url: String = "%s?t=%d" % [OTA_PATCH_URL, int(Time.get_unix_time_from_system())]
+	var err: Error = _ota_http.request(cache_bust_url, PackedStringArray(["User-Agent: ApexVelocityGP-OTA", "Cache-Control: no-cache"]))
+	if err != OK:
+		_ota_busy = false
+		if _ota_overlay:
+			_ota_overlay.visible = false
+		if _update_btn:
+			_update_btn.disabled = false
+			_update_btn.text = "ACTUALIZAR JUEGO (EN LÍNEA)"
+		if _login_err_lbl:
+			_login_err_lbl.add_theme_color_override("font_color", Color(1.0, 0.34, 0.30))
+			_login_err_lbl.text = "Error al conectar (%d). Verifica tu internet." % int(err)
+
+func _on_ota_download_finished(result: int, response_code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
+	_ota_busy = false
+	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200 or not FileAccess.file_exists(OTA_PATCH_TMP):
+		if _ota_overlay:
+			_ota_overlay.visible = false
+		if _update_btn:
+			_update_btn.disabled = false
+			_update_btn.text = "REINTENTAR ACTUALIZACIÓN"
+		if _login_err_lbl:
+			_login_err_lbl.add_theme_color_override("font_color", Color(1.0, 0.34, 0.30))
+			_login_err_lbl.text = "No se pudo descargar (HTTP %d). Revisa tu conexión." % response_code
+		return
+	var f_chk := FileAccess.open(OTA_PATCH_TMP, FileAccess.READ)
+	var sz_bytes: int = f_chk.get_length() if f_chk else 0
+	if f_chk:
+		f_chk.close()
+	if sz_bytes < 50000:
+		if _ota_overlay:
+			_ota_overlay.visible = false
+		if _update_btn:
+			_update_btn.disabled = false
+			_update_btn.text = "REINTENTAR ACTUALIZACIÓN"
+		if _login_err_lbl:
+			_login_err_lbl.add_theme_color_override("font_color", Color(1.0, 0.34, 0.30))
+			_login_err_lbl.text = "Parche incompleto. Intenta nuevamente."
+		return
+	_ota_pct = 100
+	_ota_title = "ACTUALIZANDO"
+	_ota_sub = "Aplicando nueva versión..."
+	var sm := get_node_or_null("/root/SoundManager")
+	var slot_name: String = "b" if FileAccess.file_exists("user://apex_patch_a.pck") else "a"
+	var slot_path: String = "user://apex_patch_%s.pck" % slot_name
+	if sm and sm.has_method("get_next_ota_slot"):
+		slot_name = str(sm.call("get_next_ota_slot"))
+		slot_path = str(sm.call("get_next_ota_path"))
+	var abs_tmp: String = ProjectSettings.globalize_path(OTA_PATCH_TMP)
+	var abs_slot: String = ProjectSettings.globalize_path(slot_path)
+	var abs_fin: String = ProjectSettings.globalize_path(OTA_PATCH_FINAL)
+	DirAccess.remove_absolute(abs_slot)
+	DirAccess.rename_absolute(abs_tmp, abs_slot)
+	DirAccess.copy_absolute(abs_slot, abs_fin)
+	if sm and sm.has_method("commit_ota_slot"):
+		sm.call("commit_ota_slot", slot_name)
+	var ok_pck: bool = ProjectSettings.load_resource_pack(slot_path, true)
+	if ok_pck:
+		_ota_title = "¡ACTUALIZADO v5.0.2!"
+		_ota_sub = "Aplicando mejoras ahora mismo..."
+		await get_tree().create_timer(0.8).timeout
+		if sm and sm.has_method("apply_ota_and_reload"):
+			sm.call("apply_ota_and_reload")
+		else:
+			get_tree().reload_current_scene()
+	else:
+		if _ota_overlay:
+			_ota_overlay.visible = false
+		if _update_btn:
+			_update_btn.disabled = false
+			_update_btn.text = "ACTUALIZAR JUEGO (EN LÍNEA)"
+		if _login_err_lbl:
+			_login_err_lbl.add_theme_color_override("font_color", Color(1.0, 0.34, 0.30))
+			_login_err_lbl.text = "Error al aplicar el paquete OTA."
+
+func _submit_login(as_guest: bool, is_register: bool = false) -> void:
 	if as_guest:
 		driver_name = "INVITADO"
-	else:
-		var raw: String = _login_user_input.text.strip_edges().to_upper()
-		if raw.is_empty():
-			_login_err_lbl.text = "Ingresa un nombre de piloto o utiliza Acceso Rápido."
-			return
-		driver_name = raw
-		if _login_remember and _login_remember.button_pressed:
-			_save_session(driver_name)
+		_login_err_lbl.text = ""
+		_refresh_driver_license_header()
+		_login_panel.visible = false
+		_garage_panel.visible = true
+		return
 
+	var raw_u: String = _login_user_input.text.strip_edges().to_upper()
+	var raw_p: String = _login_pass_input.text.strip_edges()
+	if raw_u.length() < 3:
+		_login_err_lbl.add_theme_color_override("font_color", Color(1.0, 0.34, 0.30))
+		_login_err_lbl.text = "El nombre de piloto debe tener mínimo 3 caracteres."
+		return
+	if raw_p.length() < 4:
+		_login_err_lbl.add_theme_color_override("font_color", Color(1.0, 0.34, 0.30))
+		_login_err_lbl.text = "La contraseña debe tener mínimo 4 caracteres."
+		return
+
+	if _turso_db:
+		_login_err_lbl.add_theme_color_override("font_color", Color(0.36, 0.88, 1.0))
+		_login_err_lbl.text = "Registrando piloto..." if is_register else "Verificando credenciales..."
+		if is_register:
+			_turso_db.call("register_player", raw_u, raw_p)
+		else:
+			_turso_db.call("login_player", raw_u, raw_p)
+		return
+
+	driver_name = raw_u
+	if _login_remember == null or _login_remember.button_pressed:
+		_save_session(driver_name)
+	else:
+		_clear_session(driver_name)
 	_login_err_lbl.text = ""
 	_refresh_driver_license_header()
 	_login_panel.visible = false
 	_garage_panel.visible = true
+	if _garage_hide_btn:
+		_garage_hide_btn.visible = true
+
+func _on_turso_auth_completed(ok: bool, _mode: String, message: String, profile: Dictionary) -> void:
+	if not ok:
+		if _login_err_lbl:
+			_login_err_lbl.add_theme_color_override("font_color", Color(1.0, 0.34, 0.30))
+			_login_err_lbl.text = message
+		return
+	driver_name = str(profile.get("username", _login_user_input.text.strip_edges().to_upper()))
+	if profile.has("cash"):
+		bank_cash = maxi(bank_cash, int(profile.get("cash", bank_cash)))
+	if profile.has("gold"):
+		gold_coins = maxi(gold_coins, int(profile.get("gold", gold_coins)))
+	if profile.has("races_played"):
+		_races_played_count = int(profile.get("races_played", 0))
+	if _login_remember == null or _login_remember.button_pressed:
+		_save_session(driver_name)
+	else:
+		_clear_session(driver_name)
+	if _login_err_lbl:
+		_login_err_lbl.add_theme_color_override("font_color", Color(0.28, 0.96, 0.58))
+		_login_err_lbl.text = message
+	_refresh_tuning_ui()
+	_refresh_driver_license_header()
+	_login_panel.visible = false
+	_garage_panel.visible = true
+	if _garage_hide_btn:
+		_garage_hide_btn.visible = true
 
 func _load_saved_session() -> void:
 	if not FileAccess.file_exists(SESSION_PATH):
@@ -500,16 +831,44 @@ func _load_saved_session() -> void:
 		return
 	var parsed: Variant = JSON.parse_string(f.get_as_text())
 	f.close()
-	if parsed is Dictionary and _login_user_input:
-		var saved_u: String = str((parsed as Dictionary).get("user", ""))
+	if parsed is Dictionary:
+		var d: Dictionary = parsed as Dictionary
+		var saved_u: String = str(d.get("user", "")).strip_edges().to_upper()
+		var is_active: bool = bool(d.get("active", true))
 		if not saved_u.is_empty():
-			_login_user_input.text = saved_u
-			driver_name = saved_u
+			if _login_user_input:
+				_login_user_input.text = saved_u
+			if is_active:
+				driver_name = saved_u
+				if d.has("cash"):
+					bank_cash = maxi(bank_cash, int(d.get("cash", bank_cash)))
+				if d.has("gold"):
+					gold_coins = maxi(gold_coins, int(d.get("gold", gold_coins)))
+				if d.has("races_played"):
+					_races_played_count = maxi(_races_played_count, int(d.get("races_played", 0)))
+				_refresh_tuning_ui()
+				_refresh_driver_license_header()
+				if _login_panel:
+					_login_panel.visible = false
+				if _garage_panel:
+					_garage_panel.visible = true
 
 func _save_session(u_name: String) -> void:
 	var f := FileAccess.open(SESSION_PATH, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"user": u_name}))
+		f.store_string(JSON.stringify({
+			"user": u_name,
+			"active": true,
+			"cash": bank_cash,
+			"gold": gold_coins,
+			"races_played": _races_played_count,
+		}))
+		f.close()
+
+func _clear_session(keep_user: String = "") -> void:
+	var f := FileAccess.open(SESSION_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify({"user": keep_user, "active": false}))
 		f.close()
 
 # ============================================================
@@ -517,65 +876,131 @@ func _save_session(u_name: String) -> void:
 # ============================================================
 func _build_garage_login() -> void:
 	_garage_panel = PanelContainer.new()
-	_garage_panel.anchor_left = 0.02
-	_garage_panel.anchor_right = 0.58
-	_garage_panel.anchor_top = 0.02
-	_garage_panel.anchor_bottom = 0.98
-	_garage_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.86, 0.12, 0.14, 0.92), 0.89))
+	_garage_panel.anchor_left = 0.015
+	_garage_panel.anchor_right = 0.42
+	_garage_panel.anchor_top = 0.025
+	_garage_panel.anchor_bottom = 0.975
+	_garage_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.20, 0.86, 1.0, 0.85), 0.64))
 	_garage_panel.theme = _aaa_theme
 	add_child(_garage_panel)
+
+	# Floating top-right 1-tap toggle to admire the 3D Car & Track in 100% fullscreen!
+	_garage_hide_btn = Button.new()
+	_garage_hide_btn.text = "VER 3D"
+	_garage_hide_btn.anchor_left = 1.0; _garage_hide_btn.anchor_right = 1.0
+	_garage_hide_btn.anchor_top = 0.0; _garage_hide_btn.anchor_bottom = 0.0
+	_garage_hide_btn.offset_left = -126; _garage_hide_btn.offset_right = -16
+	_garage_hide_btn.offset_top = 16; _garage_hide_btn.offset_bottom = 58
+	_garage_hide_btn.add_theme_font_override("font", AAAType.get_bold_font())
+	_garage_hide_btn.add_theme_font_size_override("font_size", 15)
+	_garage_hide_btn.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.05, 0.08, 0.14, 0.82), Color(0.24, 0.88, 1.0, 0.92), 2))
+	_garage_hide_btn.add_theme_stylebox_override("hover", _make_pro_button_style(Color(0.10, 0.16, 0.26, 0.92), Color(0.45, 0.95, 1.0, 1.0), 2))
+	_garage_hide_btn.add_theme_color_override("font_color", Color(0.92, 0.98, 1.0))
+	_garage_hide_btn.visible = false
+	_garage_hide_btn.pressed.connect(func():
+		_garage_hidden_for_3d = not _garage_hidden_for_3d
+		if _garage_panel:
+			_garage_panel.visible = not _garage_hidden_for_3d
+		_garage_hide_btn.text = "MENÚ" if _garage_hidden_for_3d else "VER 3D"
+	)
+	add_child(_garage_hide_btn)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 8)
 	_garage_panel.add_child(vbox)
 
-	# Session Profile Bar
+	# Session Profile Bar (AAA Motorsport Top Strip with Pilot License + Live Wallet)
+	var prof_panel := PanelContainer.new()
+	var prof_sb := StyleBoxFlat.new()
+	prof_sb.bg_color = Color(0.055, 0.072, 0.115, 0.96)
+	prof_sb.border_width_left = 4
+	prof_sb.border_color = Color(0.20, 0.86, 1.0, 0.95)
+	prof_sb.corner_radius_top_left = 8; prof_sb.corner_radius_top_right = 8
+	prof_sb.corner_radius_bottom_left = 8; prof_sb.corner_radius_bottom_right = 8
+	prof_sb.content_margin_left = 14; prof_sb.content_margin_right = 12
+	prof_sb.content_margin_top = 8; prof_sb.content_margin_bottom = 8
+	prof_panel.add_theme_stylebox_override("panel", prof_sb)
+	vbox.add_child(prof_panel)
+
 	var prof_row := HBoxContainer.new()
-	prof_row.add_theme_constant_override("separation", 8)
-	vbox.add_child(prof_row)
+	prof_row.add_theme_constant_override("separation", 10)
+	prof_panel.add_child(prof_row)
+
+	_garage_avatar = _create_pilot_avatar_badge(44.0)
+	prof_row.add_child(_garage_avatar)
 
 	_profile_hdr_lbl = Label.new()
-	_profile_hdr_lbl.text = "PILOTO: PILOTO-01  ·  LICENCIA S+"
+	_profile_hdr_lbl.text = "PILOTO: PILOTO-01  ·  LICENCIA S+  ·  v5.0.0"
 	_profile_hdr_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_profile_hdr_lbl.add_theme_font_size_override("font_size", 11)
-	_profile_hdr_lbl.add_theme_color_override("font_color", Color(0.76, 0.80, 0.86))
+	_profile_hdr_lbl.add_theme_font_override("font", AAAType.get_bold_font())
+	_profile_hdr_lbl.add_theme_font_size_override("font_size", 16)
+	_profile_hdr_lbl.add_theme_color_override("font_color", Color(0.86, 0.94, 1.0))
 	prof_row.add_child(_profile_hdr_lbl)
 
+	_garage_wallet_lbl = Label.new()
+	_garage_wallet_lbl.text = "$%d  ·  ORO %d" % [bank_cash, gold_coins]
+	_garage_wallet_lbl.add_theme_font_override("font", AAAType.get_bold_font())
+	_garage_wallet_lbl.add_theme_font_size_override("font_size", 16)
+	_garage_wallet_lbl.add_theme_color_override("font_color", Color(1.0, 0.84, 0.24))
+	prof_row.add_child(_garage_wallet_lbl)
+
+	var ota_garage_btn := Button.new()
+	ota_garage_btn.text = "ACTUALIZAR"
+	ota_garage_btn.custom_minimum_size = Vector2(108, 34)
+	ota_garage_btn.add_theme_font_override("font", AAAType.get_bold_font())
+	ota_garage_btn.add_theme_font_size_override("font_size", 13)
+	ota_garage_btn.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.06, 0.28, 0.44, 0.96), Color(0.20, 0.88, 1.0, 1.0), 2))
+	ota_garage_btn.add_theme_stylebox_override("hover", _make_pro_button_style(Color(0.10, 0.38, 0.58, 1.0), Color(0.36, 0.95, 1.0, 1.0), 2))
+	ota_garage_btn.add_theme_color_override("font_color", Color(0.95, 0.99, 1.0))
+	ota_garage_btn.pressed.connect(_start_online_ota_update)
+	prof_row.add_child(ota_garage_btn)
+
 	var logout_btn := Button.new()
-	logout_btn.text = "SALIR"
-	logout_btn.custom_minimum_size = Vector2(68, 24)
-	logout_btn.add_theme_font_size_override("font_size", 10)
+	logout_btn.text = "CERRAR SESIÓN"
+	logout_btn.custom_minimum_size = Vector2(128, 34)
+	logout_btn.add_theme_font_override("font", AAAType.get_bold_font())
+	logout_btn.add_theme_font_size_override("font_size", 13)
 	_style_subtle_button(logout_btn)
 	logout_btn.pressed.connect(func():
+		_clear_session(driver_name if driver_name != "INVITADO" else "")
+		if _login_pass_input:
+			_login_pass_input.text = ""
+		if _login_err_lbl:
+			_login_err_lbl.text = ""
+		_garage_hidden_for_3d = false
 		_garage_panel.visible = false
+		if _garage_hide_btn:
+			_garage_hide_btn.visible = false
+			_garage_hide_btn.text = "VER 3D"
 		_login_panel.visible = true
 	)
 	prof_row.add_child(logout_btn)
 
 	var title := Label.new()
-	title.text = "GARAJE · CONFIGURA TU COCHE"
+	title.text = "APEX SHOWROOM · GARAJE PRO"
 	title.add_theme_font_override("font", AAAType.get_title_font())
 	title.add_theme_font_size_override("font_size", 40)
 	title.add_theme_color_override("font_color", Color(0.98, 0.99, 1.0))
 	vbox.add_child(title)
 
 	var guide_lbl := Label.new()
-	guide_lbl.text = "1. Elige tu coche y color  ·  2. Elige pista y modo  ·  3. Pulsa INICIAR CARRERA"
+	guide_lbl.text = "PASO 1: Elige tu auto  |  PASO 2: Elige pista y modo  |  PASO 3: Pulsa el botón rojo abajo para CORRER"
 	guide_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	guide_lbl.add_theme_font_size_override("font_size", 18)
-	guide_lbl.add_theme_color_override("font_color", Color(0.56, 0.84, 1.0, 0.95))
+	guide_lbl.add_theme_font_override("font", AAAType.get_bold_font())
+	guide_lbl.add_theme_font_size_override("font_size", 16)
+	guide_lbl.add_theme_color_override("font_color", Color(0.46, 0.86, 1.0, 0.95))
 	vbox.add_child(guide_lbl)
 
 	vbox.add_child(HSeparator.new())
 
-	# 3-Tab Professional Garage Navigation (Extra Large & Crystal Clear!)
+	# 5-Tab Clean Separated Garage Navigation (Zero Clutter, Crystal Clear!)
 	var tab_row := HBoxContainer.new()
-	tab_row.add_theme_constant_override("separation", 12)
+	tab_row.add_theme_constant_override("separation", 8)
 	vbox.add_child(tab_row)
 	_tab_btns.clear()
 	_tab_pages.clear()
-	var tab_titles: Array[String] = ["1. MI COCHE", "2. PISTA Y MODO", "3. MULTIJUGADOR"]
-	for tbi in range(3):
+	var tab_titles: Array[String] = ["AUTOS", "TUNING", "PISTAS", "MODO", "TIENDA"]
+	for tbi in range(5):
 		var tb := Button.new()
 		tb.text = tab_titles[tbi]
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -628,8 +1053,10 @@ func _build_garage_login() -> void:
 	rev_btn.pressed.connect(func(): emit_signal("showroom_rev_requested"))
 	car_hdr_row.add_child(rev_btn)
 
-	var car_row := HBoxContainer.new()
-	car_row.add_theme_constant_override("separation", 12)
+	var car_row := GridContainer.new()
+	car_row.columns = 2
+	car_row.add_theme_constant_override("h_separation", 10)
+	car_row.add_theme_constant_override("v_separation", 10)
 	page_veh.add_child(car_row)
 	_car_btns.clear()
 	for ci in range(CAR_SPECS.size()):
@@ -645,6 +1072,7 @@ func _build_garage_login() -> void:
 			selected_car = idx_c
 			_highlight_group(_car_btns, idx_c)
 			_update_car_stats_label()
+			_refresh_car_ownership_ui()
 			emit_signal("car_preview_changed", idx_c)
 		)
 		car_row.add_child(cbtn)
@@ -654,6 +1082,47 @@ func _build_garage_login() -> void:
 	_car_stats_lbl.add_theme_font_size_override("font_size", 18)
 	_car_stats_lbl.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
 	page_veh.add_child(_car_stats_lbl)
+
+	_car_status_lbl = Label.new()
+	_car_status_lbl.add_theme_font_override("font", AAAType.get_bold_font())
+	_car_status_lbl.add_theme_font_size_override("font_size", 18)
+	_car_status_lbl.add_theme_color_override("font_color", Color(0.32, 0.94, 0.56))
+	page_veh.add_child(_car_status_lbl)
+
+	_car_unlock_row = HBoxContainer.new()
+	_car_unlock_row.add_theme_constant_override("separation", 12)
+	_car_unlock_row.visible = false
+	page_veh.add_child(_car_unlock_row)
+
+	_car_buy_cash_btn = Button.new()
+	_car_buy_cash_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_car_buy_cash_btn.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.12, 0.44, 0.22, 1.0), Color(0.30, 0.96, 0.54, 1.0), 3))
+	_car_buy_cash_btn.pressed.connect(func(): _unlock_selected_car(false))
+	_car_unlock_row.add_child(_car_buy_cash_btn)
+
+	_car_buy_gold_btn = Button.new()
+	_car_buy_gold_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_car_buy_gold_btn.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.56, 0.36, 0.06, 1.0), Color(1.0, 0.84, 0.24, 1.0), 3))
+	_car_buy_gold_btn.pressed.connect(func(): _unlock_selected_car(true))
+	_car_unlock_row.add_child(_car_buy_gold_btn)
+
+	_car_repair_row = HBoxContainer.new()
+	_car_repair_row.add_theme_constant_override("separation", 12)
+	_car_repair_row.visible = false
+	page_veh.add_child(_car_repair_row)
+
+	_car_repair_cash_btn = Button.new()
+	_car_repair_cash_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_car_repair_cash_btn.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.12, 0.38, 0.52, 1.0), Color(0.28, 0.88, 1.0, 1.0), 3))
+	_car_repair_cash_btn.pressed.connect(func(): _repair_selected_car(false))
+	_car_repair_row.add_child(_car_repair_cash_btn)
+
+	_car_repair_ad_btn = Button.new()
+	_car_repair_ad_btn.text = "REPARAR GRATIS (VER ANUNCIO)"
+	_car_repair_ad_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_car_repair_ad_btn.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.68, 0.44, 0.06, 1.0), Color(1.0, 0.84, 0.24, 1.0), 3))
+	_car_repair_ad_btn.pressed.connect(func(): _start_rewarded_ad("free_workshop_repair", "REPARACIÓN 100% GRATIS"))
+	_car_repair_row.add_child(_car_repair_ad_btn)
 
 	var stat_grid := GridContainer.new()
 	stat_grid.columns = 2
@@ -665,16 +1134,26 @@ func _build_garage_login() -> void:
 	_stat_drf_bar = _add_stat_row(stat_grid, "MANEJO", Color(0.32, 0.84, 1.0))
 	_update_car_stats_label()
 
+	# ==================== TAB 1: TUNING & PERSONALIZACIÓN (SEPARADO!) ====================
+	var page_tune := VBoxContainer.new()
+	page_tune.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page_tune.add_theme_constant_override("separation", 14)
+	page_tune.visible = false
+	scroll_host.add_child(page_tune)
+	_tab_pages.append(page_tune)
+
 	var paint_lbl := Label.new()
 	paint_lbl.text = "COLOR DE PINTURA"
 	paint_lbl.add_theme_font_override("font", AAAType.get_bold_font())
 	paint_lbl.add_theme_font_size_override("font_size", 20)
 	paint_lbl.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
-	page_veh.add_child(paint_lbl)
+	page_tune.add_child(paint_lbl)
 
-	var paint_row := HBoxContainer.new()
-	paint_row.add_theme_constant_override("separation", 10)
-	page_veh.add_child(paint_row)
+	var paint_row := GridContainer.new()
+	paint_row.columns = 3
+	paint_row.add_theme_constant_override("h_separation", 8)
+	paint_row.add_theme_constant_override("v_separation", 8)
+	page_tune.add_child(paint_row)
 	for opt in PAINT_OPTIONS:
 		var p_name: String = opt[0]
 		var p_col: Color = opt[1]
@@ -698,11 +1177,13 @@ func _build_garage_login() -> void:
 	fin_lbl.add_theme_font_override("font", AAAType.get_bold_font())
 	fin_lbl.add_theme_font_size_override("font_size", 20)
 	fin_lbl.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
-	page_veh.add_child(fin_lbl)
+	page_tune.add_child(fin_lbl)
 
-	var fin_row := HBoxContainer.new()
-	fin_row.add_theme_constant_override("separation", 10)
-	page_veh.add_child(fin_row)
+	var fin_row := GridContainer.new()
+	fin_row.columns = 2
+	fin_row.add_theme_constant_override("h_separation", 8)
+	fin_row.add_theme_constant_override("v_separation", 8)
+	page_tune.add_child(fin_row)
 	_finish_btns.clear()
 	var fin_names: Array[String] = ["ESTÁNDAR", "CROMO", "CAMALEÓN", "CARBONO"]
 	for fi in range(4):
@@ -737,18 +1218,20 @@ func _build_garage_login() -> void:
 			_style_subtle_button(_wing_btn)
 		emit_signal("gt3_wing_preview_changed", selected_wing)
 	)
-	page_veh.add_child(_wing_btn)
+	page_tune.add_child(_wing_btn)
 
 	var ug_lbl := Label.new()
 	ug_lbl.text = "PINZAS DE FRENO Y NEÓN"
 	ug_lbl.add_theme_font_override("font", AAAType.get_bold_font())
 	ug_lbl.add_theme_font_size_override("font_size", 20)
 	ug_lbl.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
-	page_veh.add_child(ug_lbl)
+	page_tune.add_child(ug_lbl)
 
-	var ug_row := HBoxContainer.new()
-	ug_row.add_theme_constant_override("separation", 6)
-	page_veh.add_child(ug_row)
+	var ug_row := GridContainer.new()
+	ug_row.columns = 3
+	ug_row.add_theme_constant_override("h_separation", 8)
+	ug_row.add_theme_constant_override("v_separation", 8)
+	page_tune.add_child(ug_row)
 	for uopt in CALIPER_OPTIONS:
 		var u_name: String = uopt[0]
 		var u_col: Color = uopt[1]
@@ -764,7 +1247,7 @@ func _build_garage_login() -> void:
 		)
 		ug_row.add_child(ubtn)
 
-	page_veh.add_child(HSeparator.new())
+	page_tune.add_child(HSeparator.new())
 
 	# Persistent Garage Tuning Shop ($ Upgrades saved to disk!)
 	_load_tuning()
@@ -772,11 +1255,11 @@ func _build_garage_login() -> void:
 	_bank_lbl.text = "TUNING DE RENDIMIENTO  ·  SALDO: $%d" % bank_cash
 	_bank_lbl.add_theme_font_size_override("font_size", 10)
 	_bank_lbl.add_theme_color_override("font_color", Color(0.95, 0.80, 0.24))
-	page_veh.add_child(_bank_lbl)
+	page_tune.add_child(_bank_lbl)
 
 	var tune_row := HBoxContainer.new()
 	tune_row.add_theme_constant_override("separation", 6)
-	page_veh.add_child(tune_row)
+	page_tune.add_child(tune_row)
 	_tune_btns.clear()
 	for ti in range(3):
 		var tb := Button.new()
@@ -792,20 +1275,20 @@ func _build_garage_login() -> void:
 	# Engineering GP / GT3 Vehicle Setup (Gears / Suspension / Downforce)
 	_load_eng_setup()
 	var eng_hdr := Label.new()
-	eng_hdr.text = "SETUP DE INGENIERÍA (GP / GT3)"
+	eng_hdr.text = "AJUSTES DE CONDUCCIÓN (DESLIZA A TU GUSTO)"
 	eng_hdr.add_theme_font_size_override("font_size", 10)
 	eng_hdr.add_theme_color_override("font_color", Color(0.32, 0.90, 1.0))
-	page_veh.add_child(eng_hdr)
+	page_tune.add_child(eng_hdr)
 
 	var setup_defs: Array = [
-		["CAJA DE CAMBIOS (ACEL <-> PUNTA)", setup_gears, 0],
-		["SUSPENSIÓN (DRIFT <-> CIRCUITO)", setup_susp, 1],
-		["CARGA AERO (RECTA <-> CURVA)", setup_aero, 2],
+		["ACELERACIÓN <-> VELOCIDAD", setup_gears, 0],
+		["DERRAPE <-> AGARRE", setup_susp, 1],
+		["RECTAS <-> CURVAS", setup_aero, 2],
 	]
 	for sd in setup_defs:
 		var s_row := HBoxContainer.new()
 		s_row.add_theme_constant_override("separation", 6)
-		page_veh.add_child(s_row)
+		page_tune.add_child(s_row)
 		var s_lbl := Label.new()
 		s_lbl.text = str(sd[0])
 		s_lbl.custom_minimum_size = Vector2(205, 0)
@@ -825,51 +1308,176 @@ func _build_garage_login() -> void:
 		)
 		s_row.add_child(sl)
 
-	# ==================== TAB 1: CARRERA & CIRCUITO ====================
-	var page_race := VBoxContainer.new()
-	page_race.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	page_race.add_theme_constant_override("separation", 8)
-	scroll_host.add_child(page_race)
-	_tab_pages.append(page_race)
+	# ==================== TAB 2: PISTAS (SEPARADO!) ====================
+	var page_tracks := VBoxContainer.new()
+	page_tracks.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page_tracks.add_theme_constant_override("separation", 14)
+	page_tracks.visible = false
+	scroll_host.add_child(page_tracks)
+	_tab_pages.append(page_tracks)
 
 	var trk_lbl := Label.new()
-	trk_lbl.text = "CIRCUITO URBANO (CALLES FAMOSAS)"
+	trk_lbl.text = "ELIGE EN QUÉ PISTA CORRER (27 CIRCUITOS ÚNICOS · MAPA EN VIVO)"
 	trk_lbl.add_theme_font_size_override("font_size", 10)
-	trk_lbl.add_theme_color_override("font_color", Color(0.60, 0.64, 0.70))
-	page_race.add_child(trk_lbl)
+	trk_lbl.add_theme_color_override("font_color", Color(0.32, 0.90, 1.0))
+	page_tracks.add_child(trk_lbl)
 
-	var trk_row := HBoxContainer.new()
-	trk_row.add_theme_constant_override("separation", 6)
-	page_race.add_child(trk_row)
+	# Visual Live 2D Circuit Map Preview (draws the exact silhouette of the selected track!)
+	_garage_map_canvas = Control.new()
+	_garage_map_canvas.custom_minimum_size = Vector2(0, 132)
+	_garage_map_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_garage_map_canvas.draw.connect(_draw_garage_map_preview)
+	page_tracks.add_child(_garage_map_canvas)
+
+	var trk_row := GridContainer.new()
+	trk_row.columns = 2
+	trk_row.add_theme_constant_override("h_separation", 8)
+	trk_row.add_theme_constant_override("v_separation", 8)
+	page_tracks.add_child(trk_row)
 	_trk_btns.clear()
-	var trk_names: Array[String] = ["COSTA DORADA · AVENIDA", "NEO DISTRITO · AUTOPISTA", "RIVIERA · CIRCUITO GP"]
-	for ti in range(3):
+	var trk_names: Array[String] = [
+		"1. COSTA DORADA",
+		"2. NEO DISTRITO",
+		"3. RIVIERA GP",
+		"4. CANYON RALLY",
+		"5. MONTE APEX",
+		"6. VOLCÁN INFERNO",
+		"7. SAHARA DUNAS",
+		"8. SELVA ESMERALDA",
+		"9. HYPER OVAL",
+		"10. GLACIAR ÁRTICO",
+		"11. MONZA VELOCIDAD",
+		"12. CAÑÓN NOCTURNO",
+		"13. PUERTO INDUSTRIAL",
+		"14. VALLE DE SAKURA",
+		"15. CIUDAD CYBER 2099",
+		"16. BOSQUE ROJO",
+		"17. SALAR DE UYUNI",
+		"18. ACANTILADO AZUL",
+		"19. CIRCUITO FÉNIX",
+		"20. TUNDRA BOREAL",
+		"21. PIRÁMIDES GIZA",
+		"22. ISLA ESMERALDA",
+		"23. AUTOPISTA SOLAR",
+		"24. CUMBRE TITANIO",
+		"25. APEX FINALE GP",
+		"26. AMAZONAS SELVA",
+		"27. TEMPLO MAYA SELVA",
+	]
+	var trk_descs: Array[String] = [
+		"1. COSTA DORADA: Boulevard costero rápido frente al mar (Miami soleado · Asfalto).",
+		"2. NEO DISTRITO: Ciudad de noche con curvas de 90° bajo lluvia y neón (Tokio).",
+		"3. RIVIERA GP: Circuito técnico de Fórmula 1 con curvas en S y horquillas.",
+		"4. CANYON RALLY: Pista 100% de tierra roja y cañones del desierto (Sin edificios).",
+		"5. MONTE APEX: Puerto de montaña nevada con subida extrema de +36m.",
+		"6. VOLCÁN INFERNO: Cráter volcánico en L sobre ceniza y lava.",
+		"7. SAHARA DUNAS: Rally extremo en arena dorada con doble bucle y dunas altas.",
+		"8. SELVA ESMERALDA: Slalom continuo en S dentro de una jungla tropical.",
+		"9. HYPER OVAL: Súper óvalo de estadio para correr a más de 400 km/h.",
+		"10. GLACIAR ÁRTICO: Circuito polar en estrella sobre hielo puro para drift.",
+		"11. MONZA VELOCIDAD: Templo de la velocidad con rectas gigantes y parabólica.",
+		"12. CAÑÓN NOCTURNO: Desfiladero oscuro de tierra roja en zig-zag técnico.",
+		"13. PUERTO INDUSTRIAL: Laberinto portuario antihorario de horquillas 90°.",
+		"14. VALLE DE SAKURA: Paso japonés de montaña (+32m) con curvas fluidas.",
+		"15. CIUDAD CYBER 2099: Metrópolis futurista en doble H con chicanas neón.",
+		"16. BOSQUE ROJO: Sendero otoñal de grava rápida entre secuoyas.",
+		"17. SALAR DE UYUNI: Planicie blanca infinita de altísima velocidad (2,050m).",
+		"18. ACANTILADO AZUL: Cornisa costera extrema a +42m sobre el océano.",
+		"19. CIRCUITO FÉNIX: Circuito técnico del desierto con doble horquilla.",
+		"20. TUNDRA BOREAL: Rally nórdico de nieve y grava helada.",
+		"21. PIRÁMIDES GIZA: Triángulo monumental de arena dorada del desierto.",
+		"22. ISLA ESMERALDA: Perímetro costero de isla tropical volcánica.",
+		"23. AUTOPISTA SOLAR: Reloj de arena de ultra-velocidad (2,080m).",
+		"24. CUMBRE TITANIO: Escalada alpina extrema hasta +48 metros de altura.",
+		"25. APEX FINALE GP: Gran circuito maestro de campeonato (2,150m).",
+		"26. AMAZONAS SELVA: Sendero serpenteante de tierra húmeda y barro en selva densa.",
+		"27. TEMPLO MAYA SELVA: Circuito elevado de piedra musgosa entre selva y acantilados (+30m).",
+	]
+	for ti in range(27):
 		var tbtn := Button.new()
 		tbtn.text = trk_names[ti]
 		tbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tbtn.custom_minimum_size = Vector2(0, 32)
+		tbtn.custom_minimum_size = Vector2(0, 56)
 		_style_subtle_button(tbtn)
 		var ti_copy: int = ti
 		tbtn.pressed.connect(func():
 			selected_track = ti_copy
 			_highlight_group(_trk_btns, ti_copy)
+			if _track_desc_lbl:
+				_track_desc_lbl.text = trk_descs[ti_copy % trk_descs.size()]
+			_refresh_start_cta()
 			emit_signal("track_preview_changed", ti_copy)
 		)
 		trk_row.add_child(tbtn)
 		_trk_btns.append(tbtn)
+
+	_track_desc_lbl = Label.new()
+	_track_desc_lbl.text = trk_descs[0]
+	_track_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_track_desc_lbl.add_theme_font_override("font", AAAType.get_bold_font())
+	_track_desc_lbl.add_theme_font_size_override("font_size", 14)
+	_track_desc_lbl.add_theme_color_override("font_color", Color(0.42, 0.92, 1.0))
+	page_tracks.add_child(_track_desc_lbl)
 	_refresh_track_medals_ui()
 
+	var w_lbl := Label.new()
+	w_lbl.text = "CLIMA DE LA CARRERA (OPCIONAL)"
+	w_lbl.add_theme_font_size_override("font_size", 10)
+	w_lbl.add_theme_color_override("font_color", Color(0.60, 0.64, 0.70))
+	page_tracks.add_child(w_lbl)
+
+	var w_row := GridContainer.new()
+	w_row.columns = 3
+	w_row.add_theme_constant_override("h_separation", 8)
+	w_row.add_theme_constant_override("v_separation", 8)
+	page_tracks.add_child(w_row)
+	_weather_btns.clear()
+	var w_names: Array[String] = ["CLIMA DE PISTA", "ATARDECER", "SOLEADO", "LLUVIA", "CAMBIANTE"]
+	for wi in range(5):
+		var w_btn := Button.new()
+		w_btn.text = w_names[wi]
+		w_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		w_btn.custom_minimum_size = Vector2(0, 52)
+		_style_subtle_button(w_btn)
+		var idx_copy: int = wi
+		w_btn.pressed.connect(func():
+			selected_weather = idx_copy
+			_highlight_group(_weather_btns, idx_copy)
+			emit_signal("weather_preview_changed", idx_copy)
+		)
+		w_row.add_child(w_btn)
+		_weather_btns.append(w_btn)
+
+	# ==================== TAB 3: MODO DE CARRERA (SEPARADO!) ====================
+	var page_race := VBoxContainer.new()
+	page_race.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page_race.add_theme_constant_override("separation", 14)
+	page_race.visible = false
+	scroll_host.add_child(page_race)
+	_tab_pages.append(page_race)
+
 	var mode_lbl := Label.new()
-	mode_lbl.text = "MODO DE COMPETICIÓN (8 DISCIPLINAS)"
+	mode_lbl.text = "ELIGE CÓMO QUIERES JUGAR (PULSA UNO PARA VER QUÉ ES)"
 	mode_lbl.add_theme_font_size_override("font_size", 10)
 	mode_lbl.add_theme_color_override("font_color", Color(0.60, 0.64, 0.70))
 	page_race.add_child(mode_lbl)
 
-	var mode_row := HBoxContainer.new()
-	mode_row.add_theme_constant_override("separation", 2)
+	var mode_row := GridContainer.new()
+	mode_row.columns = 2
+	mode_row.add_theme_constant_override("h_separation", 8)
+	mode_row.add_theme_constant_override("v_separation", 8)
 	page_race.add_child(mode_row)
 	_mode_btns.clear()
-	var mode_names: Array[String] = ["GP", "RELOJ", "DRIFT", "FUGA", "JEFE", "COPA", "2P", "RETO"]
+	var mode_names: Array[String] = [
+		"CARRERA NORMAL",
+		"CONTRARRELOJ",
+		"MODO DRIFT",
+		"PERSECUCIÓN POLICIAL",
+		"DUELO CONTRA JEFE",
+		"COPA 3 PISTAS",
+		"2 JUGADORES (PC)",
+		"RETO 45 SEGUNDOS",
+	]
 	for mi in range(8):
 		var m_btn := Button.new()
 		m_btn.text = mode_names[mi]
@@ -916,41 +1524,16 @@ func _build_garage_login() -> void:
 	_mode_desc_lbl.add_theme_color_override("font_color", Color(0.34, 0.90, 1.0))
 	page_race.add_child(_mode_desc_lbl)
 
-	var w_lbl := Label.new()
-	w_lbl.text = "CLIMA Y AMBIENTACIÓN"
-	w_lbl.add_theme_font_size_override("font_size", 10)
-	w_lbl.add_theme_color_override("font_color", Color(0.60, 0.64, 0.70))
-	page_race.add_child(w_lbl)
-
-	var w_row := HBoxContainer.new()
-	w_row.add_theme_constant_override("separation", 4)
-	page_race.add_child(w_row)
-	_weather_btns.clear()
-	var w_names: Array[String] = ["CREPÚSCULO", "OCASO", "DÍA", "LLUVIA", "DINÁMICO"]
-	for wi in range(5):
-		var w_btn := Button.new()
-		w_btn.text = w_names[wi]
-		w_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		w_btn.custom_minimum_size = Vector2(0, 30)
-		w_btn.add_theme_font_size_override("font_size", 9)
-		_style_subtle_button(w_btn)
-		var idx_copy: int = wi
-		w_btn.pressed.connect(func():
-			selected_weather = idx_copy
-			_highlight_group(_weather_btns, idx_copy)
-			emit_signal("weather_preview_changed", idx_copy)
-		)
-		w_row.add_child(w_btn)
-		_weather_btns.append(w_btn)
-
 	var dl_lbl := Label.new()
 	dl_lbl.text = "DIFICULTAD IA Y NÚMERO DE VUELTAS"
 	dl_lbl.add_theme_font_size_override("font_size", 10)
 	dl_lbl.add_theme_color_override("font_color", Color(0.60, 0.64, 0.70))
 	page_race.add_child(dl_lbl)
 
-	var cfg_row := HBoxContainer.new()
-	cfg_row.add_theme_constant_override("separation", 6)
+	var cfg_row := GridContainer.new()
+	cfg_row.columns = 3
+	cfg_row.add_theme_constant_override("h_separation", 8)
+	cfg_row.add_theme_constant_override("v_separation", 8)
 	page_race.add_child(cfg_row)
 	_diff_btns.clear()
 	var diff_names: Array[String] = ["FÁCIL", "NORMAL", "PRO"]
@@ -974,8 +1557,9 @@ func _build_garage_login() -> void:
 	for li in range(lap_vals.size()):
 		var lv: int = lap_vals[li]
 		var l_btn := Button.new()
-		l_btn.text = "%dV" % lv
-		l_btn.custom_minimum_size = Vector2(44, 30)
+		l_btn.text = "%d VUELTAS" % lv
+		l_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l_btn.custom_minimum_size = Vector2(0, 30)
 		_style_subtle_button(l_btn)
 		var lv_copy: int = lv
 		var li_copy: int = li
@@ -987,15 +1571,21 @@ func _build_garage_login() -> void:
 		cfg_row.add_child(l_btn)
 		_lap_btns.append(l_btn)
 
-	# ==================== TAB 2: ONLINE / INFO / PERFIL DEMO ====================
+	# ==================== TAB 4: TIENDA VIP, CONCESIONARIO Y ONLINE ====================
+	var page_vip := VBoxContainer.new()
+	page_vip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page_vip.add_theme_constant_override("separation", 14)
+	page_vip.visible = false
+	scroll_host.add_child(page_vip)
+	_tab_pages.append(page_vip)
+
 	var page_info := VBoxContainer.new()
 	page_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	page_info.add_theme_constant_override("separation", 8)
-	scroll_host.add_child(page_info)
-	_tab_pages.append(page_info)
+	page_info.add_theme_constant_override("separation", 10)
+	page_vip.add_child(page_info)
 
 	var net_lbl := Label.new()
-	net_lbl.text = "MULTIJUGADOR ONLINE LAN / INTERNET (INICIO SINCRONIZADO RPC)"
+	net_lbl.text = "JUGAR CON AMIGOS EN RED LOCAL (MISMO WIFI)"
 	net_lbl.add_theme_font_size_override("font_size", 10)
 	net_lbl.add_theme_color_override("font_color", Color(0.60, 0.64, 0.70))
 	page_info.add_child(net_lbl)
@@ -1089,6 +1679,99 @@ func _build_garage_login() -> void:
 	_lb_label.add_theme_color_override("font_color", Color(0.86, 0.88, 0.92))
 	page_info.add_child(_lb_label)
 
+	page_vip.add_child(HSeparator.new())
+	page_vip.move_child(page_info, -1)
+
+	_vip_wallet_lbl = Label.new()
+	_vip_wallet_lbl.text = "TU SALDO: $%d   |   %d ORO" % [bank_cash, gold_coins]
+	_vip_wallet_lbl.add_theme_font_override("font", AAAType.get_bold_font())
+	_vip_wallet_lbl.add_theme_color_override("font_color", Color(1.0, 0.84, 0.24))
+	page_vip.add_child(_vip_wallet_lbl)
+
+	_daily_reward_btn = Button.new()
+	_daily_reward_btn.text = "REGALO DIARIO GRATIS (+$2,000 y +8 ORO)"
+	_daily_reward_btn.add_theme_font_override("font", AAAType.get_bold_font())
+	_daily_reward_btn.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.68, 0.44, 0.06, 1.0), Color(1.0, 0.84, 0.24, 1.0), 3))
+	_daily_reward_btn.pressed.connect(_claim_daily_reward)
+	page_vip.add_child(_daily_reward_btn)
+
+	# Subasta de Autos Usados (Compra barato -> Repara -> Revende con ganancia!)
+	var auc_hdr := Label.new()
+	auc_hdr.text = "COMPRA Y VENTA DE AUTOS USADOS (GANA DINERO EXTRA)"
+	auc_hdr.add_theme_color_override("font_color", Color(0.32, 0.90, 1.0))
+	page_vip.add_child(auc_hdr)
+
+	_used_car_lbl = Label.new()
+	_used_car_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_used_car_lbl.add_theme_color_override("font_color", Color(0.90, 0.94, 0.98))
+	page_vip.add_child(_used_car_lbl)
+
+	var auc_row := HBoxContainer.new()
+	auc_row.add_theme_constant_override("separation", 12)
+	page_vip.add_child(auc_row)
+
+	_used_car_buy_btn = Button.new()
+	_used_car_buy_btn.text = "COMPRAR AUTO USADO"
+	_used_car_buy_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_used_car_buy_btn.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.10, 0.34, 0.48, 1.0), Color(0.28, 0.88, 1.0, 1.0), 3))
+	_used_car_buy_btn.pressed.connect(_on_buy_used_car)
+	auc_row.add_child(_used_car_buy_btn)
+
+	_used_car_flip_btn = Button.new()
+	_used_car_flip_btn.text = "REPARAR Y REVENDER"
+	_used_car_flip_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_used_car_flip_btn.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.12, 0.46, 0.24, 1.0), Color(0.30, 0.96, 0.52, 1.0), 3))
+	_used_car_flip_btn.pressed.connect(_on_flip_used_car)
+	auc_row.add_child(_used_car_flip_btn)
+
+	# Anuncios Recompensados (AdMob)
+	var ad_hdr := Label.new()
+	ad_hdr.text = "GANA DINERO U ORO GRATIS VIENDO UN ANUNCIO"
+	ad_hdr.add_theme_color_override("font_color", Color(0.32, 0.96, 0.56))
+	page_vip.add_child(ad_hdr)
+
+	var ad_row := HBoxContainer.new()
+	ad_row.add_theme_constant_override("separation", 12)
+	page_vip.add_child(ad_row)
+
+	var ad_cash_btn := Button.new()
+	ad_cash_btn.text = "VER ANUNCIO: +$2,500"
+	ad_cash_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ad_cash_btn.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.12, 0.42, 0.22, 1.0), Color(0.30, 0.96, 0.54, 1.0), 3))
+	ad_cash_btn.pressed.connect(func(): _start_rewarded_ad("store_cash", "+$2,500 CASH"))
+	ad_row.add_child(ad_cash_btn)
+
+	var ad_gold_btn := Button.new()
+	ad_gold_btn.text = "VER ANUNCIO: +15 ORO"
+	ad_gold_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ad_gold_btn.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.46, 0.30, 0.06, 1.0), Color(1.0, 0.84, 0.24, 1.0), 3))
+	ad_gold_btn.pressed.connect(func(): _start_rewarded_ad("store_gold", "+15 ORO"))
+	ad_row.add_child(ad_gold_btn)
+
+	# Compras In-App (Google Play Billing)
+	var iap_hdr := Label.new()
+	iap_hdr.text = "PAQUETES VIP DE LA TIENDA"
+	iap_hdr.add_theme_color_override("font_color", Color(0.84, 0.58, 1.0))
+	page_vip.add_child(iap_hdr)
+
+	var iap_items: Array = [
+		["remove_ads", "QUITAR ANUNCIOS ($2.99) + $5,000 + 10 ORO"],
+		["gold_60",    "PAQUETE 60 ORO ($1.99) + $4,000"],
+		["gold_250",   "COFRE 250 ORO ($6.99) + $25,000"],
+		["vip_pass",   "PASE VIP +50% GANANCIAS ($4.99) · +80 ◆"],
+	]
+	for item in iap_items:
+		var pid: String = item[0]
+		var ib := Button.new()
+		ib.text = item[1]
+		ib.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.16, 0.10, 0.28, 1.0), Color(0.72, 0.44, 1.0, 1.0), 3))
+		ib.pressed.connect(func(): _buy_iap_pack(pid))
+		page_vip.add_child(ib)
+
+	_roll_used_car_offer()
+	_refresh_vip_ui()
+	page_vip.move_child(page_info, -1)
+
 	# Pinned Bottom CTA Button (GIANT, unmistakable on PC & Mobile!)
 	_start_cta_btn = Button.new()
 	_start_cta_btn.text = "INICIAR GRAN PREMIO  ·  3V · NORMAL"
@@ -1098,14 +1781,23 @@ func _build_garage_login() -> void:
 	_start_cta_btn.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.84, 0.12, 0.14, 1.0), Color(0.96, 0.28, 0.28, 1.0)))
 	_start_cta_btn.add_theme_stylebox_override("hover", _make_pro_button_style(Color(0.96, 0.18, 0.18, 1.0), Color(1.0, 0.42, 0.42, 1.0)))
 	_start_cta_btn.pressed.connect(func():
+		if not _is_car_unlocked(selected_car):
+			_select_garage_tab(0)
+			_refresh_car_ownership_ui()
+			return
+		_garage_hidden_for_3d = false
 		_garage_panel.visible = false
+		if _garage_hide_btn:
+			_garage_hide_btn.visible = false
+			_garage_hide_btn.text = "VER 3D"
 		_hud_root.visible = true
 		emit_signal("race_started", driver_name, selected_paint, selected_underglow, selected_weather, selected_car, selected_difficulty, selected_laps, selected_track)
 	)
 	vbox.add_child(_start_cta_btn)
 
-	# Escalar masivamente TODAS las letras y botones en las 3 pestañas del Garaje para visibilidad perfecta
+	# Escalar masivamente TODAS las letras y botones en las 4 pestañas del Garaje para visibilidad perfecta
 	_enlarge_garage_ui(_garage_panel, title)
+	_refresh_car_ownership_ui()
 
 	# Activate default highlights
 	_select_garage_tab(0)
@@ -1128,13 +1820,15 @@ func _enlarge_garage_ui(node: Node, title_lbl: Label) -> void:
 			lbl.add_theme_font_size_override("font_size", maxi(cur_sz, 26))
 	elif node is Button:
 		var btn := node as Button
+		btn.clip_text = true
+		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		if btn == _start_cta_btn:
-			btn.custom_minimum_size.y = 92.0
-			btn.add_theme_font_size_override("font_size", 32)
+			btn.custom_minimum_size.y = 86.0
+			btn.add_theme_font_size_override("font_size", 28)
 		else:
-			btn.custom_minimum_size.y = maxf(btn.custom_minimum_size.y, 72.0)
+			btn.custom_minimum_size.y = maxf(btn.custom_minimum_size.y, 64.0)
 			var cur_bsz: int = btn.get_theme_font_size("font_size")
-			btn.add_theme_font_size_override("font_size", maxi(cur_bsz, 24))
+			btn.add_theme_font_size_override("font_size", clampi(maxi(cur_bsz, 20), 18, 22))
 	elif node is LineEdit:
 		var le := node as LineEdit
 		le.custom_minimum_size.y = maxf(le.custom_minimum_size.y, 70.0)
@@ -1168,7 +1862,16 @@ func _refresh_start_cta() -> void:
 		"PANTALLA DIVIDIDA 2P · J1 (WASD + INTRO) vs J2 (FLECHAS + SHIFT) en la misma PC.",
 		chal_descs[selected_challenge % 3]
 	]
-	_start_cta_btn.text = "INICIAR %s  ·  %dV · %s" % [mnames[selected_mode], selected_laps, dnames[selected_difficulty]]
+	var trk_short: Array[String] = [
+		"COSTA DORADA", "NEO DISTRITO", "RIVIERA GP", "CANYON RALLY", "MONTE APEX",
+		"VOLCÁN INFERNO", "SAHARA DUNAS", "SELVA ESMERALDA", "HYPER OVAL", "GLACIAR ÁRTICO",
+		"MONZA", "CAÑÓN NOCTURNO", "PUERTO", "SAKURA", "CYBER 2099",
+		"BOSQUE ROJO", "UYUNI", "ACANTILADO", "FÉNIX", "TUNDRA",
+		"GIZA", "ISLA ESMERALDA", "SOLAR", "CUMBRE +48m", "APEX FINALE",
+		"AMAZONAS", "TEMPLO MAYA",
+	]
+	var t_lbl: String = trk_short[selected_track % 27]
+	_start_cta_btn.text = "INICIAR %s · %s · %dV" % [mnames[selected_mode], t_lbl, selected_laps]
 	if _mode_desc_lbl:
 		_mode_desc_lbl.text = mdescs[selected_mode]
 
@@ -1223,42 +1926,58 @@ func _build_racing_hud() -> void:
 	tl_box.add_theme_constant_override("separation", 2)
 	tl_panel.add_child(tl_box)
 
+	# In-Race Pilot Avatar Logo + Username Badge (visible while racing!)
+	var race_pilot_row := HBoxContainer.new()
+	race_pilot_row.add_theme_constant_override("separation", 8)
+	tl_box.add_child(race_pilot_row)
+
+	_race_avatar = _create_pilot_avatar_badge(42.0)
+	race_pilot_row.add_child(_race_avatar)
+
+	_race_pilot_lbl = Label.new()
+	_race_pilot_lbl.text = "PILOTO-01 · NOVATO GT"
+	_race_pilot_lbl.add_theme_font_override("font", AAAType.get_bold_font())
+	_race_pilot_lbl.add_theme_font_size_override("font_size", 22)
+	_race_pilot_lbl.add_theme_color_override("font_color", Color(0.36, 0.92, 1.0))
+	race_pilot_row.add_child(_race_pilot_lbl)
+
 	var obj_hdr := Label.new()
 	obj_hdr.text = "TELEMETRÍA DE CARRERA"
-	obj_hdr.add_theme_font_size_override("font_size", 10)
-	obj_hdr.add_theme_color_override("font_color", Color(0.65, 0.70, 0.76))
+	obj_hdr.add_theme_font_size_override("font_size", 16)
+	obj_hdr.add_theme_color_override("font_color", Color(0.72, 0.78, 0.84))
 	tl_box.add_child(obj_hdr)
 
 	_time_lbl = Label.new()
 	_time_lbl.text = "TIEMPO  00:00.0"
-	_time_lbl.add_theme_font_size_override("font_size", 15)
+	_time_lbl.add_theme_font_override("font", AAAType.get_bold_font())
+	_time_lbl.add_theme_font_size_override("font_size", 26)
 	_time_lbl.add_theme_color_override("font_color", Color(0.97, 0.98, 0.99))
 	tl_box.add_child(_time_lbl)
 
 	_best_lap_lbl = Label.new()
 	_best_lap_lbl.text = "MEJOR VUELTA  --:--.-"
-	_best_lap_lbl.add_theme_font_size_override("font_size", 11)
-	_best_lap_lbl.add_theme_color_override("font_color", Color(0.68, 0.74, 0.80))
+	_best_lap_lbl.add_theme_font_size_override("font_size", 19)
+	_best_lap_lbl.add_theme_color_override("font_color", Color(0.76, 0.82, 0.88))
 	tl_box.add_child(_best_lap_lbl)
 
 	# Official GP GP Sector Timing Mini-Badges (S1 · S2 · S3)
 	var sec_row := HBoxContainer.new()
-	sec_row.add_theme_constant_override("separation", 10)
+	sec_row.add_theme_constant_override("separation", 12)
 	tl_box.add_child(sec_row)
 	_sector_lbls.clear()
 	for si in range(3):
 		var sl := Label.new()
 		sl.text = "S%d --.-" % (si + 1)
-		sl.add_theme_font_size_override("font_size", 10)
-		sl.add_theme_color_override("font_color", Color(0.52, 0.58, 0.66))
+		sl.add_theme_font_size_override("font_size", 17)
+		sl.add_theme_color_override("font_color", Color(0.68, 0.74, 0.82))
 		sec_row.add_child(sl)
 		_sector_lbls.append(sl)
 
 	# Live Engineering Acceleration Benchmarks (0-100 / 0-200 / 0-300 KM/H!)
 	_accel_bench_lbl = Label.new()
 	_accel_bench_lbl.text = "0-100 --.-s  ·  0-200 --.-s  ·  0-300 --.-s"
-	_accel_bench_lbl.add_theme_font_size_override("font_size", 9)
-	_accel_bench_lbl.add_theme_color_override("font_color", Color(0.56, 0.72, 0.84))
+	_accel_bench_lbl.add_theme_font_size_override("font_size", 15)
+	_accel_bench_lbl.add_theme_color_override("font_color", Color(0.64, 0.80, 0.92))
 	tl_box.add_child(_accel_bench_lbl)
 
 	# Engineering Performance Diagnostics Monitor (Toggle with [F8] for Olympiad Jury!)
@@ -1329,7 +2048,7 @@ func _build_racing_hud() -> void:
 	_mirror_vp.size = Vector2i(240, 60)
 	_mirror_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_mirror_vp.msaa_3d = Viewport.MSAA_DISABLED
-	if OS.has_feature("web"):
+	if OS.has_feature("web") or OS.has_feature("android"):
 		_mirror_panel.visible = false
 	svc.add_child(_mirror_vp)
 
@@ -1396,55 +2115,58 @@ func _build_racing_hud() -> void:
 	h_body.add_theme_color_override("font_color", Color(0.86, 0.90, 0.95))
 	hv.add_child(h_body)
 
-	# Top-Right: Sleek Broadcast Position / Lap / Rep Pill
+	# Top-Right: Sleek Broadcast Position / Lap / Rep Pill (large readable typography for mobile & desktop)
 	var tr_panel := PanelContainer.new()
 	tr_panel.anchor_left = 1.0
 	tr_panel.anchor_right = 1.0
-	tr_panel.offset_left = -390
-	tr_panel.offset_right = -24
-	tr_panel.offset_top = 20
-	tr_panel.offset_bottom = 60
-	var pill_sb := _make_card_style(Color(0.86, 0.12, 0.14, 0.92), 0.74)
-	pill_sb.content_margin_top = 6
-	pill_sb.content_margin_bottom = 6
-	pill_sb.content_margin_left = 16
-	pill_sb.content_margin_right = 16
+	tr_panel.offset_left = -640
+	tr_panel.offset_right = -20
+	tr_panel.offset_top = 18
+	tr_panel.offset_bottom = 78
+	var pill_sb := _make_card_style(Color(0.86, 0.12, 0.14, 0.92), 0.78)
+	pill_sb.content_margin_top = 8
+	pill_sb.content_margin_bottom = 8
+	pill_sb.content_margin_left = 18
+	pill_sb.content_margin_right = 18
 	tr_panel.add_theme_stylebox_override("panel", pill_sb)
 	_hud_root.add_child(tr_panel)
 
 	var tr_row := HBoxContainer.new()
-	tr_row.add_theme_constant_override("separation", 16)
+	tr_row.add_theme_constant_override("separation", 20)
 	tr_panel.add_child(tr_row)
 
 	var cls_lbl := Label.new()
 	cls_lbl.text = "GT3"
 	cls_lbl.add_theme_font_override("font", AAAType.get_title_font())
-	cls_lbl.add_theme_font_size_override("font_size", 17)
-	cls_lbl.add_theme_color_override("font_color", Color(0.88, 0.16, 0.18))
+	cls_lbl.add_theme_font_size_override("font_size", 26)
+	cls_lbl.add_theme_color_override("font_color", Color(0.95, 0.22, 0.24))
 	tr_row.add_child(cls_lbl)
 
 	_pos_lbl = Label.new()
 	_pos_lbl.text = "POS 1 / 4"
-	_pos_lbl.add_theme_font_size_override("font_size", 16)
+	_pos_lbl.add_theme_font_override("font", AAAType.get_bold_font())
+	_pos_lbl.add_theme_font_size_override("font_size", 26)
 	_pos_lbl.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
 	tr_row.add_child(_pos_lbl)
 
 	_lap_lbl = Label.new()
 	_lap_lbl.text = "VUELTA 1/3"
-	_lap_lbl.add_theme_font_size_override("font_size", 14)
-	_lap_lbl.add_theme_color_override("font_color", Color(0.78, 0.82, 0.88))
+	_lap_lbl.add_theme_font_override("font", AAAType.get_bold_font())
+	_lap_lbl.add_theme_font_size_override("font_size", 23)
+	_lap_lbl.add_theme_color_override("font_color", Color(0.88, 0.92, 0.96))
 	tr_row.add_child(_lap_lbl)
 
 	_drift_score_lbl = Label.new()
 	_drift_score_lbl.text = "$0"
-	_drift_score_lbl.add_theme_font_size_override("font_size", 15)
-	_drift_score_lbl.add_theme_color_override("font_color", Color(0.94, 0.96, 0.98))
+	_drift_score_lbl.add_theme_font_override("font", AAAType.get_bold_font())
+	_drift_score_lbl.add_theme_font_size_override("font_size", 24)
+	_drift_score_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.32))
 	tr_row.add_child(_drift_score_lbl)
 
 	_fps_lbl = Label.new()
 	_fps_lbl.text = "60 FPS"
-	_fps_lbl.add_theme_font_size_override("font_size", 11)
-	_fps_lbl.add_theme_color_override("font_color", Color(0.58, 0.64, 0.72))
+	_fps_lbl.add_theme_font_size_override("font_size", 19)
+	_fps_lbl.add_theme_color_override("font_color", Color(0.72, 0.80, 0.88))
 	tr_row.add_child(_fps_lbl)
 
 	# Bottom-Left: Circular GPS Minimap
@@ -1465,33 +2187,33 @@ func _build_racing_hud() -> void:
 	_tech_panel.anchor_right = 0.0
 	_tech_panel.anchor_top = 1.0
 	_tech_panel.anchor_bottom = 1.0
-	_tech_panel.offset_left = 26
-	_tech_panel.offset_right = 236
-	_tech_panel.offset_top = -326
+	_tech_panel.offset_left = 24
+	_tech_panel.offset_right = 310
+	_tech_panel.offset_top = -355
 	_tech_panel.offset_bottom = -263
 	_tech_panel.add_theme_stylebox_override("panel", _make_broadcast_pill(Color(0.86, 0.14, 0.16, 0.90), 0.82))
 	_hud_root.add_child(_tech_panel)
 
 	var tech_v := VBoxContainer.new()
-	tech_v.add_theme_constant_override("separation", 3)
+	tech_v.add_theme_constant_override("separation", 4)
 	_tech_panel.add_child(tech_v)
 
 	_tech_f_lbl = Label.new()
 	_tech_f_lbl.text = "F  ·  ONDA DE CHOQUE  |  LISTA"
-	_tech_f_lbl.add_theme_font_size_override("font_size", 9)
-	_tech_f_lbl.add_theme_color_override("font_color", Color(0.84, 0.90, 0.96))
+	_tech_f_lbl.add_theme_font_size_override("font_size", 15)
+	_tech_f_lbl.add_theme_color_override("font_color", Color(0.88, 0.94, 1.0))
 	tech_v.add_child(_tech_f_lbl)
 
 	_tech_x_lbl = Label.new()
 	_tech_x_lbl.text = "X  ·  CAMPO ESF  |  LISTO"
-	_tech_x_lbl.add_theme_font_size_override("font_size", 9)
-	_tech_x_lbl.add_theme_color_override("font_color", Color(0.76, 0.84, 0.92))
+	_tech_x_lbl.add_theme_font_size_override("font_size", 15)
+	_tech_x_lbl.add_theme_color_override("font_color", Color(0.82, 0.90, 0.96))
 	tech_v.add_child(_tech_x_lbl)
 
 	_sp_risk_lbl = Label.new()
 	_sp_risk_lbl.text = "SPEEDPOINTS  $0  ·  x1"
-	_sp_risk_lbl.add_theme_font_size_override("font_size", 9)
-	_sp_risk_lbl.add_theme_color_override("font_color", Color(0.92, 0.78, 0.30))
+	_sp_risk_lbl.add_theme_font_size_override("font_size", 15)
+	_sp_risk_lbl.add_theme_color_override("font_color", Color(0.96, 0.84, 0.34))
 	tech_v.add_child(_sp_risk_lbl)
 
 	# Bottom-Right: Tachometer + Boost Wing + Steering/Pedals
@@ -1506,24 +2228,25 @@ func _build_racing_hud() -> void:
 	_tacho.offset_bottom = -16
 	_hud_root.add_child(_tacho)
 
-	# Bottom-Center: Minimalist Broadcast NITRO & SPEEDBREAKER Capsule
+	# Bottom-Center: Minimalist Broadcast NITRO & SPEEDBREAKER Capsule (large & readable on phones!)
 	var n_card := PanelContainer.new()
-	n_card.anchor_left = 0.38
-	n_card.anchor_right = 0.62
-	n_card.anchor_top = 0.892
-	n_card.anchor_bottom = 0.974
-	n_card.add_theme_stylebox_override("panel", _make_broadcast_pill(Color(0.24, 0.76, 0.96, 0.88), 0.78))
+	n_card.anchor_left = 0.35
+	n_card.anchor_right = 0.65
+	n_card.anchor_top = 0.865
+	n_card.anchor_bottom = 0.978
+	n_card.add_theme_stylebox_override("panel", _make_broadcast_pill(Color(0.24, 0.76, 0.96, 0.88), 0.82))
 	_hud_root.add_child(n_card)
 
 	var n_box := VBoxContainer.new()
-	n_box.add_theme_constant_override("separation", 4)
+	n_box.add_theme_constant_override("separation", 6)
 	n_card.add_child(n_box)
 
 	_nitro_status_lbl = Label.new()
 	_nitro_status_lbl.text = "NITRO  100%   |   [INTRO]"
 	_nitro_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_nitro_status_lbl.add_theme_font_size_override("font_size", 10)
-	_nitro_status_lbl.add_theme_color_override("font_color", Color(0.90, 0.94, 0.98))
+	_nitro_status_lbl.add_theme_font_override("font", AAAType.get_bold_font())
+	_nitro_status_lbl.add_theme_font_size_override("font_size", 20)
+	_nitro_status_lbl.add_theme_color_override("font_color", Color(0.94, 0.97, 1.0))
 	n_box.add_child(_nitro_status_lbl)
 
 	_nitro_bar = ProgressBar.new()
@@ -1531,7 +2254,7 @@ func _build_racing_hud() -> void:
 	_nitro_bar.max_value = 100.0
 	_nitro_bar.value = 100.0
 	_nitro_bar.show_percentage = false
-	_nitro_bar.custom_minimum_size = Vector2(0, 6)
+	_nitro_bar.custom_minimum_size = Vector2(0, 14)
 	_nitro_bar.add_theme_stylebox_override("background", _make_pro_button_style(Color(0.08, 0.10, 0.14, 0.90), Color(0.24, 0.28, 0.34, 0.50)))
 	var nb_fill := StyleBoxFlat.new()
 	nb_fill.bg_color = Color(0.22, 0.78, 0.98, 0.96)
@@ -1895,6 +2618,17 @@ func _build_countdown_and_finish() -> void:
 	)
 	fv.add_child(_next_cup_btn)
 
+	_double_ad_btn = Button.new()
+	_double_ad_btn.text = "DUPLICAR GANANCIA x2 (VER ANUNCIO)"
+	_double_ad_btn.custom_minimum_size = Vector2(0, 74)
+	_double_ad_btn.add_theme_font_override("font", AAAType.get_title_font())
+	_double_ad_btn.add_theme_font_size_override("font_size", 26)
+	_double_ad_btn.add_theme_stylebox_override("normal", _make_pro_button_style(Color(0.68, 0.44, 0.06, 1.0), Color(1.0, 0.84, 0.24, 1.0), 3))
+	_double_ad_btn.pressed.connect(func():
+		_start_rewarded_ad("double_finish_cash", "DUPLICAR PREMIO x2")
+	)
+	fv.add_child(_double_ad_btn)
+
 	var fin_extra_row := HBoxContainer.new()
 	fin_extra_row.add_theme_constant_override("separation", 14)
 	fv.add_child(fin_extra_row)
@@ -2255,10 +2989,20 @@ func force_enter_race_hud() -> void:
 		_login_panel.visible = false
 	if _garage_panel:
 		_garage_panel.visible = false
+	if _garage_hide_btn:
+		_garage_hide_btn.visible = false
 	if _finish_panel:
 		_finish_panel.visible = false
 	if _hud_root:
 		_hud_root.visible = true
+		if OS.has_feature("android") or OS.has_feature("ios") or DisplayServer.is_touchscreen_available():
+			layer = 25
+			for ch in _hud_root.get_children():
+				if ch is CanvasItem:
+					var cn: String = ch.name
+					(ch as CanvasItem).visible = (cn == "MobileTouchControls" or "Touch" in cn)
+	if _touch_root and (OS.has_feature("android") or OS.has_feature("ios") or DisplayServer.is_touchscreen_available()):
+		_touch_root.visible = true
 
 func update_micro_bars(sb_pct: float, hp_pct: float) -> void:
 	if _sb_bar:
@@ -2349,9 +3093,13 @@ func update_fia_telemetry(kmh: float, lat_g: float, lon_g: float, slip_deg: floa
 		_fia_panel.push_sample(kmh, lat_g, lon_g, slip_deg, braking, sb_pct, heat, delta)
 
 func add_bank_cash(amount: int) -> void:
-	bank_cash += maxi(0, amount)
+	var final_amt: int = maxi(0, amount)
+	if vip_pass:
+		final_amt = int(float(final_amt) * 1.5)
+	bank_cash += final_amt
 	_save_tuning()
 	_refresh_tuning_ui()
+	_refresh_vip_ui()
 
 func _buy_tuning(idx: int) -> void:
 	var cost: int = 800
@@ -2365,11 +3113,13 @@ func _buy_tuning(idx: int) -> void:
 		return
 	_save_tuning()
 	_refresh_tuning_ui()
+	_refresh_vip_ui()
 	emit_signal("tuning_changed", lvl_engine, lvl_nitro, lvl_grip)
 
 func _refresh_tuning_ui() -> void:
 	if _bank_lbl:
-		_bank_lbl.text = "TUNING DE RENDIMIENTO  ·  SALDO: $%d" % bank_cash
+		var vip_tag: String = "  ·  VIP +50%" if vip_pass else ""
+		_bank_lbl.text = "TUNING  ·  SALDO: $%d  ·  ◆ %d%s" % [bank_cash, gold_coins, vip_tag]
 	if _tune_btns.size() == 3:
 		_tune_btns[0].text = "MOTOR Nv.%d %s" % [lvl_engine, "(MÁX)" if lvl_engine >= 3 else "$800"]
 		_tune_btns[1].text = "NITRO Nv.%d %s" % [lvl_nitro, "(MÁX)" if lvl_nitro >= 3 else "$800"]
@@ -2384,6 +3134,18 @@ func _load_tuning() -> void:
 	var parsed: Variant = JSON.parse_string(f.get_as_text())
 	if parsed is Dictionary:
 		bank_cash = int(parsed.get("cash", 1200))
+		gold_coins = int(parsed.get("gold", 20))
+		vip_pass = bool(parsed.get("vip", false))
+		ads_removed = bool(parsed.get("no_ads", false))
+		daily_streak = int(parsed.get("streak", 1))
+		last_daily_day = str(parsed.get("daily_day", ""))
+		if parsed.get("unlocked_cars", null) is Array and not (parsed["unlocked_cars"] as Array).is_empty():
+			unlocked_cars = parsed["unlocked_cars"]
+		if parsed.get("car_damage", null) is Array:
+			var loaded_dmg: Array = parsed["car_damage"]
+			car_damage = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+			for di in range(mini(loaded_dmg.size(), 10)):
+				car_damage[di] = float(loaded_dmg[di])
 		lvl_engine = clampi(int(parsed.get("eng", 0)), 0, 3)
 		lvl_nitro = clampi(int(parsed.get("n2o", 0)), 0, 3)
 		lvl_grip = clampi(int(parsed.get("grip", 0)), 0, 3)
@@ -2391,7 +3153,270 @@ func _load_tuning() -> void:
 func _save_tuning() -> void:
 	var f := FileAccess.open(TUNING_PATH, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"cash": bank_cash, "eng": lvl_engine, "n2o": lvl_nitro, "grip": lvl_grip}))
+		f.store_string(JSON.stringify({
+			"cash": bank_cash,
+			"gold": gold_coins,
+			"vip": vip_pass,
+			"no_ads": ads_removed,
+			"streak": daily_streak,
+			"daily_day": last_daily_day,
+			"unlocked_cars": unlocked_cars,
+			"car_damage": car_damage,
+			"eng": lvl_engine,
+			"n2o": lvl_nitro,
+			"grip": lvl_grip,
+		}))
+	if _garage_wallet_lbl:
+		_garage_wallet_lbl.text = "$%d  ·  ORO %d" % [bank_cash, gold_coins]
+	if _turso_db and driver_name != "INVITADO":
+		_turso_db.call("sync_player_stats", driver_name, bank_cash, gold_coins, _races_played_count, _last_best_lap_sec)
+
+func _is_car_unlocked(car_idx: int) -> bool:
+	for u in unlocked_cars:
+		if int(u) == car_idx:
+			return true
+	return false
+
+func get_selected_car_damage() -> float:
+	if selected_car >= 0 and selected_car < car_damage.size():
+		return clampf(float(car_damage[selected_car]), 0.0, 85.0)
+	return 0.0
+
+func _get_selected_repair_cost() -> int:
+	var dmg: float = get_selected_car_damage()
+	if dmg <= 1.0:
+		return 0
+	return maxi(200, int(dmg * 16.0))
+
+func _unlock_selected_car(use_gold: bool) -> void:
+	if _is_car_unlocked(selected_car):
+		return
+	var p_cash: int = CAR_PRICES_CASH[selected_car] if selected_car < CAR_PRICES_CASH.size() else 4000
+	var p_gold: int = CAR_PRICES_GOLD[selected_car] if selected_car < CAR_PRICES_GOLD.size() else 20
+	if use_gold:
+		if gold_coins < p_gold:
+			return
+		gold_coins -= p_gold
+	else:
+		if bank_cash < p_cash:
+			return
+		bank_cash -= p_cash
+	unlocked_cars.append(selected_car)
+	_save_tuning()
+	_refresh_tuning_ui()
+	_refresh_vip_ui()
+	_refresh_car_ownership_ui()
+
+func _repair_selected_car(free_via_ad: bool) -> void:
+	var cost: int = 0 if free_via_ad else _get_selected_repair_cost()
+	if cost > 0 and bank_cash < cost:
+		return
+	bank_cash -= cost
+	if selected_car >= 0 and selected_car < car_damage.size():
+		car_damage[selected_car] = 0.0
+	_save_tuning()
+	_refresh_tuning_ui()
+	_refresh_vip_ui()
+	_refresh_car_ownership_ui()
+
+func _refresh_car_ownership_ui() -> void:
+	for i in range(_car_btns.size()):
+		var base_n: String = str(CAR_SPECS[i][0])
+		_car_btns[i].text = base_n if _is_car_unlocked(i) else ("🔒 " + base_n)
+	var unlocked: bool = _is_car_unlocked(selected_car)
+	var dmg: float = get_selected_car_damage()
+	var hp_pct: int = clampi(int(round(100.0 - dmg)), 15, 100)
+	if _car_status_lbl:
+		if not unlocked:
+			_car_status_lbl.text = "BLOQUEADO EN CONCESIONARIO · COMPRA PARA CONDUCIR"
+			_car_status_lbl.add_theme_color_override("font_color", Color(1.0, 0.78, 0.22))
+		elif dmg > 1.0:
+			_car_status_lbl.text = "CHASIS AL %d%% (DAÑO: %d%%) · REPÁRALO ANTES DE CORRER" % [hp_pct, int(round(dmg))]
+			_car_status_lbl.add_theme_color_override("font_color", Color(1.0, 0.44, 0.24))
+		else:
+			_car_status_lbl.text = "EN PROPIEDAD · CHASIS AL 100% (ÓPTIMO)"
+			_car_status_lbl.add_theme_color_override("font_color", Color(0.32, 0.96, 0.56))
+	if _car_unlock_row and _car_buy_cash_btn and _car_buy_gold_btn:
+		_car_unlock_row.visible = not unlocked
+		if not unlocked:
+			var pc: int = CAR_PRICES_CASH[selected_car] if selected_car < CAR_PRICES_CASH.size() else 4000
+			var pg: int = CAR_PRICES_GOLD[selected_car] if selected_car < CAR_PRICES_GOLD.size() else 20
+			_car_buy_cash_btn.text = "COMPRAR ($%d)" % pc
+			_car_buy_cash_btn.disabled = (bank_cash < pc)
+			_car_buy_gold_btn.text = "DESBLOQUEAR (%d ◆)" % pg
+			_car_buy_gold_btn.disabled = (gold_coins < pg)
+	if _car_repair_row and _car_repair_cash_btn:
+		_car_repair_row.visible = (unlocked and dmg > 1.0)
+		if unlocked and dmg > 1.0:
+			var rc: int = _get_selected_repair_cost()
+			_car_repair_cash_btn.text = "REPARAR ($%d)" % rc
+			_car_repair_cash_btn.disabled = (bank_cash < rc)
+	if _start_cta_btn:
+		if not unlocked:
+			_start_cta_btn.text = "BLOQUEADO · COMPRA ESTE COCHE O ELIGE OTRO"
+		else:
+			_refresh_start_cta()
+
+func _ensure_ad_overlay() -> void:
+	if _ad_overlay and is_instance_valid(_ad_overlay):
+		return
+	_ad_overlay = PanelContainer.new()
+	_ad_overlay.anchor_left = 0.18; _ad_overlay.anchor_right = 0.82
+	_ad_overlay.anchor_top = 0.26; _ad_overlay.anchor_bottom = 0.74
+	_ad_overlay.z_index = 260
+	_ad_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_ad_overlay.visible = false
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.035, 0.05, 0.085, 0.98)
+	sb.border_color = Color(0.22, 0.88, 1.0, 0.95)
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(14)
+	sb.set_content_margin_all(28)
+	_ad_overlay.add_theme_stylebox_override("panel", sb)
+	add_child(_ad_overlay)
+
+	var av := VBoxContainer.new()
+	av.alignment = BoxContainer.ALIGNMENT_CENTER
+	av.add_theme_constant_override("separation", 18)
+	_ad_overlay.add_child(av)
+
+	var badge := Label.new()
+	badge.text = "ADMOB REWARDED VIDEO  ·  RECOMPENSA OFICIAL"
+	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	badge.add_theme_font_size_override("font_size", 18)
+	badge.add_theme_color_override("font_color", Color(0.26, 0.90, 1.0))
+	av.add_child(badge)
+
+	_ad_title_lbl = Label.new()
+	_ad_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ad_title_lbl.add_theme_font_override("font", AAAType.get_title_font())
+	_ad_title_lbl.add_theme_font_size_override("font_size", 30)
+	_ad_title_lbl.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
+	av.add_child(_ad_title_lbl)
+
+	_ad_bar = ProgressBar.new()
+	_ad_bar.custom_minimum_size = Vector2(0, 22)
+	_ad_bar.show_percentage = false
+	av.add_child(_ad_bar)
+
+	_ad_timer_lbl = Label.new()
+	_ad_timer_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ad_timer_lbl.add_theme_font_size_override("font_size", 22)
+	_ad_timer_lbl.add_theme_color_override("font_color", Color(0.82, 0.90, 0.98))
+	av.add_child(_ad_timer_lbl)
+
+func _start_rewarded_ad(placement_id: String, label_txt: String) -> void:
+	if _ad_active:
+		return
+	_ensure_ad_overlay()
+	_ad_placement = placement_id
+	_ad_elapsed = 0.0
+	_ad_active = true
+	if _ad_title_lbl:
+		_ad_title_lbl.text = label_txt
+	if _ad_overlay:
+		_ad_overlay.visible = true
+
+func _complete_rewarded_ad(placement_id: String) -> void:
+	if placement_id == "store_cash":
+		bank_cash += 2500
+	elif placement_id == "store_gold":
+		gold_coins += 15
+	elif placement_id == "free_workshop_repair":
+		_repair_selected_car(true)
+		return
+	elif placement_id == "double_finish_cash" and not _finish_doubled:
+		_finish_doubled = true
+		var bonus: int = maxi(1500, _last_finish_cash)
+		bank_cash += bonus
+		if _double_ad_btn:
+			_double_ad_btn.disabled = true
+			_double_ad_btn.text = "¡GANANCIA DUPLICADA (+$%d EXTRA)!" % bonus
+	_save_tuning()
+	_refresh_tuning_ui()
+	_refresh_vip_ui()
+	_refresh_car_ownership_ui()
+
+func _claim_daily_reward() -> void:
+	var today: String = Time.get_date_string_from_system()
+	if today == last_daily_day:
+		return
+	last_daily_day = today
+	var c_bonus: int = 1500 + daily_streak * 500
+	var g_bonus: int = 5 + daily_streak * 3
+	bank_cash += c_bonus
+	gold_coins += g_bonus
+	daily_streak = (daily_streak % 7) + 1
+	_save_tuning()
+	_refresh_tuning_ui()
+	_refresh_vip_ui()
+
+func _buy_iap_pack(pid: String) -> void:
+	if pid == "remove_ads":
+		ads_removed = true; bank_cash += 5000; gold_coins += 10
+	elif pid == "gold_60":
+		bank_cash += 4000; gold_coins += 60
+	elif pid == "gold_250":
+		bank_cash += 25000; gold_coins += 250
+	elif pid == "vip_pass":
+		vip_pass = true; ads_removed = true; bank_cash += 12000; gold_coins += 80
+	_save_tuning()
+	_refresh_tuning_ui()
+	_refresh_vip_ui()
+
+func _roll_used_car_offer() -> void:
+	var names: Array[String] = ["KAZE S15 TURBO", "APEX GT3 USADO", "STRADALE 458 RS", "VALKYRIE V12"]
+	var idx: int = randi() % names.size()
+	var buy_p: int = 1000 + idx * 1400
+	var rep_p: int = 400 + idx * 450
+	var sell_p: int = buy_p + rep_p + 1100 + idx * 750
+	_market_flip_offer = {"name": names[idx], "buy": buy_p, "repair": rep_p, "sell": sell_p}
+
+func _on_buy_used_car() -> void:
+	if not _owned_flip_car.is_empty():
+		return
+	var cost: int = int(_market_flip_offer.get("buy", 1200))
+	if bank_cash < cost:
+		return
+	bank_cash -= cost
+	_owned_flip_car = _market_flip_offer.duplicate()
+	_save_tuning()
+	_refresh_tuning_ui()
+	_refresh_vip_ui()
+
+func _on_flip_used_car() -> void:
+	if _owned_flip_car.is_empty():
+		return
+	var rep: int = int(_owned_flip_car.get("repair", 400))
+	if bank_cash < rep:
+		return
+	bank_cash -= rep
+	bank_cash += int(_owned_flip_car.get("sell", 2600))
+	_owned_flip_car.clear()
+	_roll_used_car_offer()
+	_save_tuning()
+	_refresh_tuning_ui()
+	_refresh_vip_ui()
+
+func _refresh_vip_ui() -> void:
+	_refresh_car_ownership_ui()
+	if _vip_wallet_lbl:
+		var vtag: String = "  ·  VIP ACTIVO (+50% $)" if vip_pass else ""
+		_vip_wallet_lbl.text = "SALDO: $%d   ·   ◆ %d ORO%s" % [bank_cash, gold_coins, vtag]
+	if _daily_reward_btn:
+		var can_claim: bool = (Time.get_date_string_from_system() != last_daily_day)
+		_daily_reward_btn.disabled = not can_claim
+		_daily_reward_btn.text = "RECLAMAR RECOMPENSA DIARIA (DÍA %d)" % daily_streak if can_claim else "RECOMPENSA DIARIA YA RECLAMADA HOY"
+	if _used_car_lbl and _used_car_buy_btn and _used_car_flip_btn:
+		if _owned_flip_car.is_empty():
+			_used_car_lbl.text = "SUBASTA DISPONIBLE: %s · Compra: $%d · Reparación: $%d · Venta estimada: $%d" % [_market_flip_offer["name"], _market_flip_offer["buy"], _market_flip_offer["repair"], _market_flip_offer["sell"]]
+			_used_car_buy_btn.disabled = (bank_cash < int(_market_flip_offer["buy"]))
+			_used_car_flip_btn.disabled = true
+		else:
+			var profit: int = int(_owned_flip_car["sell"]) - int(_owned_flip_car["buy"]) - int(_owned_flip_car["repair"])
+			_used_car_lbl.text = "EN TU TALLER: %s · Repara ($%d) y revende por $%d (+$%d ganancia neta)" % [_owned_flip_car["name"], _owned_flip_car["repair"], _owned_flip_car["sell"], profit]
+			_used_car_buy_btn.disabled = true
+			_used_car_flip_btn.disabled = (bank_cash < int(_owned_flip_car["repair"]))
 
 func set_pause_visible(active: bool) -> void:
 	if _pause_panel:
@@ -2488,12 +3513,49 @@ func _get_driver_license_title() -> String:
 		return "PRO GT"
 	return "NOVATO GT"
 
+func _create_pilot_avatar_badge(sz: float) -> Control:
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(sz, sz)
+	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.draw.connect(func():
+		var r: float = sz * 0.46
+		var center := Vector2(sz * 0.5, sz * 0.5)
+		var clean_u: String = driver_name.strip_edges().to_upper()
+		if clean_u.is_empty():
+			clean_u = "AP"
+		var initials: String = clean_u.substr(0, mini(2, clean_u.length()))
+		var h_hue: float = fposmod(float(clean_u.hash() & 0xFFFF) * 0.00137, 1.0)
+		var ring_col: Color = Color.from_hsv(h_hue, 0.82, 1.0, 1.0)
+		if clean_u == "INVITADO":
+			ring_col = Color(0.24, 0.84, 1.0, 1.0)
+		# Dark carbon shield circle + glowing personalized pilot ring + initials + status dot
+		c.draw_circle(center, r, Color(0.06, 0.08, 0.13, 0.98))
+		c.draw_arc(center, r, 0.0, TAU, 36, ring_col, maxf(2.2, sz * 0.075), true)
+		c.draw_arc(center, r * 0.78, -PI * 0.25, PI * 0.75, 24, Color(1.0, 1.0, 1.0, 0.22), 1.4, true)
+		var f_b: Font = AAAType.get_title_font()
+		var f_sz: int = maxi(11, int(sz * 0.40))
+		c.draw_string(f_b, Vector2(0.0, center.y + float(f_sz) * 0.36), initials, HORIZONTAL_ALIGNMENT_CENTER, sz, f_sz, Color(0.98, 0.99, 1.0, 1.0))
+		var dot_col: Color = Color(0.22, 0.98, 0.54, 1.0) if (_turso_db and _turso_db.call("is_cloud_configured")) else Color(0.32, 0.88, 1.0, 1.0)
+		c.draw_circle(Vector2(center.x + r * 0.72, center.y + r * 0.72), maxf(3.0, sz * 0.11), dot_col)
+	)
+	return c
+
 func _refresh_driver_license_header() -> void:
+	var lic: String = _get_driver_license_title()
+	var lic_col: Color = Color(1.0, 0.84, 0.22) if lic == "LEYENDA GP" else (Color(0.30, 0.92, 1.0) if lic == "ÉLITE GP" else (Color(0.24, 0.94, 0.54) if lic == "PRO GT" else Color(0.86, 0.94, 1.0)))
 	if _profile_hdr_lbl:
-		var lic: String = _get_driver_license_title()
-		_profile_hdr_lbl.text = "PILOTO: %s  ·  LICENCIA %s" % [driver_name, lic]
-		var lic_col: Color = Color(1.0, 0.84, 0.22) if lic == "LEYENDA GP" else (Color(0.30, 0.92, 1.0) if lic == "ÉLITE GP" else (Color(0.24, 0.94, 0.54) if lic == "PRO GT" else Color(0.76, 0.80, 0.86)))
+		_profile_hdr_lbl.text = "PILOTO: %s  ·  %s  ·  v5.0.0" % [driver_name, lic]
 		_profile_hdr_lbl.add_theme_color_override("font_color", lic_col)
+	if _race_pilot_lbl:
+		_race_pilot_lbl.text = "%s  ·  %s" % [driver_name, lic]
+		_race_pilot_lbl.add_theme_color_override("font_color", lic_col)
+	if _garage_avatar:
+		_garage_avatar.queue_redraw()
+	if _race_avatar:
+		_race_avatar.queue_redraw()
+	if _garage_wallet_lbl:
+		_garage_wallet_lbl.text = "$%d  ·  ORO %d" % [bank_cash, gold_coins]
 
 func _export_html_race_report() -> void:
 	DirAccess.make_dir_recursive_absolute("user://reportes")
@@ -2557,7 +3619,44 @@ pre{background:#0e1118;border:1px solid #1f2738;padding:14px;border-radius:4px;c
 	else:
 		show_event_banner("ERROR AL EXPORTAR REPORTE HTML", Color(1.0, 0.30, 0.28))
 
+func _draw_garage_map_preview() -> void:
+	if not _garage_map_canvas:
+		return
+	var sz: Vector2 = _garage_map_canvas.size
+	if sz.x < 40.0 or sz.y < 40.0:
+		return
+	# Motorsport dark glass radar card
+	_garage_map_canvas.draw_rect(Rect2(Vector2.ZERO, sz), Color(0.04, 0.055, 0.09, 0.88), true)
+	_garage_map_canvas.draw_rect(Rect2(Vector2.ZERO, sz), Color(0.20, 0.86, 1.0, 0.55), false, 1.5)
+	if _garage_map_pts.size() < 3:
+		return
+	var min_v := Vector2(1e9, 1e9)
+	var max_v := Vector2(-1e9, -1e9)
+	for p in _garage_map_pts:
+		min_v.x = minf(min_v.x, p.x); min_v.y = minf(min_v.y, p.y)
+		max_v.x = maxf(max_v.x, p.x); max_v.y = maxf(max_v.y, p.y)
+	var span: Vector2 = Vector2(maxf(max_v.x - min_v.x, 1.0), maxf(max_v.y - min_v.y, 1.0))
+	var pad: float = 18.0
+	var avail := Vector2(maxf(sz.x - pad * 2.0, 10.0), maxf(sz.y - pad * 2.0 - 16.0, 10.0))
+	var sc: float = minf(avail.x / span.x, avail.y / span.y)
+	var off := Vector2((sz.x - span.x * sc) * 0.5, 22.0 + (avail.y - span.y * sc) * 0.5)
+	var poly := PackedVector2Array()
+	for p in _garage_map_pts:
+		poly.append(Vector2((p.x - min_v.x) * sc, (p.y - min_v.y) * sc) + off)
+	poly.append(poly[0])
+	_garage_map_canvas.draw_polyline(poly, Color(0.10, 0.55, 0.85, 0.35), 7.5, true)
+	_garage_map_canvas.draw_polyline(poly, Color(0.28, 0.94, 1.0, 0.98), 3.0, true)
+	# Start/Finish crimson dot
+	_garage_map_canvas.draw_circle(poly[0], 5.5, Color(1.0, 0.22, 0.24, 1.0))
+	_garage_map_canvas.draw_arc(poly[0], 7.5, 0.0, TAU, 16, Color(1.0, 1.0, 1.0, 0.90), 1.5, true)
+	var f_b: Font = AAAType.get_bold_font()
+	_garage_map_canvas.draw_string(f_b, Vector2(10.0, 16.0), "MAPA DEL CIRCUITO: " + _garage_map_name.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, sz.x - 20.0, 12, Color(0.82, 0.94, 1.0, 0.95))
+
 func set_minimap_track(pts: PackedVector2Array, d_name: String = "Costa Dorada · Avenida", sc_paths: Array[PackedVector2Array] = []) -> void:
+	_garage_map_pts = pts
+	_garage_map_name = d_name
+	if _garage_map_canvas:
+		_garage_map_canvas.queue_redraw()
 	if _minimap and _minimap.has_method("set_track_points"):
 		_minimap.district_name = d_name
 		_minimap.shortcut_paths = sc_paths
@@ -2713,6 +3812,14 @@ func show_finish(rank: int, total_time: float, best_lap: float, top_speed: int, 
 	_finish_stats_lbl.text = "PILOTO: %s   |   RANGO OFICIAL: %s   |   LICENCIA: %s\nTIEMPO TOTAL: %s   |   MEJOR VUELTA: %s\nVELOCIDAD MÁXIMA: %d KM/H   |   BONO ESTILO: $%d%s%s\n\n%s" % [
 		driver_name, grade, _get_driver_license_title(), tot_str, best_str, top_speed, drift_cash, cup_line, tele_line, _format_records()
 	]
+	_last_finish_cash = maxi(1500, drift_cash + (2000 if rank == 1 else 1000))
+	_finish_doubled = false
+	if selected_car >= 0 and selected_car < car_damage.size():
+		car_damage[selected_car] = clampf(100.0 - chassis_hp, 0.0, 85.0)
+		_save_tuning()
+	if _double_ad_btn:
+		_double_ad_btn.disabled = false
+		_double_ad_btn.text = "DUPLICAR GANANCIA x2 (+$%d · VER ANUNCIO)" % _last_finish_cash
 	_finish_panel.visible = true
 
 func _load_records() -> Array:
@@ -2745,8 +3852,15 @@ func _get_track_medal(trk_id: int) -> String:
 	return ""
 
 func _refresh_track_medals_ui() -> void:
-	var base_names: Array[String] = ["COSTA DORADA · AVENIDA", "NEO DISTRITO · AUTOPISTA", "RIVIERA · CIRCUITO GP"]
-	for ti in range(mini(_trk_btns.size(), 3)):
+	var base_names: Array[String] = [
+		"1. COSTA DORADA", "2. NEO DISTRITO", "3. RIVIERA GP", "4. CANYON RALLY", "5. MONTE APEX",
+		"6. VOLCÁN INFERNO", "7. SAHARA DUNAS", "8. SELVA ESMERALDA", "9. HYPER OVAL", "10. GLACIAR ÁRTICO",
+		"11. MONZA VELOCIDAD", "12. CAÑÓN NOCTURNO", "13. PUERTO INDUSTRIAL", "14. VALLE DE SAKURA", "15. CIUDAD CYBER 2099",
+		"16. BOSQUE ROJO", "17. SALAR DE UYUNI", "18. ACANTILADO AZUL", "19. CIRCUITO FÉNIX", "20. TUNDRA BOREAL",
+		"21. PIRÁMIDES GIZA", "22. ISLA ESMERALDA", "23. AUTOPISTA SOLAR", "24. CUMBRE TITANIO", "25. APEX FINALE GP",
+		"26. AMAZONAS SELVA", "27. TEMPLO MAYA SELVA",
+	]
+	for ti in range(mini(_trk_btns.size(), 27)):
 		var med: String = _get_track_medal(ti)
 		_trk_btns[ti].text = ("%s [%s]" % [base_names[ti], med]) if not med.is_empty() else base_names[ti]
 
@@ -2766,8 +3880,14 @@ func _save_record(d_name: String, rank: int, t_sec: float) -> void:
 
 func _format_records() -> String:
 	var arr: Array = _load_records()
-	var city_names: Array[String] = ["COSTA DORADA · AVENIDA", "NEO DISTRITO · AUTOPISTA", "RIVIERA · CIRCUITO GP"]
-	var cname: String = city_names[selected_track % 3]
+	var city_names: Array[String] = [
+		"COSTA DORADA · AVENIDA",
+		"NEO DISTRITO · AUTOPISTA",
+		"RIVIERA · CIRCUITO GP",
+		"CANYON RALLY · TODO TIERRA",
+		"MONTE APEX · MONTAÑA",
+	]
+	var cname: String = city_names[selected_track % 5]
 	var filtered: Array = []
 	for r in arr:
 		if r is Dictionary and int(r.get("track", 0)) == selected_track:
@@ -2839,81 +3959,181 @@ func _attach_multitouch(ctrl: Control, key_name: String) -> void:
 			_set_pad_finger(key_name, -100, false)
 	)
 
-func _make_steer_arrow_pad(is_left: bool, key_name: String, al: float, ar: float, at: float, ab: float) -> Control:
-	var ctrl := Control.new()
-	ctrl.name = "SteerLeftArrow" if is_left else "SteerRightArrow"
-	ctrl.anchor_left = al; ctrl.anchor_right = ar
-	ctrl.anchor_top = at; ctrl.anchor_bottom = ab
-	ctrl.offset_left = 0; ctrl.offset_right = 0; ctrl.offset_top = 0; ctrl.offset_bottom = 0
-	ctrl.mouse_filter = Control.MOUSE_FILTER_STOP
-	_attach_multitouch(ctrl, key_name)
-	ctrl.draw.connect(func():
-		var sz: Vector2 = ctrl.size
-		if sz.x < 12.0 or sz.y < 12.0:
+func _make_pro_steer_cluster(al: float, ar: float, at: float, ab: float) -> Control:
+	# 100% Pro Motorsport GT3/F1 Carbon-Fiber Directional Paddles with seamless thumb-slide support!
+	var cluster := Control.new()
+	cluster.name = "ProSteerCluster"
+	cluster.anchor_left = al; cluster.anchor_right = ar
+	cluster.anchor_top = at; cluster.anchor_bottom = ab
+	cluster.offset_left = 0; cluster.offset_right = 0; cluster.offset_top = 0; cluster.offset_bottom = 0
+	cluster.mouse_filter = Control.MOUSE_FILTER_STOP
+	_pad_controls["left"] = cluster
+	_pad_controls["right"] = cluster
+
+	var update_cluster_dir := func(finger_id: int, local_pos: Vector2, is_down: bool):
+		if not is_down:
+			_set_pad_finger("left", finger_id, false)
+			_set_pad_finger("right", finger_id, false)
 			return
-		var pressed: bool = bool(_touch_state.get(key_name, false))
-		var press_y: float = 4.0 if pressed else 0.0
-		var m: float = 3.0
-		var cut: float = minf(sz.x, sz.y) * 0.16
-		var x0: float = m
-		var y0: float = m + press_y
-		var x1: float = sz.x - m
-		var y1: float = sz.y - m - (2.0 if pressed else 5.0)
-		var poly := PackedVector2Array([
-			Vector2(x0 + cut, y0), Vector2(x1 - cut, y0),
-			Vector2(x1, y0 + cut), Vector2(x1, y1 - cut),
-			Vector2(x1 - cut, y1), Vector2(x0 + cut, y1),
-			Vector2(x0, y1 - cut), Vector2(x0, y0 + cut),
-		])
-		# Sombra 3D proyectada
-		if not pressed:
-			var sh_poly := PackedVector2Array()
-			for p in poly:
-				sh_poly.append(p + Vector2(0.0, 5.0))
-			ctrl.draw_colored_polygon(sh_poly, Color(0.0, 0.0, 0.0, 0.55))
-		# Cuerpo carbono oscuro con brillo metálico al pulsar
-		var bg_col := Color(0.08, 0.30, 0.48, 0.92) if pressed else Color(0.07, 0.09, 0.13, 0.84)
-		ctrl.draw_colored_polygon(poly, bg_col)
-		# Reflejo superior tipo cristal/metal
-		var gloss := PackedVector2Array([
-			Vector2(x0 + cut, y0 + 2.0), Vector2(x1 - cut, y0 + 2.0),
-			Vector2(x1 - 2.0, y0 + cut), Vector2(x1 - 2.0, y0 + (y1 - y0) * 0.36),
-			Vector2(x0 + 2.0, y0 + (y1 - y0) * 0.36), Vector2(x0 + 2.0, y0 + cut),
-		])
-		ctrl.draw_colored_polygon(gloss, Color(0.88, 0.95, 1.0, 0.18 if pressed else 0.10))
-		# Borde metálico biselado + halo LED cian
-		var rim_col := Color(0.26, 0.94, 1.0, 1.0) if pressed else Color(0.66, 0.76, 0.88, 0.82)
-		var closed := PackedVector2Array(poly)
-		closed.append(poly[0])
-		ctrl.draw_polyline(closed, rim_col, 3.0 if pressed else 2.2, true)
-		# Barra LED superior indicadora
-		var led_w: float = (x1 - x0) * 0.44
-		var led_x: float = x0 + ((x1 - x0) - led_w) * 0.5
-		ctrl.draw_rect(Rect2(Vector2(led_x, y0 + 6.0), Vector2(led_w, 4.0)), Color(0.22, 0.96, 1.0, 1.0) if pressed else Color(0.24, 0.62, 0.86, 0.60), true)
-		# Flecha vectorial deportiva con doble chevron
-		var cx: float = (x0 + x1) * 0.5
-		var cy: float = (y0 + y1) * 0.52
-		var aw: float = minf(x1 - x0, y1 - y0) * 0.30
-		var ah: float = minf(x1 - x0, y1 - y0) * 0.27
-		var dir_x: float = -1.0 if is_left else 1.0
-		var arrow_pts := PackedVector2Array([
-			Vector2(cx + dir_x * aw * 1.05, cy),
-			Vector2(cx - dir_x * aw * 0.08, cy - ah),
-			Vector2(cx - dir_x * aw * 0.08, cy - ah * 0.42),
-			Vector2(cx - dir_x * aw * 0.95, cy - ah * 0.42),
-			Vector2(cx - dir_x * aw * 0.95, cy + ah * 0.42),
-			Vector2(cx - dir_x * aw * 0.08, cy + ah * 0.42),
-			Vector2(cx - dir_x * aw * 0.08, cy + ah),
-		])
-		var arrow_col := Color(1.0, 1.0, 1.0, 1.0) if pressed else Color(0.90, 0.95, 1.0, 0.94)
-		ctrl.draw_colored_polygon(arrow_pts, arrow_col)
-		# Etiqueta sutil inferior
-		var fnt: Font = AAAType.get_bold_font()
-		ctrl.draw_string(fnt, Vector2(x0, y1 - 7.0), "IZQ" if is_left else "DER", HORIZONTAL_ALIGNMENT_CENTER, x1 - x0, 11, rim_col)
+		var mid_x: float = cluster.size.x * 0.5
+		var on_left: bool = local_pos.x < mid_x
+		_set_pad_finger("left", finger_id, on_left)
+		_set_pad_finger("right", finger_id, not on_left)
+
+	cluster.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventScreenTouch:
+			var te := ev as InputEventScreenTouch
+			update_cluster_dir.call(te.index, te.position, te.pressed)
+		elif ev is InputEventScreenDrag:
+			var dr := ev as InputEventScreenDrag
+			update_cluster_dir.call(dr.index, dr.position, true)
+		elif ev is InputEventMouseButton:
+			var mb := ev as InputEventMouseButton
+			if mb.button_index == MOUSE_BUTTON_LEFT:
+				update_cluster_dir.call(-100, mb.position, mb.pressed)
+		elif ev is InputEventMouseMotion:
+			var mm := ev as InputEventMouseMotion
+			if (mm.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+				update_cluster_dir.call(-100, mm.position, true)
 	)
-	return ctrl
+	cluster.mouse_exited.connect(func():
+		_set_pad_finger("left", -100, false)
+		_set_pad_finger("right", -100, false)
+	)
+
+	cluster.draw.connect(func():
+		var sz: Vector2 = cluster.size
+		if sz.x < 40.0 or sz.y < 24.0:
+			return
+		var gap: float = maxf(sz.x * 0.045, 10.0)
+		var pad_w: float = (sz.x - gap) * 0.5
+		var fnt: Font = AAAType.get_bold_font()
+
+		for side in range(2):
+			var is_left: bool = (side == 0)
+			var key_name: String = "left" if is_left else "right"
+			var pressed: bool = bool(_touch_state.get(key_name, false))
+			var press_y: float = 5.0 if pressed else 0.0
+			var x0: float = 2.0 if is_left else (pad_w + gap)
+			var x1: float = (pad_w - 2.0) if is_left else (sz.x - 2.0)
+			var y0: float = 4.0 + press_y
+			var y1: float = sz.y - (2.0 if pressed else 7.0)
+			var w: float = x1 - x0
+			var h: float = y1 - y0
+			var cut_outer: float = minf(w, h) * 0.24
+			var cut_inner: float = minf(w, h) * 0.10
+
+			# Silueta aerodinámica esculpida tipo leva de volante F1/GT3 (apunta hacia su dirección)
+			var poly: PackedVector2Array
+			if is_left:
+				poly = PackedVector2Array([
+					Vector2(x0 + cut_outer, y0),
+					Vector2(x1 - cut_inner, y0),
+					Vector2(x1, y0 + cut_inner),
+					Vector2(x1, y1 - cut_inner),
+					Vector2(x1 - cut_inner, y1),
+					Vector2(x0 + cut_outer, y1),
+					Vector2(x0, y1 - cut_outer),
+					Vector2(x0, y0 + cut_outer),
+				])
+			else:
+				poly = PackedVector2Array([
+					Vector2(x0 + cut_inner, y0),
+					Vector2(x1 - cut_outer, y0),
+					Vector2(x1, y0 + cut_outer),
+					Vector2(x1, y1 - cut_outer),
+					Vector2(x1 - cut_outer, y1),
+					Vector2(x0 + cut_inner, y1),
+					Vector2(x0, y1 - cut_inner),
+					Vector2(x0, y0 + cut_inner),
+				])
+
+			# Sombra 3D proyectada
+			if not pressed:
+				var sh_poly := PackedVector2Array()
+				for p in poly:
+					sh_poly.append(p + Vector2(0.0, 6.0))
+				cluster.draw_colored_polygon(sh_poly, Color(0.0, 0.0, 0.0, 0.62))
+
+			# Carcasa exterior de fibra de carbono forjado
+			var body_col := Color(0.06, 0.24, 0.38, 0.96) if pressed else Color(0.055, 0.070, 0.105, 0.90)
+			cluster.draw_colored_polygon(poly, body_col)
+
+			# Placa interior biselada de titanio oscuro cepillado
+			var inset: float = 5.0
+			var inner_poly := PackedVector2Array()
+			var cx: float = (x0 + x1) * 0.5
+			var cy: float = (y0 + y1) * 0.5
+			for p in poly:
+				var dir_c: Vector2 = (Vector2(cx, cy) - p).normalized()
+				inner_poly.append(p + dir_c * inset)
+			var plate_col := Color(0.10, 0.36, 0.56, 0.94) if pressed else Color(0.11, 0.135, 0.19, 0.92)
+			cluster.draw_colored_polygon(inner_poly, plate_col)
+
+			# Textura sutil diagonal de carbono cepillado (líneas limpias)
+			var stripe_col := Color(0.75, 0.88, 1.0, 0.10 if pressed else 0.05)
+			for si in range(4):
+				var frac: float = 0.20 + float(si) * 0.18
+				var sx0: float = x0 + w * frac
+				cluster.draw_line(Vector2(sx0, y0 + 10.0), Vector2(sx0 - h * 0.22, y1 - 24.0), stripe_col, 1.6, true)
+
+			# Reflejo superior de cristal / metal
+			var gloss := PackedVector2Array([
+				Vector2(x0 + (cut_outer if is_left else cut_inner), y0 + 3.0),
+				Vector2(x1 - (cut_inner if is_left else cut_outer), y0 + 3.0),
+				Vector2(x1 - 4.0, y0 + h * 0.34),
+				Vector2(x0 + 4.0, y0 + h * 0.34),
+			])
+			cluster.draw_colored_polygon(gloss, Color(0.92, 0.97, 1.0, 0.20 if pressed else 0.11))
+
+			# Borde exterior metálico + halo LED cian al pulsar
+			var accent: Color = Color(0.18, 0.95, 1.0, 1.0) if pressed else Color(0.70, 0.80, 0.92, 0.88)
+			var closed := PackedVector2Array(poly)
+			closed.append(poly[0])
+			cluster.draw_polyline(closed, accent, 3.4 if pressed else 2.4, true)
+
+			# Barra LED indicadora lateral en el borde de giro (estilo volante F1)
+			var led_x: float = (x0 + 7.0) if is_left else (x1 - 12.0)
+			var led_col: Color = Color(0.20, 0.98, 1.0, 1.0) if pressed else Color(0.24, 0.68, 0.92, 0.55)
+			cluster.draw_rect(Rect2(Vector2(led_x, y0 + h * 0.24), Vector2(5.0, h * 0.44)), led_col, true)
+
+			# Remaches Torx en las esquinas internas (haciendo juego con los pedales GT3)
+			var bx_in: float = (x1 - 11.0) if is_left else (x0 + 11.0)
+			for by in [y0 + 11.0, y1 - 11.0]:
+				cluster.draw_circle(Vector2(bx_in, by), 2.4, Color(0.18, 0.22, 0.28, 0.95))
+				cluster.draw_arc(Vector2(bx_in, by), 2.4, 0.0, TAU, 10, Color(0.92, 0.96, 1.0, 0.65), 1.0, true)
+
+			# Doble chevron deportivo de alta precisión (‹‹ / ›› estilo superdeportivo)
+			var dir_x: float = -1.0 if is_left else 1.0
+			var acy: float = y0 + h * 0.45
+			var ah: float = minf(w, h) * 0.24
+			var aw: float = minf(w, h) * 0.16
+			var thick: float = maxf(minf(w, h) * 0.065, 5.5)
+			for ci in range(2):
+				var off_x: float = (float(ci) - 0.5) * aw * 1.15 * (-dir_x)
+				var tip_x: float = cx + dir_x * aw * 0.58 + off_x
+				var back_x: float = cx - dir_x * aw * 0.48 + off_x
+				var chev := PackedVector2Array([
+					Vector2(back_x, acy - ah),
+					Vector2(tip_x, acy),
+					Vector2(back_x, acy + ah),
+				])
+				var c_col: Color
+				if ci == 0:
+					c_col = Color(1.0, 1.0, 1.0, 1.0) if pressed else Color(0.94, 0.97, 1.0, 0.96)
+				else:
+					c_col = Color(0.24, 0.96, 1.0, 0.98) if pressed else Color(0.55, 0.72, 0.88, 0.72)
+				cluster.draw_polyline(chev, c_col, thick, true)
+
+			# Franja inferior limpia con etiqueta profesional grande y legible en móvil
+			var lbl_txt: String = "IZQUIERDA" if is_left else "DERECHA"
+			var lbl_col: Color = Color(0.26, 0.98, 1.0, 1.0) if pressed else Color(0.92, 0.96, 1.0, 0.98)
+			cluster.draw_string(fnt, Vector2(x0, y1 - 12.0), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, w, 24, lbl_col)
+	)
+	return cluster
 
 func _make_car_pedal(is_gas: bool, key_name: String, al: float, ar: float, at: float, ab: float) -> Control:
+	# 100% Pro Motorsport GT3/F1 CNC-Machined Carbon & Titanium Pedals (matching ProSteerCluster!)
 	var ctrl := Control.new()
 	ctrl.name = "RealGasPedal" if is_gas else "RealBrakePedal"
 	ctrl.anchor_left = al; ctrl.anchor_right = ar
@@ -2923,162 +4143,309 @@ func _make_car_pedal(is_gas: bool, key_name: String, al: float, ar: float, at: f
 	_attach_multitouch(ctrl, key_name)
 	ctrl.draw.connect(func():
 		var sz: Vector2 = ctrl.size
-		if sz.x < 14.0 or sz.y < 14.0:
+		if sz.x < 18.0 or sz.y < 18.0:
 			return
 		var pressed: bool = bool(_touch_state.get(key_name, false))
-		var press_shift: float = 7.0 if pressed else 0.0
-		var accent: Color = Color(0.16, 0.96, 0.56, 1.0) if is_gas else Color(1.0, 0.22, 0.26, 1.0)
+		var press_shift: float = 8.0 if pressed else 0.0
+		var accent: Color = Color(0.14, 0.96, 0.56, 1.0) if is_gas else Color(1.0, 0.20, 0.26, 1.0)
+		var fnt: Font = AAAType.get_bold_font()
 
-		# Brazo metálico articulado superior (igual a pedales deportivos reales)
-		var arm_w: float = sz.x * 0.22
+		# Brazo hidráulico doble CNC superior (estilo pedalera Tilton / F1 real)
+		var arm_w: float = sz.x * 0.28
 		var arm_x: float = (sz.x - arm_w) * 0.5
-		ctrl.draw_rect(Rect2(Vector2(arm_x, 0.0), Vector2(arm_w, sz.y * 0.16 + press_shift)), Color(0.16, 0.19, 0.24, 0.94), true)
-		ctrl.draw_rect(Rect2(Vector2(arm_x + 2.0, 0.0), Vector2(arm_w * 0.36, sz.y * 0.16 + press_shift)), Color(0.76, 0.82, 0.90, 0.52), true)
+		var arm_h: float = sz.y * 0.14 + press_shift
+		ctrl.draw_rect(Rect2(Vector2(arm_x, 0.0), Vector2(arm_w, arm_h)), Color(0.08, 0.10, 0.14, 0.95), true)
+		ctrl.draw_rect(Rect2(Vector2(arm_x + 3.0, 0.0), Vector2(arm_w * 0.28, arm_h)), Color(0.72, 0.80, 0.90, 0.55), true)
+		ctrl.draw_rect(Rect2(Vector2(arm_x + arm_w - 3.0 - arm_w * 0.22, 0.0), Vector2(arm_w * 0.22, arm_h)), Color(0.55, 0.62, 0.72, 0.40), true)
 
-		# Silueta trapezoidal realista (más ancha arriba, ligeramente estilizada abajo)
-		var top_y: float = sz.y * 0.10 + press_shift
-		var bot_y: float = sz.y - (2.0 if pressed else 6.0)
-		var top_inset: float = sz.x * (0.08 if is_gas else 0.03)
-		var bot_inset: float = sz.x * (0.16 if is_gas else 0.10)
+		# Silueta biselada octogonal-trapezoidal deportiva GT3
+		var top_y: float = sz.y * 0.09 + press_shift
+		var bot_y: float = sz.y - (2.0 if pressed else 7.0)
+		var h: float = bot_y - top_y
+		var top_in: float = sz.x * (0.06 if is_gas else 0.03)
+		var bot_in: float = sz.x * (0.13 if is_gas else 0.08)
+		var cut: float = minf(sz.x, h) * 0.11
 		var outer_poly := PackedVector2Array([
-			Vector2(top_inset, top_y),
-			Vector2(sz.x - top_inset, top_y),
-			Vector2(sz.x - bot_inset, bot_y),
-			Vector2(bot_inset, bot_y),
+			Vector2(top_in + cut, top_y),
+			Vector2(sz.x - top_in - cut, top_y),
+			Vector2(sz.x - top_in, top_y + cut),
+			Vector2(sz.x - bot_in, bot_y - cut),
+			Vector2(sz.x - bot_in - cut, bot_y),
+			Vector2(bot_in + cut, bot_y),
+			Vector2(bot_in, bot_y - cut),
+			Vector2(top_in, top_y + cut),
 		])
 
-		# Sombra 3D realista debajo del pedal
+		# Sombra 3D proyectada
 		if not pressed:
 			var sh_p := PackedVector2Array()
 			for p in outer_poly:
-				sh_p.append(p + Vector2(3.0, 6.0))
-			ctrl.draw_colored_polygon(sh_p, Color(0.0, 0.0, 0.0, 0.60))
+				sh_p.append(p + Vector2(3.0, 7.0))
+			ctrl.draw_colored_polygon(sh_p, Color(0.0, 0.0, 0.0, 0.65))
 
-		# Base negra de goma antideslizante + placa interior de aluminio cepillado GT3
-		ctrl.draw_colored_polygon(outer_poly, Color(0.09, 0.10, 0.13, 0.95))
-		var inner_poly := PackedVector2Array([
-			Vector2(top_inset + 4.5, top_y + 4.5),
-			Vector2(sz.x - top_inset - 4.5, top_y + 4.5),
-			Vector2(sz.x - bot_inset - 4.5, bot_y - 4.5),
-			Vector2(bot_inset + 4.5, bot_y - 4.5),
-		])
-		var metal_col := Color(0.70, 0.76, 0.84, 0.96) if not pressed else Color(0.50, 0.58, 0.68, 0.98)
-		ctrl.draw_colored_polygon(inner_poly, metal_col)
-		# Brillo especular diagonal de aluminio cepillado
+		# Carcasa exterior de fibra de carbono forjado oscuro
+		var body_col := Color(accent.r * 0.22, accent.g * 0.24, accent.b * 0.22, 0.96) if pressed else Color(0.055, 0.068, 0.098, 0.94)
+		ctrl.draw_colored_polygon(outer_poly, body_col)
+
+		# Placa interior CNC de titanio oscuro cepillado
+		var cx: float = sz.x * 0.5
+		var cy: float = (top_y + bot_y) * 0.5
+		var inner_poly := PackedVector2Array()
+		for p in outer_poly:
+			var d_c: Vector2 = (Vector2(cx, cy) - p).normalized()
+			inner_poly.append(p + d_c * 5.0)
+		var plate_col := Color(accent.r * 0.30 + 0.08, accent.g * 0.30 + 0.09, accent.b * 0.28 + 0.10, 0.96) if pressed else Color(0.13, 0.16, 0.22, 0.94)
+		ctrl.draw_colored_polygon(inner_poly, plate_col)
+
+		# Reflejo metálico diagonal de titanio cepillado
 		var sheen := PackedVector2Array([
 			inner_poly[0],
-			Vector2(lerpf(inner_poly[0].x, inner_poly[1].x, 0.48), inner_poly[0].y),
-			Vector2(lerpf(inner_poly[3].x, inner_poly[2].x, 0.34), inner_poly[3].y),
-			inner_poly[3],
+			Vector2(lerpf(inner_poly[0].x, inner_poly[1].x, 0.56), inner_poly[0].y),
+			Vector2(lerpf(inner_poly[5].x, inner_poly[4].x, 0.32), inner_poly[5].y),
+			inner_poly[6],
+			inner_poly[7],
 		])
-		ctrl.draw_colored_polygon(sheen, Color(0.96, 0.98, 1.0, 0.28))
+		ctrl.draw_colored_polygon(sheen, Color(0.94, 0.98, 1.0, 0.16 if pressed else 0.10))
 
-		# Contorno metálico / LED luminoso al pisar
+		# Contorno metálico biselado + halo LED al pisar
 		var rim := PackedVector2Array(outer_poly)
 		rim.append(outer_poly[0])
-		ctrl.draw_polyline(rim, accent if pressed else Color(0.88, 0.92, 0.98, 0.85), 3.2 if pressed else 2.2, true)
+		ctrl.draw_polyline(rim, accent if pressed else Color(0.72, 0.80, 0.92, 0.86), 3.4 if pressed else 2.3, true)
 
-		# Barra LED superior (verde al acelerar, rojo al frenar)
-		var led_l: float = top_inset + 10.0
-		var led_w: float = (sz.x - top_inset * 2.0) - 20.0
-		ctrl.draw_rect(Rect2(Vector2(led_l, top_y + 8.0), Vector2(maxf(led_w, 10.0), 5.0)), accent if pressed else Color(accent.r, accent.g, accent.b, 0.58), true)
+		# Barra LED superior de telemetría (verde brillante = acelerar, rojo carmesí = frenar)
+		var led_l: float = top_in + cut + 4.0
+		var led_w: float = maxf((sz.x - (top_in + cut) * 2.0) - 8.0, 14.0)
+		ctrl.draw_rect(Rect2(Vector2(led_l, top_y + 7.0), Vector2(led_w, 5.5)), accent if pressed else Color(accent.r, accent.g, accent.b, 0.72), true)
 
-		# Remaches metálicos en las 4 esquinas del pedal
+		# 4 remaches Torx en las esquinas
 		for rp in [
-			inner_poly[0] + Vector2(6.0, 12.0),
-			inner_poly[1] + Vector2(-6.0, 12.0),
-			inner_poly[2] + Vector2(-6.0, -20.0),
-			inner_poly[3] + Vector2(6.0, -20.0),
+			Vector2(top_in + 12.0, top_y + 18.0),
+			Vector2(sz.x - top_in - 12.0, top_y + 18.0),
+			Vector2(sz.x - bot_in - 12.0, bot_y - 30.0),
+			Vector2(bot_in + 12.0, bot_y - 30.0),
 		]:
-			ctrl.draw_circle(rp, 2.3, Color(0.18, 0.21, 0.26, 0.95))
-			ctrl.draw_arc(rp, 2.3, 0.0, TAU, 10, Color(0.95, 0.97, 1.0, 0.70), 1.0, true)
+			ctrl.draw_circle(rp, 2.5, Color(0.16, 0.20, 0.26, 0.96))
+			ctrl.draw_arc(rp, 2.5, 0.0, TAU, 10, Color(0.92, 0.96, 1.0, 0.70), 1.0, true)
 
-		# Tacos de goma antideslizantes y perforaciones deportivas GT3
+		# Ranuras de goma antideslizantes + perforaciones de aligeramiento GT3
 		var rows: int = 5 if is_gas else 3
-		var start_y: float = top_y + 22.0
-		var usable_h: float = maxf((bot_y - 28.0) - start_y, 24.0)
+		var start_y: float = top_y + 24.0
+		var end_y: float = bot_y - 34.0
+		var usable_h: float = maxf(end_y - start_y, 26.0)
 		var step_y: float = usable_h / float(rows)
 		for i in range(rows):
 			var frac: float = (float(i) + 0.35) / float(rows)
-			var ry: float = start_y + float(i) * step_y + step_y * 0.28
-			var lx: float = lerpf(top_inset + 11.0, bot_inset + 11.0, frac)
-			var rx: float = lerpf(sz.x - top_inset - 11.0, sz.x - bot_inset - 11.0, frac)
-			# Banda de goma negra antideslizante con brillo sutil
-			ctrl.draw_rect(Rect2(Vector2(lx, ry - 3.5), Vector2(maxf(rx - lx, 10.0), 7.0)), Color(0.08, 0.10, 0.13, 0.94), true)
-			ctrl.draw_rect(Rect2(Vector2(lx + 2.0, ry - 3.5), Vector2(maxf(rx - lx - 4.0, 6.0), 1.6)), Color(0.42, 0.48, 0.56, 0.55), true)
-			# Orificios metálicos perforados entre bandas
+			var ry: float = start_y + float(i) * step_y + step_y * 0.24
+			var lx: float = lerpf(top_in + 13.0, bot_in + 13.0, frac)
+			var rx: float = lerpf(sz.x - top_in - 13.0, sz.x - bot_in - 13.0, frac)
+			var gw: float = maxf(rx - lx, 12.0)
+			# Banda de goma vulcanizada antideslizante + filo metálico
+			ctrl.draw_rect(Rect2(Vector2(lx, ry - 4.0), Vector2(gw, 8.0)), Color(0.05, 0.06, 0.09, 0.96), true)
+			ctrl.draw_rect(Rect2(Vector2(lx + 2.0, ry - 4.0), Vector2(maxf(gw - 4.0, 6.0), 1.8)), Color(accent.r, accent.g, accent.b, 0.55) if pressed else Color(0.60, 0.70, 0.84, 0.48), true)
+			# Orificios CNC perforados entre bandas
 			var cols: int = 2 if is_gas else 3
-			var hy: float = ry + step_y * 0.46
-			if hy < bot_y - 26.0:
+			var hy: float = ry + step_y * 0.48
+			if hy < end_y - 6.0:
 				for c_idx in range(cols):
-					var hx: float = lerpf(lx, rx, float(c_idx + 1) / float(cols + 1))
-					ctrl.draw_circle(Vector2(hx, hy), 3.6, Color(0.10, 0.12, 0.16, 0.96))
-					ctrl.draw_arc(Vector2(hx, hy), 3.6, 0.0, TAU, 12, Color(0.92, 0.96, 1.0, 0.65), 1.1, true)
+					var hx: float = lerpf(lx + 4.0, rx - 4.0, float(c_idx + 1) / float(cols + 1))
+					ctrl.draw_circle(Vector2(hx, hy), 3.8, Color(0.05, 0.06, 0.09, 0.98))
+					ctrl.draw_arc(Vector2(hx, hy), 3.8, 0.0, TAU, 12, Color(0.84, 0.90, 0.98, 0.62), 1.1, true)
 
-		# Etiqueta clara en la base del pedal
+		# Placa inferior oscura de alto contraste + etiqueta profesional grande (25px para móvil!)
+		var badge_l: float = bot_in + 6.0
+		var badge_w: float = maxf(sz.x - (bot_in + 6.0) * 2.0, 24.0)
+		var badge_y: float = bot_y - 38.0
+		ctrl.draw_rect(Rect2(Vector2(badge_l, badge_y), Vector2(badge_w, 34.0)), Color(0.04, 0.05, 0.08, 0.94), true)
+		ctrl.draw_rect(Rect2(Vector2(badge_l, badge_y), Vector2(badge_w, 2.5)), accent if pressed else Color(accent.r, accent.g, accent.b, 0.78), true)
 		var lbl_txt: String = "ACELERAR" if is_gas else "FRENAR"
-		var fnt: Font = AAAType.get_bold_font()
-		var txt_col := accent if pressed else Color(0.06, 0.08, 0.12, 0.98)
-		ctrl.draw_string(fnt, Vector2(bot_inset, bot_y - 9.0), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, maxf(sz.x - bot_inset * 2.0, 20.0), 11, txt_col)
+		var txt_col := accent if pressed else Color(0.96, 0.98, 1.0, 0.98)
+		ctrl.draw_string(fnt, Vector2(badge_l, bot_y - 11.0), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, badge_w, 25, txt_col)
 	)
 	return ctrl
 
-func _make_ps5_pad(label_txt: String, sub_txt: String, accent: Color, key_name: String, al: float, ar: float, at: float, ab: float, is_circle: bool = false, is_trigger: bool = false, on_click_cb: Callable = Callable()) -> Button:
-	var btn := Button.new()
-	btn.text = label_txt if sub_txt.is_empty() else ("%s\n%s" % [label_txt, sub_txt])
-	btn.focus_mode = Control.FOCUS_NONE
-	btn.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
-	btn.anchor_left = al; btn.anchor_right = ar
-	btn.anchor_top = at; btn.anchor_bottom = ab
-	btn.offset_left = 0; btn.offset_right = 0; btn.offset_top = 0; btn.offset_bottom = 0
-	btn.add_theme_font_override("font", AAAType.get_bold_font())
-	btn.add_theme_font_size_override("font_size", 20 if not sub_txt.is_empty() else 22)
-	btn.add_theme_color_override("font_color", Color(0.97, 0.99, 1.0))
-
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.06, 0.08, 0.13, 0.88)
-	sb.border_width_left = 3; sb.border_width_right = 3
-	sb.border_width_top = 3; sb.border_width_bottom = 4
-	sb.border_color = Color(accent.r, accent.g, accent.b, 0.96)
-	var rad: int = 20 if is_circle else 14
-	sb.corner_radius_top_left = rad; sb.corner_radius_top_right = rad
-	sb.corner_radius_bottom_left = rad; sb.corner_radius_bottom_right = rad
-	sb.shadow_color = Color(accent.r, accent.g, accent.b, 0.34)
-	sb.shadow_size = 9
-	sb.content_margin_left = 8; sb.content_margin_right = 8
-	sb.content_margin_top = 6; sb.content_margin_bottom = 6
-	btn.add_theme_stylebox_override("normal", sb)
-	btn.add_theme_stylebox_override("hover", sb)
-
-	var sb_p := sb.duplicate() as StyleBoxFlat
-	sb_p.bg_color = Color(accent.r, accent.g, accent.b, 0.55)
-	sb_p.border_color = Color(1.0, 1.0, 1.0, 1.0)
-	sb_p.shadow_size = 14
-	btn.add_theme_stylebox_override("pressed", sb_p)
+func _make_pro_icon_pad(icon_type: String, label_txt: String, accent: Color, key_name: String, al: float, ar: float, at: float, ab: float, is_circle: bool = true, on_click_cb: Callable = Callable()) -> Control:
+	# 100% Pro Motorsport Vector Icon Buttons (carbon-titanium housing + crisp custom icon, 0% FPS cost!)
+	var ctrl := Control.new()
+	ctrl.name = "ProIconPad_" + icon_type
+	ctrl.anchor_left = al; ctrl.anchor_right = ar
+	ctrl.anchor_top = at; ctrl.anchor_bottom = ab
+	ctrl.offset_left = 0; ctrl.offset_right = 0; ctrl.offset_top = 0; ctrl.offset_bottom = 0
+	ctrl.mouse_filter = Control.MOUSE_FILTER_STOP
+	ctrl.set_meta("_tap_pressed", false)
 
 	if on_click_cb.is_valid():
-		btn.pressed.connect(on_click_cb)
-	elif not key_name.is_empty():
-		btn.button_down.connect(func():
-			_set_pad_finger(key_name, -100, true)
-		)
-		btn.button_up.connect(func():
-			_set_pad_finger(key_name, -100, false)
-		)
-		btn.gui_input.connect(func(ev: InputEvent):
+		ctrl.gui_input.connect(func(ev: InputEvent):
 			if ev is InputEventScreenTouch:
 				var te := ev as InputEventScreenTouch
-				_set_pad_finger(key_name, te.index, te.pressed)
+				ctrl.set_meta("_tap_pressed", te.pressed)
+				ctrl.queue_redraw()
+				if te.pressed:
+					on_click_cb.call()
+			elif ev is InputEventMouseButton:
+				var mb := ev as InputEventMouseButton
+				if mb.button_index == MOUSE_BUTTON_LEFT:
+					ctrl.set_meta("_tap_pressed", mb.pressed)
+					ctrl.queue_redraw()
+					if mb.pressed:
+						on_click_cb.call()
 		)
-	return btn
+		ctrl.mouse_exited.connect(func():
+			if bool(ctrl.get_meta("_tap_pressed", false)):
+				ctrl.set_meta("_tap_pressed", false)
+				ctrl.queue_redraw()
+		)
+	elif not key_name.is_empty():
+		_attach_multitouch(ctrl, key_name)
+
+	ctrl.draw.connect(func():
+		var sz: Vector2 = ctrl.size
+		if sz.x < 24.0 or sz.y < 24.0:
+			return
+		var pressed: bool = bool(_touch_state.get(key_name, false)) if not key_name.is_empty() else bool(ctrl.get_meta("_tap_pressed", false))
+		var press_y: float = 4.0 if pressed else 0.0
+		var cx: float = sz.x * 0.5
+		var cy: float = sz.y * 0.5 + press_y * 0.6
+		var r: float = minf(sz.x, sz.y) * 0.46
+		var fnt: Font = AAAType.get_bold_font()
+
+		if is_circle:
+			# Sombra 3D circular
+			if not pressed:
+				ctrl.draw_circle(Vector2(cx, cy + 5.0), r + 1.0, Color(0.0, 0.0, 0.0, 0.62))
+			# Carcasa exterior de fibra de carbono oscuro
+			var outer_c := Color(accent.r * 0.28, accent.g * 0.28, accent.b * 0.28, 0.96) if pressed else Color(0.055, 0.070, 0.105, 0.92)
+			ctrl.draw_circle(Vector2(cx, cy), r, outer_c)
+			# Placa interior CNC de titanio oscuro
+			var inner_c := Color(accent.r * 0.40 + 0.06, accent.g * 0.40 + 0.06, accent.b * 0.40 + 0.08, 0.95) if pressed else Color(0.11, 0.14, 0.20, 0.94)
+			ctrl.draw_circle(Vector2(cx, cy), r - 5.0, inner_c)
+			# Reflejo superior tipo cristal
+			ctrl.draw_arc(Vector2(cx, cy), r - 6.0, -PI * 0.85, -PI * 0.15, 24, Color(0.95, 0.98, 1.0, 0.26 if pressed else 0.16), 3.0, true)
+			# Anillo LED exterior + bisel interior
+			ctrl.draw_arc(Vector2(cx, cy), r, 0.0, TAU, 36, Color(1.0, 1.0, 1.0, 1.0) if pressed else accent, 3.6 if pressed else 2.6, true)
+			ctrl.draw_arc(Vector2(cx, cy), r - 4.5, 0.0, TAU, 32, Color(accent.r, accent.g, accent.b, 0.45), 1.4, true)
+		else:
+			# Pod octogonal deportivo CNC (para Cámara y Volver a Pista)
+			var m: float = 3.0
+			var x0: float = m
+			var x1: float = sz.x - m
+			var y0: float = m + press_y
+			var y1: float = sz.y - (2.0 if pressed else 6.0)
+			var cut: float = minf(x1 - x0, y1 - y0) * 0.22
+			var poly := PackedVector2Array([
+				Vector2(x0 + cut, y0), Vector2(x1 - cut, y0),
+				Vector2(x1, y0 + cut), Vector2(x1, y1 - cut),
+				Vector2(x1 - cut, y1), Vector2(x0 + cut, y1),
+				Vector2(x0, y1 - cut), Vector2(x0, y0 + cut),
+			])
+			if not pressed:
+				var shp := PackedVector2Array()
+				for p in poly:
+					shp.append(p + Vector2(0.0, 5.0))
+				ctrl.draw_colored_polygon(shp, Color(0.0, 0.0, 0.0, 0.60))
+			var bg_o := Color(accent.r * 0.24, accent.g * 0.24, accent.b * 0.24, 0.96) if pressed else Color(0.055, 0.070, 0.105, 0.92)
+			ctrl.draw_colored_polygon(poly, bg_o)
+			var in_p := PackedVector2Array()
+			var pc := Vector2((x0 + x1) * 0.5, (y0 + y1) * 0.5)
+			for p in poly:
+				in_p.append(p + (pc - p).normalized() * 4.5)
+			var bg_i := Color(accent.r * 0.36 + 0.08, accent.g * 0.36 + 0.08, accent.b * 0.36 + 0.08, 0.95) if pressed else Color(0.11, 0.14, 0.20, 0.94)
+			ctrl.draw_colored_polygon(in_p, bg_i)
+			var closed := PackedVector2Array(poly)
+			closed.append(poly[0])
+			ctrl.draw_polyline(closed, Color(1.0, 1.0, 1.0, 1.0) if pressed else accent, 3.2 if pressed else 2.3, true)
+
+		# === FIGURA VECTORIAL PROFESIONAL SEGÚN FUNCIÓN ===
+		var ic_y: float = cy - r * 0.14
+		var s: float = r * 0.56
+		var ic_col: Color = Color(1.0, 1.0, 1.0, 1.0) if pressed else Color(0.95, 0.98, 1.0, 0.96)
+		var hi_col: Color = Color(1.0, 1.0, 1.0, 1.0) if pressed else accent
+
+		if icon_type == "nitro":
+			# Emblema profesional: Tanque N2O + Llama/Rayo Turbo
+			var bw: float = s * 0.58
+			var bh: float = s * 0.92
+			var bx: float = cx - bw * 0.62
+			var by: float = ic_y - bh * 0.46
+			# Válvula superior del cilindro
+			ctrl.draw_rect(Rect2(Vector2(bx + bw * 0.30, by - bh * 0.20), Vector2(bw * 0.40, bh * 0.18)), ic_col, true)
+			ctrl.draw_rect(Rect2(Vector2(bx + bw * 0.14, by - bh * 0.26), Vector2(bw * 0.72, bh * 0.09)), hi_col, true)
+			# Cuerpo presurizado N2O
+			ctrl.draw_rect(Rect2(Vector2(bx, by), Vector2(bw, bh)), hi_col, true)
+			ctrl.draw_rect(Rect2(Vector2(bx + 2.0, by + bh * 0.22), Vector2(bw - 4.0, bh * 0.34)), Color(0.05, 0.08, 0.13, 0.92), true)
+			ctrl.draw_string(fnt, Vector2(bx, by + bh * 0.49), "N2O", HORIZONTAL_ALIGNMENT_CENTER, bw, int(maxf(s * 0.32, 9.0)), ic_col)
+			# Rayo / llama turbo al costado derecho
+			var lx: float = cx + s * 0.34
+			var bolt := PackedVector2Array([
+				Vector2(lx + s * 0.16, ic_y - s * 0.58),
+				Vector2(lx - s * 0.24, ic_y + s * 0.02),
+				Vector2(lx + s * 0.02, ic_y + s * 0.02),
+				Vector2(lx - s * 0.18, ic_y + s * 0.58),
+				Vector2(lx + s * 0.30, ic_y - s * 0.08),
+				Vector2(lx + s * 0.02, ic_y - s * 0.08),
+			])
+			ctrl.draw_colored_polygon(bolt, ic_col)
+
+		elif icon_type == "drift":
+			# Emblema automotriz real de Freno de Mano / Derrape: (( P ))
+			var dr: float = s * 0.56
+			ctrl.draw_arc(Vector2(cx, ic_y), dr, 0.0, TAU, 28, ic_col, 3.0, true)
+			# Pinzas de freno curvas a izquierda y derecha
+			ctrl.draw_arc(Vector2(cx, ic_y), dr + s * 0.24, PI * 0.72, PI * 1.28, 16, hi_col, 3.6, true)
+			ctrl.draw_arc(Vector2(cx, ic_y), dr + s * 0.24, -PI * 0.28, PI * 0.28, 16, hi_col, 3.6, true)
+			ctrl.draw_string(fnt, Vector2(cx - dr, ic_y + dr * 0.42), "P", HORIZONTAL_ALIGNMENT_CENTER, dr * 2.0, int(maxf(dr * 1.25, 14.0)), hi_col)
+
+		elif icon_type == "camera":
+			# Emblema profesional de Cámara Deportiva con lente óptico
+			var cw: float = s * 1.28
+			var ch: float = s * 0.80
+			var cx0: float = cx - cw * 0.5
+			var cy0: float = ic_y - ch * 0.44
+			# Visor superior trapezoidal
+			var hump := PackedVector2Array([
+				Vector2(cx - cw * 0.24, cy0),
+				Vector2(cx - cw * 0.16, cy0 - ch * 0.22),
+				Vector2(cx + cw * 0.16, cy0 - ch * 0.22),
+				Vector2(cx + cw * 0.24, cy0),
+			])
+			ctrl.draw_colored_polygon(hump, ic_col)
+			# Cuerpo de la cámara
+			ctrl.draw_rect(Rect2(Vector2(cx0, cy0), Vector2(cw, ch)), ic_col, true)
+			# Lente óptico concéntrico + destello
+			var lr: float = ch * 0.34
+			ctrl.draw_circle(Vector2(cx, cy0 + ch * 0.52), lr + 2.5, Color(0.06, 0.08, 0.12, 0.96))
+			ctrl.draw_arc(Vector2(cx, cy0 + ch * 0.52), lr, 0.0, TAU, 24, hi_col, 2.4, true)
+			ctrl.draw_circle(Vector2(cx - lr * 0.28, cy0 + ch * 0.52 - lr * 0.28), lr * 0.22, Color(1.0, 1.0, 1.0, 0.88))
+			# Luz piloto roja de grabación
+			ctrl.draw_circle(Vector2(cx0 + cw * 0.84, cy0 + ch * 0.22), 2.8, Color(1.0, 0.22, 0.24, 1.0))
+
+		elif icon_type == "reset":
+			# Emblema profesional de Retorno / Reinicio a Pista (flecha circular 270°)
+			var rr: float = s * 0.58
+			ctrl.draw_arc(Vector2(cx, ic_y), rr, -PI * 0.35, PI * 1.25, 28, ic_col, 3.8, true)
+			# Punta de flecha nítida al final del arco
+			var ang: float = -PI * 0.35
+			var tip := Vector2(cx + cos(ang) * rr, ic_y + sin(ang) * rr)
+			var head := PackedVector2Array([
+				tip + Vector2(s * 0.12, -s * 0.26),
+				tip + Vector2(s * 0.16, s * 0.24),
+				tip + Vector2(-s * 0.28, s * 0.06),
+			])
+			ctrl.draw_colored_polygon(head, hi_col)
+
+		# Etiqueta profesional nítida debajo del ícono (compacta para no tapar la pista)
+		var lbl_y: float = (cy + r * 0.78) if is_circle else (sz.y - (8.0 if pressed else 11.0))
+		ctrl.draw_string(fnt, Vector2(0.0, lbl_y), label_txt, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 15, hi_col)
+	)
+	return ctrl
 
 func _build_mobile_touch_controls() -> void:
-	var show_by_default: bool = DisplayServer.is_touchscreen_available()
+	var show_by_default: bool = OS.has_feature("android") or OS.has_feature("ios") or DisplayServer.is_touchscreen_available()
 	var show_toggle_bar: bool = OS.has_feature("web") or show_by_default
 	_touch_root = Control.new()
 	_touch_root.name = "MobileTouchControls"
 	_touch_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_touch_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_touch_root.modulate = Color(1.0, 1.0, 1.0, 0.84)
 	_touch_root.z_index = 50
 	_touch_root.visible = show_by_default
 	_hud_root.add_child(_touch_root)
@@ -3088,28 +4455,27 @@ func _build_mobile_touch_controls() -> void:
 	var ps_grn  := Color(0.22, 0.92, 0.62, 0.95)
 	var ps_wht  := Color(0.86, 0.90, 0.96, 0.92)
 
-	# === LADO IZQUIERDO: FLECHAS DE DIRECCIÓN DEPORTIVAS (◀ IZQUIERDA · DERECHA ▶) ===
-	_touch_root.add_child(_make_steer_arrow_pad(true,  "left",  0.025, 0.145, 0.72, 0.94))
-	_touch_root.add_child(_make_steer_arrow_pad(false, "right", 0.160, 0.280, 0.72, 0.94))
+	# === LADO IZQUIERDO: LEVAS DE DIRECCIÓN COMPACTAS Y ERGONÓMICAS (DEJAN LA PISTA LIBRE!) ===
+	_touch_root.add_child(_make_pro_steer_cluster(0.015, 0.245, 0.74, 0.96))
 
-	# === LADO DERECHO: PEDALES REALISTAS GT3 (FRENO A LA IZQ · ACELERADOR LARGO A LA DER) ===
-	_touch_root.add_child(_make_car_pedal(false, "brake", 0.735, 0.840, 0.73, 0.95))
-	_touch_root.add_child(_make_car_pedal(true,  "gas",   0.858, 0.972, 0.61, 0.95))
+	# === LADO DERECHO: PEDALES COMPACTOS PRO (FRENO A LA IZQ · ACELERADOR A LA DER) ===
+	_touch_root.add_child(_make_car_pedal(false, "brake", 0.755, 0.860, 0.74, 0.96))
+	_touch_root.add_child(_make_car_pedal(true,  "gas",   0.875, 0.985, 0.68, 0.96))
 
-	# === BOTONES SECUNDARIOS GRANDES, CLAROS Y ESPECÍFICOS ===
-	_touch_root.add_child(_make_ps5_pad("TURBO",   "NITRO",      ps_blue, "nitro", 0.835, 0.975, 0.44, 0.58, true, false))
-	_touch_root.add_child(_make_ps5_pad("DERRAPE", "FRENO MANO", ps_amb,  "drift", 0.675, 0.820, 0.55, 0.69, true, false))
-	_touch_root.add_child(_make_ps5_pad("CAMBIAR", "CÁMARA",     ps_wht,  "",      0.020, 0.155, 0.56, 0.69, false, false, func(): touch_cam_requested.emit()))
-	_touch_root.add_child(_make_ps5_pad("VOLVER",  "A PISTA",    ps_wht,  "",      0.168, 0.305, 0.56, 0.69, false, false, func(): touch_reset_requested.emit()))
+	# === BOTONES SECUNDARIOS COMPACTOS CON FIGURAS PRO (NITRO · DRIFT · CÁMARA · PISTA) ===
+	_touch_root.add_child(_make_pro_icon_pad("nitro",  "NITRO",  ps_blue, "nitro", 0.890, 0.985, 0.52, 0.66, true))
+	_touch_root.add_child(_make_pro_icon_pad("drift",  "DRIFT",  ps_amb,  "drift", 0.765, 0.860, 0.58, 0.72, true))
+	_touch_root.add_child(_make_pro_icon_pad("camera", "CÁMARA", ps_wht,  "",      0.015, 0.115, 0.59, 0.72, false, func(): touch_cam_requested.emit()))
+	_touch_root.add_child(_make_pro_icon_pad("reset",  "PISTA",  ps_blue, "",      0.125, 0.225, 0.59, 0.72, false, func(): touch_reset_requested.emit()))
 
-	# === BARRA SUPERIOR DE CONTROLES (GRANDE Y CLARA) ===
+	# === BARRA SUPERIOR DE CONTROLES (GRANDE Y CLARA PARA TELÉFONO) ===
 	var top_bar := HBoxContainer.new()
 	top_bar.anchor_left = 1.0; top_bar.anchor_right = 1.0
 	top_bar.anchor_top = 0.0; top_bar.anchor_bottom = 0.0
-	top_bar.offset_left = -650; top_bar.offset_right = -18
-	top_bar.offset_top = 70; top_bar.offset_bottom = 118
+	top_bar.offset_left = -860; top_bar.offset_right = -18
+	top_bar.offset_top = 88; top_bar.offset_bottom = 152
 	top_bar.alignment = BoxContainer.ALIGNMENT_END
-	top_bar.add_theme_constant_override("separation", 10)
+	top_bar.add_theme_constant_override("separation", 12)
 	top_bar.mouse_filter = Control.MOUSE_FILTER_PASS
 	top_bar.z_index = 51
 	top_bar.visible = show_toggle_bar
@@ -3134,7 +4500,7 @@ func _build_mobile_touch_controls() -> void:
 	b_auto.focus_mode = Control.FOCUS_NONE
 	b_auto.visible = show_by_default
 	b_auto.add_theme_font_override("font", AAAType.get_bold_font())
-	b_auto.add_theme_font_size_override("font_size", 17)
+	b_auto.add_theme_font_size_override("font_size", 24)
 	b_auto.add_theme_stylebox_override("normal", pill_sb)
 	b_auto.add_theme_stylebox_override("hover", pill_sb)
 	b_auto.add_theme_stylebox_override("pressed", pill_on)
@@ -3152,7 +4518,7 @@ func _build_mobile_touch_controls() -> void:
 	b_pause.focus_mode = Control.FOCUS_NONE
 	b_pause.visible = show_by_default
 	b_pause.add_theme_font_override("font", AAAType.get_bold_font())
-	b_pause.add_theme_font_size_override("font_size", 17)
+	b_pause.add_theme_font_size_override("font_size", 24)
 	b_pause.add_theme_stylebox_override("normal", pill_sb)
 	b_pause.add_theme_stylebox_override("hover", pill_sb)
 	b_pause.add_theme_stylebox_override("pressed", pill_on)
@@ -3163,7 +4529,7 @@ func _build_mobile_touch_controls() -> void:
 	b_tog.text = "CONTROLES: ON" if show_by_default else "CONTROLES: OFF"
 	b_tog.focus_mode = Control.FOCUS_NONE
 	b_tog.add_theme_font_override("font", AAAType.get_bold_font())
-	b_tog.add_theme_font_size_override("font_size", 17)
+	b_tog.add_theme_font_size_override("font_size", 24)
 	b_tog.add_theme_stylebox_override("normal", pill_on if show_by_default else pill_sb)
 	b_tog.add_theme_stylebox_override("hover", pill_on if show_by_default else pill_sb)
 	b_tog.add_theme_stylebox_override("pressed", pill_on)
@@ -3179,20 +4545,91 @@ func _build_mobile_touch_controls() -> void:
 	)
 	top_bar.add_child(b_tog)
 
+func _rescale_responsive_tree(node: Node, scale_f: float, is_narrow: bool) -> void:
+	if node is GridContainer:
+		var gc := node as GridContainer
+		if not gc.has_meta("_base_cols"):
+			gc.set_meta("_base_cols", gc.columns)
+		var base_c: int = int(gc.get_meta("_base_cols"))
+		if is_narrow and base_c >= 3:
+			gc.columns = 2
+		elif is_narrow and base_c == 2:
+			gc.columns = 1
+		else:
+			gc.columns = base_c
+	elif node is Button:
+		var btn := node as Button
+		if not btn.has_meta("_base_h"):
+			btn.set_meta("_base_h", btn.custom_minimum_size.y)
+			btn.set_meta("_base_w", btn.custom_minimum_size.x)
+			btn.set_meta("_base_fs", btn.get_theme_font_size("font_size"))
+		var bh: float = float(btn.get_meta("_base_h"))
+		var bw: float = float(btn.get_meta("_base_w"))
+		var bfs: int = int(btn.get_meta("_base_fs"))
+		btn.clip_text = true
+		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		if bh > 0.0:
+			btn.custom_minimum_size.y = clampf(bh * scale_f, 54.0, maxf(bh * 1.35, 96.0))
+		if bw > 0.0:
+			btn.custom_minimum_size.x = clampf(bw * scale_f, 84.0, maxf(bw * 1.35, 220.0))
+		if bfs > 0:
+			btn.add_theme_font_size_override("font_size", clampi(int(round(float(bfs) * scale_f)), 18, maxi(int(round(float(bfs) * 1.35)), 34)))
+	elif node is Label:
+		var lbl := node as Label
+		if not lbl.has_meta("_base_fs"):
+			lbl.set_meta("_base_fs", lbl.get_theme_font_size("font_size"))
+			lbl.set_meta("_base_w", lbl.custom_minimum_size.x)
+		var lfs: int = int(lbl.get_meta("_base_fs"))
+		var lw: float = float(lbl.get_meta("_base_w"))
+		if lfs > 0:
+			lbl.add_theme_font_size_override("font_size", clampi(int(round(float(lfs) * scale_f)), 18, maxi(int(round(float(lfs) * 1.35)), 64)))
+		if lw > 0.0:
+			lbl.custom_minimum_size.x = clampf(lw * scale_f, 110.0, maxf(lw * 1.35, 260.0))
+	elif node is LineEdit:
+		var le := node as LineEdit
+		if not le.has_meta("_base_h"):
+			le.set_meta("_base_h", le.custom_minimum_size.y)
+			le.set_meta("_base_fs", le.get_theme_font_size("font_size"))
+		le.custom_minimum_size.y = clampf(float(le.get_meta("_base_h")) * scale_f, 56.0, 96.0)
+		var lefs: int = int(le.get_meta("_base_fs"))
+		if lefs > 0:
+			le.add_theme_font_size_override("font_size", clampi(int(round(float(lefs) * scale_f)), 20, maxi(int(round(float(lefs) * 1.35)), 34)))
+	elif node is CheckBox:
+		var cb := node as CheckBox
+		if not cb.has_meta("_base_fs"):
+			cb.set_meta("_base_fs", cb.get_theme_font_size("font_size"))
+		var cbfs: int = int(cb.get_meta("_base_fs"))
+		if cbfs > 0:
+			cb.add_theme_font_size_override("font_size", clampi(int(round(float(cbfs) * scale_f)), 18, maxi(int(round(float(cbfs) * 1.35)), 30)))
+	elif node is ProgressBar:
+		var pb := node as ProgressBar
+		if not pb.has_meta("_base_h"):
+			pb.set_meta("_base_h", pb.custom_minimum_size.y)
+		pb.custom_minimum_size.y = clampf(float(pb.get_meta("_base_h")) * scale_f, 12.0, 28.0)
+	for ch in node.get_children():
+		_rescale_responsive_tree(ch, scale_f, is_narrow)
+
 func _apply_responsive_layout() -> void:
 	var vp := get_viewport()
 	if not vp:
 		return
 	var sz: Vector2 = vp.get_visible_rect().size
+	if sz.x < 10.0 or sz.y < 10.0:
+		return
 	var is_portrait: bool = sz.y > sz.x
-	var is_mobile_landscape: bool = (not is_portrait) and (DisplayServer.is_touchscreen_available() or sz.y < 620.0 or sz.x < 960.0)
+	var is_touch_dev: bool = DisplayServer.is_touchscreen_available() or OS.has_feature("android") or OS.has_feature("ios")
+	var is_mobile_landscape: bool = (not is_portrait) and (is_touch_dev or sz.y < 620.0 or sz.x < 960.0)
+	# En teléfono/tablet AGRANDAMOS botones y texto (1.18x) en vez de encogerlos sobre el lienzo 1080p!
+	var scale_f: float = 1.18 if is_touch_dev else clampf(minf(sz.x / 1280.0, sz.y / 720.0), 0.85, 1.0)
+	var is_narrow: bool = is_portrait or sz.x < 680.0
 	if is_portrait:
 		if _login_panel:
-			_login_panel.anchor_left = 0.01; _login_panel.anchor_right = 0.99
-			_login_panel.anchor_top = 0.01; _login_panel.anchor_bottom = 0.99
+			_login_panel.anchor_left = 0.03; _login_panel.anchor_right = 0.97
+			_login_panel.anchor_top = 0.24; _login_panel.anchor_bottom = 0.98
 		if _garage_panel:
-			_garage_panel.anchor_left = 0.01; _garage_panel.anchor_right = 0.99
-			_garage_panel.anchor_top = 0.01; _garage_panel.anchor_bottom = 0.99
+			# En vertical: la mitad superior (0%..43%) queda 100% libre para ver el carro y la pista 3D!
+			_garage_panel.anchor_left = 0.015; _garage_panel.anchor_right = 0.985
+			_garage_panel.anchor_top = 0.43; _garage_panel.anchor_bottom = 0.99
 		if _finish_panel:
 			_finish_panel.anchor_left = 0.02; _finish_panel.anchor_right = 0.98
 			_finish_panel.anchor_top = 0.02; _finish_panel.anchor_bottom = 0.98
@@ -3201,11 +4638,12 @@ func _apply_responsive_layout() -> void:
 			_pause_panel.anchor_top = 0.12; _pause_panel.anchor_bottom = 0.88
 	elif is_mobile_landscape:
 		if _login_panel:
-			_login_panel.anchor_left = 0.01; _login_panel.anchor_right = 0.99
-			_login_panel.anchor_top = 0.01; _login_panel.anchor_bottom = 0.99
+			_login_panel.anchor_left = 0.015; _login_panel.anchor_right = 0.50
+			_login_panel.anchor_top = 0.02; _login_panel.anchor_bottom = 0.98
 		if _garage_panel:
-			_garage_panel.anchor_left = 0.01; _garage_panel.anchor_right = 0.99
-			_garage_panel.anchor_top = 0.01; _garage_panel.anchor_bottom = 0.99
+			# En celular horizontal: barra izquierda 48%, dejando toda la derecha libre para el carro 3D!
+			_garage_panel.anchor_left = 0.015; _garage_panel.anchor_right = 0.48
+			_garage_panel.anchor_top = 0.02; _garage_panel.anchor_bottom = 0.98
 		if _finish_panel:
 			_finish_panel.anchor_left = 0.02; _finish_panel.anchor_right = 0.98
 			_finish_panel.anchor_top = 0.02; _finish_panel.anchor_bottom = 0.98
@@ -3214,14 +4652,23 @@ func _apply_responsive_layout() -> void:
 			_pause_panel.anchor_top = 0.08; _pause_panel.anchor_bottom = 0.92
 	else:
 		if _login_panel:
-			_login_panel.anchor_left = 0.01; _login_panel.anchor_right = 0.72
-			_login_panel.anchor_top = 0.01; _login_panel.anchor_bottom = 0.99
+			_login_panel.anchor_left = 0.015; _login_panel.anchor_right = 0.44
+			_login_panel.anchor_top = 0.03; _login_panel.anchor_bottom = 0.97
 		if _garage_panel:
-			_garage_panel.anchor_left = 0.01; _garage_panel.anchor_right = 0.72
-			_garage_panel.anchor_top = 0.01; _garage_panel.anchor_bottom = 0.99
+			# En PC: panel flotante sleek de vidrio (42% izquierda), 58% derecho 100% despejado!
+			_garage_panel.anchor_left = 0.015; _garage_panel.anchor_right = 0.42
+			_garage_panel.anchor_top = 0.025; _garage_panel.anchor_bottom = 0.975
 		if _finish_panel:
 			_finish_panel.anchor_left = 0.12; _finish_panel.anchor_right = 0.88
 			_finish_panel.anchor_top = 0.04; _finish_panel.anchor_bottom = 0.96
 		if _pause_panel:
 			_pause_panel.anchor_left = 0.34; _pause_panel.anchor_right = 0.66
 			_pause_panel.anchor_top = 0.18; _pause_panel.anchor_bottom = 0.82
+	if _login_panel:
+		_rescale_responsive_tree(_login_panel, scale_f, is_narrow)
+	if _garage_panel:
+		_rescale_responsive_tree(_garage_panel, scale_f, is_narrow)
+	if _pause_panel:
+		_rescale_responsive_tree(_pause_panel, scale_f, is_narrow)
+	if _finish_panel:
+		_rescale_responsive_tree(_finish_panel, scale_f, is_narrow)
