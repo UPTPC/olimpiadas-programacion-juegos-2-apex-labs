@@ -53,14 +53,28 @@ static func _make_wav(samples: PackedFloat32Array, mix_rate: int, loop: bool) ->
 	return wav
 
 static func _bake_impact_wav() -> AudioStreamWAV:
-	var sr: int = 16000
-	var n: int = 4400
+	# Sonido realista de choque automotriz: golpe grave de chasis + crujido metálico de latonería + chispas
+	var sr: int = 22050
+	var n: int = 9200 # ~0.42s de golpe contundente y claro
 	var buf := PackedFloat32Array()
 	buf.resize(n)
+	var seed_val: int = 133791
+	var lp_noise: float = 0.0
 	for i in range(n):
-		var env: float = exp(-float(i) / 680.0)
-		var body: float = sin(float(i) * 0.028) * 0.82 + sin(float(i) * 0.072) * 0.28
-		buf[i] = tanh(body * env * 1.4) * 0.78
+		var t: float = float(i) / float(sr)
+		# Generador pseudoaleatorio rápido para ruido metálico de latonería
+		seed_val = (seed_val * 1103515245 + 12345) & 0x7fffffff
+		var white: float = (float(seed_val) / 1073741824.0) - 1.0
+		lp_noise = lp_noise * 0.45 + white * 0.55
+		# 1. Golpe grave de chasis (sweep 130 Hz -> 36 Hz)
+		var thud_env: float = exp(-t * 14.5)
+		var thud_freq: float = 36.0 + 94.0 * exp(-t * 28.0)
+		var thud: float = sin(TAU * thud_freq * t) * thud_env * 1.15
+		# 2. Crujido metálico de choque (ataque instantáneo + resonancias metálicas inarmónicas)
+		var crunch_env: float = exp(-t * 9.5)
+		var metal_ring: float = (sin(TAU * 285.0 * t) * 0.35 + sin(TAU * 535.0 * t) * 0.25 + sin(TAU * 890.0 * t) * 0.18) * exp(-t * 16.0)
+		var crunch: float = (lp_noise * 0.85 + white * 0.40) * crunch_env
+		buf[i] = tanh((thud + crunch + metal_ring) * 1.65) * 0.94
 	return _make_wav(buf, sr, false)
 
 func _play_one_shot(wav: AudioStreamWAV, vol_db: float = -6.0, pitch: float = 1.0) -> void:
@@ -80,8 +94,8 @@ func trigger_fia_beep(_is_go: bool = false) -> void:
 	pass
 
 func trigger_impact(intensity: float = 0.85) -> void:
-	var v_db: float = lerpf(-15.0, -5.0, clampf(intensity, 0.15, 1.0))
-	_play_one_shot(_impact_wav, v_db, randf_range(0.86, 1.04))
+	var v_db: float = lerpf(-3.5, 2.5, clampf(intensity, 0.20, 1.0))
+	_play_one_shot(_impact_wav, v_db, randf_range(0.84, 1.08))
 
 func trigger_thunder() -> void:
 	pass
