@@ -57,6 +57,11 @@ var shortcuts: Array[Dictionary] = []
 var _boost_pads: Array[Dictionary] = []
 var _stunt_ramps: Array[Dictionary] = []
 var _breakable_cones: Array[Dictionary] = []
+var _spin_turbines: Array[Node3D] = []
+var _sky_blimps: Array[Dictionary] = []
+var _sky_birds: Array[Dictionary] = []
+var _monorail_train: Node3D = null
+var _fire_mats: Array[StandardMaterial3D] = []
 var _shortcut_chevron_mats: Array[StandardMaterial3D] = []
 var _beacon_mats: Array[StandardMaterial3D] = []
 var _night_emissive_mats: Array[StandardMaterial3D] = []
@@ -142,6 +147,7 @@ func _ready() -> void:
 	_build_graffiti_photo_backdrops()
 	_build_unique_track_signature()
 	_build_interactive_track_features()
+	_build_roadside_details_and_life()
 	# Disable unnecessary directional shadow casting on all trackside meshes (zero messy road shadows + higher iGPU FPS!)
 	_disable_prop_shadows(self)
 	# Merge static trackside meshes by material into batched ArrayMeshes (cuts ~2000+ draw calls -> ~40!)
@@ -171,6 +177,39 @@ func _process(delta: float) -> void:
 				_heli_spotlight.visible = false
 	if _heli_rotor:
 		_heli_rotor.rotation.y += delta * 26.0
+
+	# Vida en movimiento a los lados de la pista (v10.2.0 — 0% costo de FPS!)
+	for tb in _spin_turbines:
+		if is_instance_valid(tb):
+			tb.rotation.z += delta * 2.2
+	for bl in _sky_blimps:
+		var bn: Node3D = bl["node"] as Node3D
+		if is_instance_valid(bn):
+			var ba: float = float(bl["angle"]) + delta * float(bl["speed"])
+			bl["angle"] = ba
+			var rad: float = float(bl["radius"])
+			bn.position = Vector3(95.0 + cos(ba) * rad, float(bl["height"]) + sin(_anim_time * 0.7 + ba) * 2.4, sin(ba) * rad)
+			bn.rotation.y = -ba
+	for bd in _sky_birds:
+		var bnode: Node3D = bd["node"] as Node3D
+		if is_instance_valid(bnode):
+			var a: float = float(bd["angle"]) + delta * float(bd["speed"])
+			bd["angle"] = a
+			var r_b: float = float(bd["radius"])
+			bnode.position = Vector3(float(bd["cx"]) + cos(a) * r_b, float(bd["y"]) + sin(_anim_time * 2.4 + a) * 1.4, float(bd["cz"]) + sin(a) * r_b)
+			bnode.rotation.y = -a
+	if _monorail_train and is_instance_valid(_monorail_train):
+		var m_t: float = fposmod(_anim_time * 24.0, maxf(track_length, 10.0))
+		var mp: Vector3 = get_point_at(m_t)
+		var mf: Vector3 = get_flat_forward_at(m_t)
+		var mr: Vector3 = mf.cross(Vector3.UP).normalized()
+		_monorail_train.position = mp + mr * (ROAD_WIDTH * 0.5 + 11.5) + Vector3(0.0, 14.5, 0.0)
+		_monorail_train.rotation.y = atan2(mf.x, mf.z)
+	if not _fire_mats.is_empty():
+		var f_e: float = 3.6 + sin(_anim_time * 13.0) * 1.1 + cos(_anim_time * 21.0) * 0.5
+		for fm in _fire_mats:
+			if is_instance_valid(fm):
+				fm.emission_energy_multiplier = f_e
 
 	# Física ligera de conos rompibles volando al ser golpeados
 	for c in _breakable_cones:
@@ -4219,7 +4258,7 @@ func _batch_static_meshes() -> void:
 			if tm: anim_mats[tm.get_instance_id()] = true
 
 	# Exclude our spatially-chunked worlds from being re-merged into one giant AABB!
-	for keep_name in ["AsphaltRoad", "GroundBody", "MountainHorizonRidge", "BiomePhotoSkylineRing", "OceanWaterTiles", "BreakableCones"]:
+	for keep_name in ["AsphaltRoad", "GroundBody", "MountainHorizonRidge", "BiomePhotoSkylineRing", "OceanWaterTiles", "BreakableCones", "LivingTrackProps"]:
 		var kn: Node = get_node_or_null(keep_name)
 		if kn:
 			skip_nodes[kn.get_instance_id()] = true
@@ -5030,3 +5069,219 @@ func _build_interactive_track_features() -> void:
 			c_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			cones_root.add_child(c_node)
 			_breakable_cones.append({"node": c_node, "hit": false, "vel": Vector3.ZERO, "spin": Vector3.ZERO, "timer": 0.0})
+
+# ==============================================================================
+# 6 MEJORAS COMPLETAS DE PISTAS Y DETALLES LATERALES (v10.2.0 - 60 FPS!)
+# ==============================================================================
+func _build_roadside_details_and_life() -> void:
+	if _sample_points.size() < 30:
+		return
+	_spin_turbines.clear()
+	_sky_blimps.clear()
+	_sky_birds.clear()
+	_fire_mats.clear()
+	_monorail_train = null
+
+	var det_root := Node3D.new()
+	det_root.name = "RoadsideProDetails"
+	add_child(det_root)
+
+	var live_root := Node3D.new()
+	live_root.name = "LivingTrackProps"
+	add_child(live_root)
+
+	var is_gp: bool = track_id in [2, 8, 10, 18, 22, 24]
+	var is_urban: bool = track_id in [0, 1, 12, 14]
+	var is_snow: bool = track_id in [4, 9, 16, 19, 23]
+	var is_desert: bool = track_id in [3, 6, 11, 20]
+	var is_jungle: bool = track_id in [7, 13, 15, 21, 25, 26]
+
+	# Materiales compartidos (agrupados en StaticTrackBatches -> 0% impacto en FPS!)
+	var brake_skid_mat := _sig_mat(Color(0.05, 0.05, 0.06), 0.92, 0.0)
+	var kerb_a_mat := _sig_mat(Color(0.86, 0.14, 0.14) if not (track_id in [8, 17, 22]) else Color(0.12, 0.44, 0.92), 0.55, 0.05)
+	var kerb_b_mat := _sig_mat(Color(0.95, 0.96, 0.98), 0.55, 0.05)
+	var gravel_col: Color = Color(0.90, 0.94, 0.98) if is_snow else (Color(0.82, 0.62, 0.36) if is_desert else (Color(0.24, 0.34, 0.18) if is_jungle else Color(0.54, 0.52, 0.48)))
+	var gravel_mat := _sig_mat(gravel_col, 0.94, 0.0)
+	var tire_mat := _sig_mat(Color(0.08, 0.08, 0.09), 0.88, 0.02)
+	var steel_mat := _sig_mat(Color(0.26, 0.28, 0.32), 0.42, 0.72)
+	var wht_mat := _sig_mat(Color(0.94, 0.95, 0.96), 0.45, 0.12)
+	var led_col: Color = Color(0.12, 0.92, 1.0) if (track_id in [1, 9, 14, 22, 23]) else (Color(1.0, 0.76, 0.14) if (track_id in [0, 18, 24]) else Color(0.94, 0.20, 0.20))
+	var led_mat := _sig_mat(led_col, 0.18, 0.1, led_col, 3.2)
+
+	# 1. BORDILLOS 3D EN RELIEVE + MARCAS DE FRENADA + ESCAPATORIAS + MUROS DE LLANTAS EN CURVAS CERRADAS
+	var last_apex: int = -12
+	for i in range(8, SAMPLES - 8, 3):
+		if i - last_apex < 11:
+			continue
+		var f0: Vector3 = _sample_forwards[i]
+		var f1: Vector3 = _sample_forwards[(i + 6) % SAMPLES]
+		var flat0 := Vector3(f0.x, 0.0, f0.z).normalized()
+		var flat1 := Vector3(f1.x, 0.0, f1.z).normalized()
+		var ang: float = flat0.angle_to(flat1)
+		if ang > 0.24:
+			last_apex = i
+			var turn_dir: float = signf(flat0.cross(flat1).y) # + = izq, - = der
+			var in_side: float = -1.0 if turn_dir > 0.0 else 1.0
+			var out_side: float = -in_side
+
+			# A) Marcas de frenada negras permanentes justo antes del vértice (5..2 muestras antes!)
+			for bi in range(maxi(2, i - 5), i):
+				var bd: Dictionary = _sig_road_pose(bi)
+				var bp: Vector3 = bd["p"] as Vector3
+				var br: Vector3 = bd["r"] as Vector3
+				var byaw: float = float(bd["yaw"])
+				_sig_box(det_root, bp + br * (-1.05 + in_side * 1.4) + Vector3(0.0, 0.06, 0.0), Vector3(0.32, 0.03, 5.8), brake_skid_mat, byaw, 0.0, 0.0, true)
+				_sig_box(det_root, bp + br * ( 1.05 + in_side * 1.4) + Vector3(0.0, 0.06, 0.0), Vector3(0.32, 0.03, 5.8), brake_skid_mat, byaw, 0.0, 0.0, true)
+
+			# B) Bordillos 3D elevados en el vértice interior (apex)
+			for ki in range(i, mini(SAMPLES - 2, i + 5)):
+				var kd: Dictionary = _sig_road_pose(ki)
+				var kp: Vector3 = (kd["p"] as Vector3) + (kd["r"] as Vector3) * ((ROAD_WIDTH * 0.5 - 0.55) * in_side)
+				_sig_box(det_root, kp + Vector3(0.0, 0.14, 0.0), Vector3(1.1, 0.24, 3.8), kerb_a_mat if (ki % 2 == 0) else kerb_b_mat, float(kd["yaw"]), 0.0, 0.0, true)
+
+			# C) Escapatoria lateral (trampa de grava / banco de nieve / arcén) + Muro de llantas en el exterior
+			var od: Dictionary = _sig_road_pose(i + 2)
+			var op: Vector3 = (od["p"] as Vector3) + (od["r"] as Vector3) * ((ROAD_WIDTH * 0.5 + 3.4) * out_side)
+			var oyaw: float = float(od["yaw"])
+			_sig_box(det_root, op + Vector3(0.0, 0.04, 0.0), Vector3(5.6, 0.12, 16.0), gravel_mat, oyaw, 0.0, 0.0, true)
+			if is_gp or is_urban:
+				for ti in range(-2, 3):
+					var tp: Vector3 = op + (od["r"] as Vector3) * (2.6 * out_side) + (od["f"] as Vector3) * (float(ti) * 1.35)
+					_sig_cyl(det_root, tp + Vector3(0.0, 0.55, 0.0), 0.55, 0.55, 1.1, tire_mat, 8, 0.0, 0.0, 0.0, true)
+
+	# 2. MOBILIARIO REALISTA A PIE DE PISTA + PANTALLAS LED DEPORTIVAS + CAMIONES DE PADDOCK
+	var mob_step: int = maxi(14, SAMPLES / 14)
+	for i in range(10, SAMPLES - 8, mob_step):
+		var d: Dictionary = _sig_road_pose(i)
+		var p: Vector3 = d["p"] as Vector3
+		var r: Vector3 = d["r"] as Vector3
+		var yaw: float = float(d["yaw"])
+		var s: float = 1.0 if ((i / mob_step) % 2 == 0) else -1.0
+		var pos_side: Vector3 = p + r * ((ROAD_WIDTH * 0.5 + 5.2) * s)
+
+		if is_gp:
+			# Caseta de comisarios (Marshal) + Torre de cámara TV o Pantalla LED de sector
+			if (i / mob_step) % 2 == 0:
+				_sig_box(det_root, pos_side + Vector3(0.0, 1.4, 0.0), Vector3(2.4, 2.8, 2.4), wht_mat, yaw)
+				_sig_box(det_root, pos_side + Vector3(0.0, 2.95, 0.0), Vector3(2.8, 0.28, 2.8), kerb_a_mat, yaw)
+			else:
+				_sig_box(det_root, pos_side + Vector3(0.0, 2.8, 0.0), Vector3(0.5, 5.6, 0.5), steel_mat, yaw)
+				_sig_box(det_root, pos_side + Vector3(0.0, 5.4, 0.0), Vector3(6.8, 2.4, 0.45), steel_mat, yaw)
+				_sig_box(det_root, pos_side + Vector3(0.0, 5.4, 0.0), Vector3(6.2, 1.9, 0.52), led_mat, yaw)
+		elif is_urban:
+			# Pantalla LED urbana + barreras Jersey reflectantes
+			_sig_box(det_root, pos_side + Vector3(0.0, 3.2, 0.0), Vector3(0.45, 6.4, 0.45), steel_mat, yaw)
+			_sig_box(det_root, pos_side + Vector3(0.0, 5.6, 0.0), Vector3(5.8, 2.2, 0.40), led_mat, yaw)
+		else:
+			# Postes de madera con cinta reflectante de Rally + rocas/arbustos bajos variados!
+			var stake_m := _sig_mat(Color(0.42, 0.26, 0.14), 0.88, 0.0)
+			_sig_cyl(det_root, pos_side + Vector3(0.0, 0.9, 0.0), 0.12, 0.14, 1.8, stake_m, 6)
+			_sig_box(det_root, pos_side + Vector3(0.0, 1.5, 0.0), Vector3(0.32, 0.28, 0.32), led_mat, yaw)
+
+	# Camiones de escudería en el Paddock (junto a la recta de salida en pistas GP!)
+	if is_gp:
+		var pd: Dictionary = _sig_road_pose(3)
+		var truck_cols: Array[Color] = [Color(0.86, 0.12, 0.14), Color(0.10, 0.38, 0.88), Color(0.96, 0.76, 0.14)]
+		for ti in range(3):
+			var tp: Vector3 = (pd["p"] as Vector3) - (pd["r"] as Vector3) * (ROAD_WIDTH * 0.5 + 14.5) + (pd["f"] as Vector3) * (float(ti - 1) * 14.5)
+			var tm := _sig_mat(truck_cols[ti], 0.36, 0.45)
+			_sig_box(det_root, tp + Vector3(0.0, 2.1, 0.0), Vector3(2.8, 3.8, 10.5), tm, float(pd["yaw"]))
+			_sig_box(det_root, tp + (pd["f"] as Vector3) * 6.4 + Vector3(0.0, 1.7, 0.0), Vector3(2.6, 3.0, 2.6), wht_mat, float(pd["yaw"]))
+
+	# 3. VEGETACIÓN LATERAL VARIADA Y ROCAS DE BORDE (3 tamaños e inclinaciones, cero hileras repetidas!)
+	var rock_mat := _sig_mat(Color(0.46, 0.46, 0.48) if is_snow else (Color(0.68, 0.36, 0.20) if is_desert else Color(0.36, 0.38, 0.34)), 0.92, 0.0)
+	var bush_col: Color = Color(0.88, 0.36, 0.12) if track_id == 15 else (Color(0.96, 0.58, 0.74) if track_id == 13 else (Color(0.24, 0.52, 0.24) if is_desert else Color(0.14, 0.44, 0.18)))
+	var bush_mat := _sig_mat(bush_col, 0.86, 0.0)
+	var veg_step: int = maxi(9, SAMPLES / 24)
+	for i in range(5, SAMPLES - 5, veg_step):
+		var d: Dictionary = _sig_road_pose(i)
+		for s in [-1.0, 1.0]:
+			var lat_r: float = ROAD_WIDTH * 0.5 + 5.0 + float((i * 7 + int(s + 2)) % 6) * 1.4
+			var vp: Vector3 = (d["p"] as Vector3) + (d["r"] as Vector3) * (lat_r * s)
+			if not _is_clear_of_road(vp, ROAD_WIDTH * 0.5 + 3.2):
+				continue
+			var sc_v: float = 0.75 + float((i * 11) % 5) * 0.28
+			if is_desert or is_snow or track_id == 5:
+				_sig_sphere(det_root, vp + Vector3(0.0, 0.7 * sc_v, 0.0), 1.4 * sc_v, rock_mat, Vector3(1.3, 0.72, 1.1))
+			else:
+				_sig_sphere(det_root, vp + Vector3(0.0, 0.85 * sc_v, 0.0), 1.5 * sc_v, bush_mat, Vector3(1.25, 0.78, 1.15))
+
+	# 4. VIDA EN MOVIMIENTO A LOS LADOS DE LA PISTA (Turbinas, Dirigibles, Aves, Monorriel, Fuego!)
+	# A) Turbinas eólicas con aspas girando realmente (Autopista Solar 22 y Cumbre Titanio 23)
+	if track_id in [22, 23]:
+		for tf in [0.16, 0.38, 0.62, 0.84]:
+			var d: Dictionary = _sig_road_pose(int(float(SAMPLES) * float(tf)))
+			var tp: Vector3 = (d["p"] as Vector3) + (d["r"] as Vector3) * (ROAD_WIDTH * 0.5 + 22.0)
+			if not _is_clear_of_road(tp, ROAD_WIDTH * 0.5 + 10.0):
+				continue
+			_sig_cyl(live_root, tp + Vector3(0.0, 18.0, 0.0), 0.45, 0.95, 36.0, wht_mat, 8, 0.0, 0.0, 0.0, true)
+			var hub := Node3D.new()
+			hub.position = tp + Vector3(0.0, 36.0, 0.0)
+			hub.rotation.y = float(d["yaw"])
+			live_root.add_child(hub)
+			for b_i in range(3):
+				var blade := MeshInstance3D.new()
+				var bbm := BoxMesh.new(); bbm.size = Vector3(0.75, 13.5, 0.28); bbm.material = wht_mat
+				blade.mesh = bbm
+				var ang_b: float = float(b_i) * (TAU / 3.0)
+				blade.position = Vector3(sin(ang_b) * 6.5, cos(ang_b) * 6.5, 0.4)
+				blade.rotation.z = -ang_b
+				blade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				hub.add_child(blade)
+			_spin_turbines.append(hub)
+
+	# B) Dirigibles / Globos deportivos flotando en circuitos GP (Monza, Hyper Oval, Apex Finale, Riviera, Fénix)
+	if track_id in [2, 8, 10, 18, 24]:
+		var blimp_mat := _sig_mat(Color(0.94, 0.95, 0.98), 0.35, 0.2)
+		var blimp_acc := _sig_mat(led_col, 0.25, 0.2, led_col, 1.8)
+		for bi in range(2):
+			var blimp := Node3D.new()
+			var hull := MeshInstance3D.new()
+			var sm := SphereMesh.new(); sm.radius = 7.0; sm.height = 14.0; sm.radial_segments = 12; sm.rings = 8; sm.material = blimp_mat
+			hull.mesh = sm; hull.scale = Vector3(1.0, 0.85, 2.8)
+			blimp.add_child(hull)
+			var band := MeshInstance3D.new()
+			var bbm := BoxMesh.new(); bbm.size = Vector3(14.5, 2.2, 18.0); bbm.material = blimp_acc
+			band.mesh = bbm
+			blimp.add_child(band)
+			live_root.add_child(blimp)
+			_sky_blimps.append({"node": blimp, "angle": float(bi) * PI, "speed": 0.08 + float(bi) * 0.03, "radius": 180.0 + float(bi) * 65.0, "height": 78.0 + float(bi) * 18.0})
+
+	# C) Aves / Gaviotas planeando en pistas costeras e islas (Miami, Isla Esmeralda, Acantilado Azul)
+	if track_id in [0, 17, 21]:
+		for bi in range(5):
+			var bird := Node3D.new()
+			var w1 := MeshInstance3D.new()
+			var bm1 := BoxMesh.new(); bm1.size = Vector3(2.2, 0.08, 0.45); bm1.material = wht_mat
+			w1.mesh = bm1; w1.rotation_degrees = Vector3(0.0, 0.0, 12.0)
+			bird.add_child(w1)
+			live_root.add_child(bird)
+			_sky_birds.append({"node": bird, "cx": 80.0 + float(bi) * 28.0, "cz": -60.0 + float(bi) * 35.0, "y": 32.0 + float(bi) * 5.0, "radius": 45.0 + float(bi) * 14.0, "angle": float(bi) * 1.2, "speed": 0.42 + float(bi) * 0.06})
+
+	# D) Monorriel / Tren elevado en movimiento (Neo Distrito 1 y Puerto Industrial 12)
+	if track_id in [1, 12]:
+		var train := Node3D.new()
+		var tr_mat := _sig_mat(Color(0.14, 0.16, 0.22), 0.3, 0.7)
+		var tr_win := _sig_mat(Color(0.16, 0.94, 1.0), 0.1, 0.1, Color(0.14, 0.92, 1.0), 3.6)
+		for ci in range(3):
+			var car_m := MeshInstance3D.new()
+			var cbm := BoxMesh.new(); cbm.size = Vector3(3.0, 3.2, 12.0); cbm.material = tr_mat
+			car_m.mesh = cbm; car_m.position = Vector3(0.0, 0.0, float(ci - 1) * 13.0)
+			train.add_child(car_m)
+			var win_m := MeshInstance3D.new()
+			var wbm := BoxMesh.new(); wbm.size = Vector3(3.15, 0.95, 10.5); wbm.material = tr_win
+			win_m.mesh = wbm; win_m.position = Vector3(0.0, 0.45, float(ci - 1) * 13.0)
+			train.add_child(win_m)
+		live_root.add_child(train)
+		_monorail_train = train
+
+	# E) Antorchas y braseros con fuego animado parpadeante (Templo Maya 26 y Volcán Inferno 5)
+	if track_id in [5, 26]:
+		var f_mat := _sig_mat(Color(1.0, 0.46, 0.08), 0.15, 0.0, Color(1.0, 0.42, 0.04), 4.2)
+		_fire_mats.append(f_mat)
+		for fi in range(6, SAMPLES - 6, maxi(14, SAMPLES / 12)):
+			var d: Dictionary = _sig_road_pose(fi)
+			for s in [-1.0, 1.0]:
+				var fp: Vector3 = (d["p"] as Vector3) + (d["r"] as Vector3) * ((ROAD_WIDTH * 0.5 + 3.2) * s)
+				_sig_cyl(live_root, fp + Vector3(0.0, 1.3, 0.0), 0.22, 0.35, 2.6, steel_mat, 6, 0.0, 0.0, 0.0, true)
+				_sig_sphere(live_root, fp + Vector3(0.0, 2.9, 0.0), 0.62, f_mat, Vector3(0.85, 1.35, 0.85), true)

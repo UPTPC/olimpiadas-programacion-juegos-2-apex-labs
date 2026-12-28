@@ -603,7 +603,7 @@ func _build_menu_ui() -> void:
 
 	var t_lbl := Label.new()
 	var is_ultra_lbl: bool = OS.has_feature("ultra_edition") or (not OS.has_feature("web") and not OS.has_feature("android"))
-	const MENU_BUILD_VERSION: String = "10.1.0"
+	const MENU_BUILD_VERSION: String = "10.2.0"
 	t_lbl.text = ("APEX VELOCITY · v" + MENU_BUILD_VERSION + " ULTRA") if is_ultra_lbl else ("APEX VELOCITY · v" + MENU_BUILD_VERSION)
 	t_lbl.add_theme_font_override("font", AAATypography.get_title_font())
 	t_lbl.add_theme_font_size_override("font_size", 28)
