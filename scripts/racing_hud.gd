@@ -44,6 +44,7 @@ var _finish_title_lbl: Label = null
 var _finish_details_lbl: Label = null
 var _finish_reward_lbl: Label = null
 var _finish_lb_lbl: Label = null
+var _finish_next_btn: Button = null
 var _minimap: Control = null
 
 var _touch_root: Control = null
@@ -491,12 +492,13 @@ func _build_ui() -> void:
 	# 9. Controles Táctiles Nativos Multi-Touch (Android / iOS / Tablet — integrados en el HUD unificado!)
 	_build_native_touch_controls()
 
-	_add_menu_btn(f_vb, "SIGUIENTE CIRCUITO  ▶", AAATypography.COL_ACCENT_RED, func():
+	_finish_next_btn = _add_menu_btn(f_vb, "SIGUIENTE CIRCUITO  ▶", AAATypography.COL_ACCENT_RED, func():
 		get_tree().paused = false
 		var gc := get_node_or_null("/root/GameConfig")
 		if gc:
 			var cur_t: int = int(gc.get("selected_track_index"))
 			gc.set("selected_track_index", (cur_t + 1) % 27)
+			gc.set("launched_from_3d_menu", true)
 			if gc.has_method("save_data"):
 				gc.call("save_data")
 		get_tree().reload_current_scene()
@@ -591,8 +593,23 @@ func show_finish_screen(final_pos: int, total_racers: int, total_time: float, re
 		_pause_overlay.visible = false
 	if _touch_root:
 		_touch_root.visible = false
+	if _finish_title_lbl:
+		if final_pos == 0:
+			_finish_title_lbl.text = "🚔 ARRESTADO (BUSTED)"
+			_finish_title_lbl.add_theme_color_override("font_color", Color(1.0, 0.22, 0.22))
+		else:
+			_finish_title_lbl.text = "CARRERA FINALIZADA"
+			_finish_title_lbl.add_theme_color_override("font_color", Color(0.97, 0.98, 1.0))
+	if _finish_next_btn:
+		var gc_fn := get_node_or_null("/root/GameConfig")
+		var gm_fn: String = str(gc_fn.get("game_mode")) if gc_fn else "Carrera"
+		var ch_rnd: int = int(gc_fn.get("championship_round")) if gc_fn else 0
+		if gm_fn == "Campeonato" and ch_rnd >= 2 and ch_rnd <= 3:
+			_finish_next_btn.text = "🏆 SIGUIENTE RONDA (%d / 3)  ▶" % ch_rnd
+		else:
+			_finish_next_btn.text = "SIGUIENTE CIRCUITO  ▶"
 	if _finish_details_lbl:
-		var det: String = "POSICIÓN FINAL: %d° / %d\nTIEMPO TOTAL: %s" % [final_pos, total_racers, _format_time(total_time)]
+		var det: String = ("ESTADO: CAPTURADO POR LA POLICÍA\nTIEMPO DE FUGA: %s" % _format_time(total_time)) if final_pos == 0 else ("POSICIÓN FINAL: %d° / %d\nTIEMPO TOTAL: %s" % [final_pos, total_racers, _format_time(total_time)])
 		if not extra_note.is_empty():
 			det += "\n" + extra_note
 		_finish_details_lbl.text = det

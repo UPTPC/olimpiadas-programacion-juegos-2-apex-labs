@@ -166,6 +166,8 @@ var _nfs_hud: CanvasLayer = null
 var _nfs_rivals: Array[Node3D] = []
 var _use_nfs_mode: bool = false
 var _slipstream_toast_cd: float = 0.0
+var _busted_timer: float = 0.0
+var _busted_triggered: bool = false
 var _nfs_ghost_samples: Array = []
 var _nfs_best_ghost: Array = []
 var _nfs_ghost_accum: float = 0.0
@@ -205,8 +207,9 @@ func _ready() -> void:
 
 	# 1. Build Selected Circuit ONCE (avoids double-building Track 0 + Track N when coming from 3D Garage!)
 	var gc_init := get_node_or_null("/root/GameConfig")
+	var from_3d_menu: bool = (gc_init != null and bool(gc_init.get("launched_from_3d_menu")))
 	var init_track_idx: int = 0
-	if gc_init and bool(gc_init.get("launched_from_3d_menu")):
+	if from_3d_menu:
 		init_track_idx = clampi(int(gc_init.get("selected_track_index")), 0, 26)
 	_build_track_and_grid(init_track_idx)
 
@@ -231,109 +234,110 @@ func _ready() -> void:
 		_nfs_hud.call("set_race_hud_visible", false)
 	_sync_race_path_from_track()
 
-	# 5. Build Racing HUD & Garage Login
-	hud = _load_script("res://racing_hud.gd").new()
-	hud.name = "RacingHUD"
-	add_child(hud)
-	hud.set_minimap_track(track.get_minimap_points(), str(track.track_display_name), track.get_shortcut_minimap_paths())
-	hud.track_preview_changed.connect(_on_track_changed)
-	hud.car_preview_changed.connect(func(style_idx: int):
-		if player_car and player_car.has_method("set_car_style"):
-			player_car.set_car_style(style_idx)
-	)
-	hud.paint_preview_changed.connect(func(c: Color):
-		if player_car and player_car.has_method("set_paint_color"):
-			player_car.set_paint_color(c)
-	)
-	hud.paint_finish_preview_changed.connect(func(fmode: int):
-		if player_car and player_car.has_method("set_paint_finish"):
-			player_car.set_paint_finish(fmode)
-	)
-	hud.gt3_wing_preview_changed.connect(func(en: bool):
-		if player_car and player_car.has_method("set_gt3_wing_enabled"):
-			player_car.set_gt3_wing_enabled(en)
-	)
-	hud.underglow_preview_changed.connect(func(c: Color):
-		if player_car and player_car.has_method("set_underglow_color"):
-			player_car.set_underglow_color(c)
-	)
-	hud.weather_preview_changed.connect(_apply_weather)
-	hud.tuning_changed.connect(func(e: int, n: int, g: int):
-		if player_car and player_car.has_method("apply_tuning"):
-			player_car.apply_tuning(e, n, g)
-	)
-	hud.engineering_setup_changed.connect(func(g_val: float, s_val: float, a_val: float):
+	# 5. Build Legacy Racing HUD & Garage Login ONLY when NOT launching from 3D Showroom (eliminates double HUD overhead!)
+	if not from_3d_menu:
+		hud = _load_script("res://racing_hud.gd").new()
+		hud.name = "RacingHUD"
+		add_child(hud)
+		hud.set_minimap_track(track.get_minimap_points(), str(track.track_display_name), track.get_shortcut_minimap_paths())
+		hud.track_preview_changed.connect(_on_track_changed)
+		hud.car_preview_changed.connect(func(style_idx: int):
+			if player_car and player_car.has_method("set_car_style"):
+				player_car.set_car_style(style_idx)
+		)
+		hud.paint_preview_changed.connect(func(c: Color):
+			if player_car and player_car.has_method("set_paint_color"):
+				player_car.set_paint_color(c)
+		)
+		hud.paint_finish_preview_changed.connect(func(fmode: int):
+			if player_car and player_car.has_method("set_paint_finish"):
+				player_car.set_paint_finish(fmode)
+		)
+		hud.gt3_wing_preview_changed.connect(func(en: bool):
+			if player_car and player_car.has_method("set_gt3_wing_enabled"):
+				player_car.set_gt3_wing_enabled(en)
+		)
+		hud.underglow_preview_changed.connect(func(c: Color):
+			if player_car and player_car.has_method("set_underglow_color"):
+				player_car.set_underglow_color(c)
+		)
+		hud.weather_preview_changed.connect(_apply_weather)
+		hud.tuning_changed.connect(func(e: int, n: int, g: int):
+			if player_car and player_car.has_method("apply_tuning"):
+				player_car.apply_tuning(e, n, g)
+		)
+		hud.engineering_setup_changed.connect(func(g_val: float, s_val: float, a_val: float):
+			if player_car and player_car.has_method("apply_engineering_setup"):
+				player_car.apply_engineering_setup(g_val, s_val, a_val)
+		)
 		if player_car and player_car.has_method("apply_engineering_setup"):
-			player_car.apply_engineering_setup(g_val, s_val, a_val)
-	)
-	if player_car and player_car.has_method("apply_engineering_setup"):
-		player_car.apply_engineering_setup(float(hud.setup_gears), float(hud.setup_susp), float(hud.setup_aero))
-	hud.audio_volumes_changed.connect(func(eng_p: float, mus_p: float):
-		if player_car and player_car._engine_synth:
-			player_car._engine_synth.volume_db = -80.0 if eng_p <= 0.02 else lerpf(-28.0, -4.0, eng_p)
-		if _music:
-			_music.volume_db = -80.0 if mus_p <= 0.02 else lerpf(-30.0, -6.0, mus_p)
-	)
-	hud.steering_settings_changed.connect(func(sens: float, assist_on: bool):
+			player_car.apply_engineering_setup(float(hud.setup_gears), float(hud.setup_susp), float(hud.setup_aero))
+		hud.audio_volumes_changed.connect(func(eng_p: float, mus_p: float):
+			if player_car and player_car._engine_synth:
+				player_car._engine_synth.volume_db = -80.0 if eng_p <= 0.02 else lerpf(-28.0, -4.0, eng_p)
+			if _music:
+				_music.volume_db = -80.0 if mus_p <= 0.02 else lerpf(-30.0, -6.0, mus_p)
+		)
+		hud.steering_settings_changed.connect(func(sens: float, assist_on: bool):
+			if player_car:
+				player_car.steer_sensitivity = sens
+				player_car.stability_assist = assist_on
+		)
 		if player_car:
-			player_car.steer_sensitivity = sens
-			player_car.stability_assist = assist_on
-	)
-	if player_car:
-		player_car.steer_sensitivity = float(hud.steer_sensitivity)
-		player_car.stability_assist = bool(hud.stability_assist)
-	hud.next_cup_round_requested.connect(_start_next_cup_round)
-	hud.replay_tv_requested.connect(_start_tv_replay)
-	hud.photo_capture_requested.connect(_capture_photo_png)
-	hud.showroom_rev_requested.connect(func():
-		if player_car and player_car.has_method("trigger_showroom_rev"):
-			player_car.trigger_showroom_rev()
-	)
-	hud.online_host_requested.connect(func():
-		if _online_mgr:
-			_online_mgr.local_driver_name = str(hud.driver_name)
-			_online_mgr.local_paint = hud.selected_paint
-			_online_mgr.host_room()
-	)
-	hud.online_join_requested.connect(func(ip_s: String):
-		if _online_mgr:
-			_online_mgr.local_driver_name = str(hud.driver_name)
-			_online_mgr.local_paint = hud.selected_paint
-			_online_mgr.join_room(ip_s)
-	)
-	hud.race_started.connect(_on_race_started)
-	hud.pause_resume_requested.connect(_toggle_pause)
-	hud.photo_mode_requested.connect(func():
-		if _in_pause:
-			_toggle_pause()
-		_toggle_photo_mode()
-	)
-	hud.restart_requested.connect(func():
-		Engine.time_scale = 1.0
-		get_tree().reload_current_scene()
-	)
-	hud.touch_input_changed.connect(func(tl: bool, tr: bool, tg: bool, tb: bool, tn: bool, td: bool, steer_ana: float, auto_g: bool):
-		if player_car:
-			player_car.touch_left = tl
-			player_car.touch_right = tr
-			player_car.touch_gas = tg
-			player_car.touch_brake = tb
-			player_car.touch_nitro = tn
-			player_car.touch_handbrake = td
-			player_car.touch_steer_analog = steer_ana
-			player_car.touch_auto_gas = auto_g
-	)
-	hud.touch_cam_requested.connect(func():
-		if player_car and player_car.camera:
-			player_car.cam_mode = (player_car.cam_mode + 1) % 5
-			player_car.camera.top_level = (player_car.cam_mode == 0 or player_car.cam_mode == 3)
-			player_car._cam_initialized = false
-	)
-	hud.touch_reset_requested.connect(func():
-		if player_car and player_car.has_method("reset_onto_track"):
-			player_car.reset_onto_track()
-	)
-	hud.touch_pause_requested.connect(_toggle_pause)
+			player_car.steer_sensitivity = float(hud.steer_sensitivity)
+			player_car.stability_assist = bool(hud.stability_assist)
+		hud.next_cup_round_requested.connect(_start_next_cup_round)
+		hud.replay_tv_requested.connect(_start_tv_replay)
+		hud.photo_capture_requested.connect(_capture_photo_png)
+		hud.showroom_rev_requested.connect(func():
+			if player_car and player_car.has_method("trigger_showroom_rev"):
+				player_car.trigger_showroom_rev()
+		)
+		hud.online_host_requested.connect(func():
+			if _online_mgr:
+				_online_mgr.local_driver_name = str(hud.driver_name)
+				_online_mgr.local_paint = hud.selected_paint
+				_online_mgr.host_room()
+		)
+		hud.online_join_requested.connect(func(ip_s: String):
+			if _online_mgr:
+				_online_mgr.local_driver_name = str(hud.driver_name)
+				_online_mgr.local_paint = hud.selected_paint
+				_online_mgr.join_room(ip_s)
+		)
+		hud.race_started.connect(_on_race_started)
+		hud.pause_resume_requested.connect(_toggle_pause)
+		hud.photo_mode_requested.connect(func():
+			if _in_pause:
+				_toggle_pause()
+			_toggle_photo_mode()
+		)
+		hud.restart_requested.connect(func():
+			Engine.time_scale = 1.0
+			get_tree().reload_current_scene()
+		)
+		hud.touch_input_changed.connect(func(tl: bool, tr: bool, tg: bool, tb: bool, tn: bool, td: bool, steer_ana: float, auto_g: bool):
+			if player_car:
+				player_car.touch_left = tl
+				player_car.touch_right = tr
+				player_car.touch_gas = tg
+				player_car.touch_brake = tb
+				player_car.touch_nitro = tn
+				player_car.touch_handbrake = td
+				player_car.touch_steer_analog = steer_ana
+				player_car.touch_auto_gas = auto_g
+		)
+		hud.touch_cam_requested.connect(func():
+			if player_car and player_car.camera:
+				player_car.cam_mode = (player_car.cam_mode + 1) % 5
+				player_car.camera.top_level = (player_car.cam_mode == 0 or player_car.cam_mode == 3)
+				player_car._cam_initialized = false
+		)
+		hud.touch_reset_requested.connect(func():
+			if player_car and player_car.has_method("reset_onto_track"):
+				player_car.reset_onto_track()
+		)
+		hud.touch_pause_requested.connect(_toggle_pause)
 
 	_build_rain_emitter()
 	_music = _load_script("res://music_synth.gd").new()
@@ -606,6 +610,32 @@ func _update_nfs_ghost_and_alerts(delta: float) -> void:
 		_slipstream_toast_cd = 3.2
 		_nfs_hud.call("show_event_toast", "💨 REBUFO  +14% VELOCIDAD!", Color(0.28, 0.96, 0.72))
 
+	# 1b. Modo Persecución Policial: mecánica real de ARRESTO (BUSTED) si la patrulla te inmoviliza 3s!
+	if police_car and is_instance_valid(police_car) and player_car.can_drive and not _busted_triggered:
+		var gc_p := get_node_or_null("/root/GameConfig")
+		if gc_p and str(gc_p.get("game_mode")) == "Persecución":
+			var dp: Vector3 = police_car.global_position - player_car.global_position
+			var p_dist: float = sqrt(dp.x * dp.x + dp.z * dp.z)
+			var spd_kmh: float = absf(float(player_car.current_speed)) * 3.6
+			if p_dist < 11.5 and spd_kmh < 22.0:
+				_busted_timer += delta
+				if _nfs_hud and _nfs_hud.has_method("update_mode_status"):
+					_nfs_hud.call("update_mode_status", "🚨 ¡ARRESTO EN PROGRESO! ACELERA (%.1fs)" % maxf(0.0, 3.0 - _busted_timer), Color(1.0, 0.16, 0.16))
+				if _busted_timer >= 3.0:
+					_busted_triggered = true
+					player_car.can_drive = false
+					player_car.controls_enabled = false
+					if _race_mgr:
+						_race_mgr.set("is_finished", true)
+					if _nfs_hud and _nfs_hud.has_method("show_finish_screen"):
+						var r_t: float = float(_race_mgr.get("race_time")) if _race_mgr else 0.0
+						var bal: int = int(gc_p.get("player_money"))
+						_nfs_hud.call("show_finish_screen", 0, _nfs_rivals.size() + 1, r_t, 0, bal, "🚔 LA POLICÍA TE ARRESTÓ · SIN RECOMPENSA")
+			elif _busted_timer > 0.0:
+				_busted_timer = maxf(0.0, _busted_timer - delta * 1.5)
+				if _busted_timer <= 0.01 and _nfs_hud and _nfs_hud.has_method("update_mode_status"):
+					_nfs_hud.call("update_mode_status", "🚨 PERSECUCIÓN POLICIAL · ESCAPA A TODA VELOCIDAD", Color(1.0, 0.28, 0.28))
+
 	# 2. Auto Fantasma (Ghost Car) de tu mejor vuelta en tiempo real!
 	if not player_car.can_drive:
 		return
@@ -818,60 +848,63 @@ func _build_track_and_grid(t_idx: int) -> void:
 	player_car.track_ref = track
 	_place_car_on_grid(player_car, float(track.track_length) - 10.0, 3.0)
 
-	var rival_specs: Array = [
-		["APEX-V12", Color(0.96, 0.72, 0.08), -18.0, -3.2, 74.0, 1],
-		["NITRO-X",  Color(0.06, 0.74, 0.96), -26.0,  3.2, 78.0, 2],
-		["VALKYRIE", Color(0.98, 0.38, 0.06), -34.0, -3.2, 82.0, 0],
-	]
-	var ai_scr := _load_script("res://ai_racer.gd")
-	for ri_s in range(rival_specs.size()):
-		var spec: Array = rival_specs[ri_s]
-		var ai: Node3D = ai_scr.new()
-		add_child(ai)
-		var start_d: float = float(track.track_length) + float(spec[2])
-		ai.setup(str(spec[0]), spec[1] as Color, start_d, float(spec[3]), float(spec[4]), track, player_car, int(spec[5]))
-		if "personality" in ai:
-			ai.personality = ri_s % 3
-		rivals.append(ai)
+	var gc_grid := get_node_or_null("/root/GameConfig")
+	var skip_legacy_ai: bool = (gc_grid != null and bool(gc_grid.get("launched_from_3d_menu")))
+	if not skip_legacy_ai:
+		var rival_specs: Array = [
+			["APEX-V12", Color(0.96, 0.72, 0.08), -18.0, -3.2, 74.0, 1],
+			["NITRO-X",  Color(0.06, 0.74, 0.96), -26.0,  3.2, 78.0, 2],
+			["VALKYRIE", Color(0.98, 0.38, 0.06), -34.0, -3.2, 82.0, 0],
+		]
+		var ai_scr := _load_script("res://ai_racer.gd")
+		for ri_s in range(rival_specs.size()):
+			var spec: Array = rival_specs[ri_s]
+			var ai: Node3D = ai_scr.new()
+			add_child(ai)
+			var start_d: float = float(track.track_length) + float(spec[2])
+			ai.setup(str(spec[0]), spec[1] as Color, start_d, float(spec[3]), float(spec[4]), track, player_car, int(spec[5]))
+			if "personality" in ai:
+				ai.personality = ri_s % 3
+			rivals.append(ai)
 
-	# Spawn Apex Velocity Police Interceptor & Urban Traffic + Speed Traps!
-	police_car = _load_script("res://police_chaser.gd").new()
-	police_car.name = "PoliceInterceptor"
-	add_child(police_car)
-	police_car.setup(track, player_car, float(track.track_length) * 0.22)
-	police_car.pursuit_started.connect(func():
-		if track and "pursuit_target" in track:
-			track.pursuit_target = player_car
-		if hud: hud.show_event_banner("PERSECUCIÓN POLICIAL ACTIVA  ·  HEAT 1  ·  HELICÓPTERO", Color(0.96, 0.20, 0.22))
-	)
-	police_car.heat_level_changed.connect(func(h_lvl: int):
-		if hud:
-			hud.show_event_banner("ALERTA POLICIAL  ·  NIVEL HEAT %d" % h_lvl, Color(1.0, 0.16, 0.16))
-			if h_lvl >= 3:
-				hud.unlock_achievement("HEAT3", "SUPERVIVIENTE HEAT 3")
-	)
-	police_car.pursuit_escaped.connect(func(cash: int):
-		if track and "pursuit_target" in track:
-			track.pursuit_target = null
-		_add_sp_risk(cash)
-		if player_car and "drift_points" in player_car:
-			player_car.drift_points += int(cash / 5)
-		if hud: hud.show_event_banner("PERSECUCIÓN EVADIDA  ·  +$%d SP" % cash, Color(0.32, 0.92, 1.0))
-	)
-	police_car.roadblock_deployed.connect(func():
-		if hud: hud.show_event_banner("ALERTA  ·  RETÉN POLICIAL ADELANTE · BUSCA EL HUECO O ROMPE CON [X]/[INTRO]", Color(1.0, 0.22, 0.20))
-	)
-	police_car.roadblock_evaded.connect(func(cash: int):
-		var ev_b: int = _award_combo_cash(cash)
-		_add_sp_risk(ev_b)
-		if hud: hud.show_event_banner("EVASIÓN DE RETÉN POLICIAL  ·  +$%d SP" % ev_b, Color(0.28, 0.96, 1.0))
-	)
-	police_car.roadblock_smashed.connect(func(cash: int):
-		var sm_b: int = _award_combo_cash(cash)
-		_add_sp_risk(sm_b)
-		_trigger_cine_takedown()
-		if hud: hud.show_event_banner("RETÉN DESTROZADO  ·  +$%d SP" % sm_b, Color(1.0, 0.78, 0.18))
-	)
+		# Spawn Apex Velocity Police Interceptor & Urban Traffic + Speed Traps!
+		police_car = _load_script("res://police_chaser.gd").new()
+		police_car.name = "PoliceInterceptor"
+		add_child(police_car)
+		police_car.setup(track, player_car, float(track.track_length) * 0.22)
+		police_car.pursuit_started.connect(func():
+			if track and "pursuit_target" in track:
+				track.pursuit_target = player_car
+			if hud: hud.show_event_banner("PERSECUCIÓN POLICIAL ACTIVA  ·  HEAT 1  ·  HELICÓPTERO", Color(0.96, 0.20, 0.22))
+		)
+		police_car.heat_level_changed.connect(func(h_lvl: int):
+			if hud:
+				hud.show_event_banner("ALERTA POLICIAL  ·  NIVEL HEAT %d" % h_lvl, Color(1.0, 0.16, 0.16))
+				if h_lvl >= 3:
+					hud.unlock_achievement("HEAT3", "SUPERVIVIENTE HEAT 3")
+		)
+		police_car.pursuit_escaped.connect(func(cash: int):
+			if track and "pursuit_target" in track:
+				track.pursuit_target = null
+			_add_sp_risk(cash)
+			if player_car and "drift_points" in player_car:
+				player_car.drift_points += int(cash / 5)
+			if hud: hud.show_event_banner("PERSECUCIÓN EVADIDA  ·  +$%d SP" % cash, Color(0.32, 0.92, 1.0))
+		)
+		police_car.roadblock_deployed.connect(func():
+			if hud: hud.show_event_banner("ALERTA  ·  RETÉN POLICIAL ADELANTE · BUSCA EL HUECO O ROMPE CON [X]/[INTRO]", Color(1.0, 0.22, 0.20))
+		)
+		police_car.roadblock_evaded.connect(func(cash: int):
+			var ev_b: int = _award_combo_cash(cash)
+			_add_sp_risk(ev_b)
+			if hud: hud.show_event_banner("EVASIÓN DE RETÉN POLICIAL  ·  +$%d SP" % ev_b, Color(0.28, 0.96, 1.0))
+		)
+		police_car.roadblock_smashed.connect(func(cash: int):
+			var sm_b: int = _award_combo_cash(cash)
+			_add_sp_risk(sm_b)
+			_trigger_cine_takedown()
+			if hud: hud.show_event_banner("RETÉN DESTROZADO  ·  +$%d SP" % sm_b, Color(1.0, 0.78, 0.18))
+		)
 
 	traffic_mgr = _load_script("res://traffic_manager.gd").new()
 	traffic_mgr.name = "UrbanTraffic"
@@ -1684,7 +1717,8 @@ func _update_split_screen(delta: float) -> void:
 
 func _toggle_photo_mode() -> void:
 	_in_photo_mode = not _in_photo_mode
-	hud.set_photo_mode_visible(_in_photo_mode)
+	if hud:
+		hud.set_photo_mode_visible(_in_photo_mode)
 	player_car.controls_enabled = not _in_photo_mode
 	for ai in rivals:
 		ai.racing_enabled = not _in_photo_mode

@@ -470,6 +470,7 @@ func _spawn_preview_car() -> void:
 			if _preview_car:
 				_preview_car.position = Vector3(0.0, 0.04, 0.0)
 				_preview_car.scale = _preview_car.scale * 1.12
+	_apply_showroom_visual_mods()
 
 func _apply_preview_color(col: Color) -> void:
 	_play_ui_click(1.12)
@@ -603,7 +604,7 @@ func _build_menu_ui() -> void:
 
 	var t_lbl := Label.new()
 	var is_ultra_lbl: bool = OS.has_feature("ultra_edition") or (not OS.has_feature("web") and not OS.has_feature("android"))
-	const MENU_BUILD_VERSION: String = "10.2.0"
+	const MENU_BUILD_VERSION: String = "11.0.0"
 	t_lbl.text = ("APEX VELOCITY · v" + MENU_BUILD_VERSION + " ULTRA") if is_ultra_lbl else ("APEX VELOCITY · v" + MENU_BUILD_VERSION)
 	t_lbl.add_theme_font_override("font", AAATypography.get_title_font())
 	t_lbl.add_theme_font_size_override("font_size", 28)
@@ -1617,6 +1618,24 @@ func _apply_showroom_visual_mods() -> void:
 			strut.mesh = sb; strut.position = Vector3(sx, 0.16, 0.0)
 			sp_root.add_child(strut)
 		_car_pivot.add_child(sp_root)
+
+	# Aplicar color de rines en vivo en el Showroom 3D (0=Negro, 1=Plata, 2=Oro, 3=Bronce)
+	var rim_idx: int = clampi(int(gc.get("rim_idx")), 0, 3)
+	var rim_cols: Array[Color] = [Color(0.10, 0.11, 0.13), Color(0.84, 0.87, 0.92), Color(0.95, 0.76, 0.22), Color(0.62, 0.42, 0.24)]
+	var r_mat := StandardMaterial3D.new()
+	r_mat.albedo_color = rim_cols[rim_idx]
+	r_mat.metallic = 0.88
+	r_mat.roughness = 0.20
+	_apply_showroom_rim_color(_car_pivot, r_mat)
+
+func _apply_showroom_rim_color(n: Node, mat: StandardMaterial3D) -> void:
+	if n is MeshInstance3D:
+		var nm: String = n.name.to_lower()
+		if "rim" in nm or "spoke" in nm or "hub" in nm or "wheel" in nm:
+			if not ("tire" in nm or "rubber" in nm):
+				(n as MeshInstance3D).material_override = mat
+	for ch in n.get_children():
+		_apply_showroom_rim_color(ch, mat)
 
 func _open_ranking_modal() -> void:
 	_play_ui_click(1.06)

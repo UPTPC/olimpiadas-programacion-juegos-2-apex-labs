@@ -3,10 +3,9 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://ceoeq0vuybsq7"
-path.s3tc="res://.godot/imported/supercar_real_8.png-d6b3b0d9f972be7c4e7bb9caa7b7f370.s3tc.ctex"
+path="res://.godot/imported/supercar_real_8.png-d6b3b0d9f972be7c4e7bb9caa7b7f370.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 generator_parameters={
 "md5": "527b7ef360de9e9783ec3c27b98795ff"
@@ -15,13 +14,13 @@ generator_parameters={
 [deps]
 
 source_file="res://assets_pro/supercar_real_8.png"
-dest_files=["res://.godot/imported/supercar_real_8.png-d6b3b0d9f972be7c4e7bb9caa7b7f370.s3tc.ctex"]
+dest_files=["res://.godot/imported/supercar_real_8.png-d6b3b0d9f972be7c4e7bb9caa7b7f370.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.82
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
@@ -40,5 +39,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=0
+process/size_limit=512
 detect_3d/compress_to=0
