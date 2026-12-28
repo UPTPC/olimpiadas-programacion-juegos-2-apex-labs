@@ -47,27 +47,56 @@ void fragment() {
 		float ground_ao = smoothstep(0.0, 6.0, world_pos.y);
 
 		if (use_pbr_tex) {
-			// Razor-sharp photographic PBR facade + Zero-Cost Ground Contact AO + Grazing Fresnel Sky Reflection on Glass!
-			vec2 uv = vec2(horiz / tile_size, -world_pos.y / tile_size);
+			// Photorealistic PBR Facade with Mirrored Seamless Horizontal Tiling & Upper-Floor Continuity (zero slice lines!)
+			float raw_u = horiz / tile_size;
+			float mir_u = 1.0 - abs(fract(raw_u * 0.5) * 2.0 - 1.0);
+			float y_norm = max(world_pos.y, 0.0) / tile_size;
+			// Ground floor uses bottom of photo (storefronts); upper floors seamlessly loop upper window stories only!
+			float v_coord = (y_norm < 1.0) ? (1.0 - y_norm) : (0.76 - fract((y_norm - 1.0) * 1.35) * 0.72);
+			vec2 uv = vec2(mir_u, clamp(v_coord, 0.02, 0.98));
 			vec3 alb = texture(tex_albedo, uv).rgb;
-			float rgh = has_pbr_detail ? texture(tex_roughness, uv).r : 0.42;
-			float met = has_pbr_detail ? texture(tex_metalness, uv).r : 0.18;
+			float luma = dot(alb, vec3(0.299, 0.587, 0.114));
+			float rgh = has_pbr_detail ? texture(tex_roughness, uv).r : mix(0.12, 0.76, smoothstep(0.18, 0.55, luma));
+			float met = has_pbr_detail ? texture(tex_metalness, uv).r : mix(0.64, 0.08, smoothstep(0.18, 0.55, luma));
 
-			// Free Contact Ambient Occlusion at sidewalk base (anchors buildings realistically without heavy SSAO!)
-			alb *= mix(0.60, 1.0, ground_ao);
+			if (has_pbr_detail) {
+				NORMAL_MAP = texture(tex_normal, uv).rgb;
+				NORMAL_MAP_DEPTH = 1.35;
+			}
 
-			// Analytical Sky Reflection on glossy glass windows (gives skyscraper depth on integrated GPUs!)
-			float glass_mask = smoothstep(0.42, 0.14, rgh);
-			float b_fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-			vec3 sky_refl = mix(vec3(0.24, 0.36, 0.56), vec3(0.96, 0.68, 0.42), clamp(world_pos.y / 65.0, 0.0, 1.0));
-			alb = mix(alb, sky_refl, glass_mask * b_fresnel * 0.48);
+			// Subtle architectural weathering & floor-by-floor tonal variation (eliminates visible tiling!)
+			float floor_id = floor(world_pos.y / 3.8);
+			float bay_id = floor(horiz / 4.2);
+			float tile_var = hash(vec2(bay_id + floor(world_pos.x * 0.05), floor_id));
+			alb *= mix(0.88, 1.08, tile_var);
+
+			// Contact Ambient Occlusion at sidewalk base (anchors buildings realistically to the street!)
+			alb *= mix(0.46, 1.06, ground_ao);
+
+			// Photorealistic Glass Window Reflection (upper twilight sky + lower neon street bounce!)
+			float glass_mask = smoothstep(0.44, 0.14, rgh);
+			float b_fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.4);
+			vec3 sky_refl = mix(vec3(0.22, 0.38, 0.62), vec3(1.0, 0.72, 0.44), clamp(world_pos.y / 55.0, 0.0, 1.0));
+			vec3 street_neon = mix(vec3(0.16, 0.68, 0.92), vec3(0.96, 0.54, 0.24), hash(vec2(bay_id, 3.1)));
+			vec3 env_refl = mix(street_neon * 0.55, sky_refl, smoothstep(3.0, 22.0, world_pos.y));
+			alb = mix(alb, env_refl, glass_mask * (0.18 + b_fresnel * 0.64));
 
 			ALBEDO = alb;
-			METALLIC = clamp(max(met, glass_mask * 0.55), 0.0, 0.88);
-			ROUGHNESS = clamp(rgh, 0.12, 0.90);
-			SPECULAR = 0.72;
+			METALLIC = clamp(max(met, glass_mask * 0.76), 0.0, 0.92);
+			ROUGHNESS = clamp(mix(rgh, 0.06, glass_mask * 0.65), 0.05, 0.88);
+			SPECULAR = 0.90;
 			if (has_emission) {
-				EMISSION = texture(tex_emission, uv).rgb * 1.28;
+				vec3 em = texture(tex_emission, uv).rgb;
+				// Natural warm apartment vs cool office interior light variation per window room!
+				vec3 room_tint = mix(vec3(1.08, 0.86, 0.58), vec3(0.82, 0.94, 1.08), step(0.58, tile_var));
+				float room_on = mix(0.42, 1.35, smoothstep(0.22, 0.85, tile_var));
+				float shop_boost = mix(1.45, 1.0, smoothstep(0.0, 5.0, world_pos.y));
+				EMISSION = em * room_tint * room_on * shop_boost * 1.45;
+			} else {
+				// Auto-extract glowing warm lit windows & storefronts directly from US building photographs!
+				float warm_lit = smoothstep(0.42, 0.72, luma) * smoothstep(0.04, 0.22, alb.r - alb.b * 0.75);
+				float shop_boost = mix(1.65, 1.0, smoothstep(0.0, 4.8, world_pos.y));
+				EMISSION = alb * warm_lit * shop_boost * 1.35;
 			}
 		} else {
 			float u = fract(horiz / bay_width);

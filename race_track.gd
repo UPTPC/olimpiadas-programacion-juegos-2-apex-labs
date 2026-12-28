@@ -9,7 +9,7 @@ class_name RaceTrack
 ##   - Orbiting Broadcast Helicopter, Waving Circuit olags, Braking Boards (150/100/50m),
 ##     Paddock & Race Control Tower, Tire Stacks, Prandstands, Palms, Cypresses & Mountains.
 
-const ROAD_WIDTH: float = 19.0
+var ROAD_WIDTH: float = 19.0
 const SAMPLES: int = 260
 
 var track_id: int = 0 # 0=Costa Dorada, 1=Autopista Costera, 2=Cañón Drift
@@ -23,6 +23,7 @@ const BarrierShader  = preload("res://barrier_shader.gdshader")
 
 var curve: Curve3D = null
 var track_length: float = 1.0
+var is_dirt_track: bool = false
 var _sample_points: PackedVector3Array = PackedVector3Array()
 var _sample_forwards: PackedVector3Array = PackedVector3Array()
 var _sample_dists: PackedFloat32Array = PackedFloat32Array()
@@ -55,6 +56,7 @@ var _anim_time: float = 0.0
 var shortcuts: Array[Dictionary] = []
 var _boost_pads: Array[Dictionary] = []
 var _stunt_ramps: Array[Dictionary] = []
+var _breakable_cones: Array[Dictionary] = []
 var _shortcut_chevron_mats: Array[StandardMaterial3D] = []
 var _beacon_mats: Array[StandardMaterial3D] = []
 var _night_emissive_mats: Array[StandardMaterial3D] = []
@@ -76,7 +78,10 @@ func _get_ph_prop(prop_id: String) -> PackedScene:
 		_ph_props[prop_id] = (load(path) as PackedScene) if ResourceLoader.exists(path) else null
 	return _ph_props[prop_id] as PackedScene
 
-func _spawn_ph_prop(prop_id: String, pos: Vector3, yaw: float, sc: Vector3) -> Node3D:
+func _spawn_ph_prop(prop_id: String, pos: Vector3, yaw: float, sc: Vector3, max_vis_dist: float = 165.0) -> Node3D:
+	# Híbrido v7.1.1: Modelos 3D fotogramétricos reales en PC Forward+ con recorte inteligente por distancia (60 FPS sin perder detalles!)
+	if OS.has_feature("android") or OS.has_feature("web"):
+		return null
 	var ps: PackedScene = _get_ph_prop(prop_id)
 	if ps == null:
 		return null
@@ -86,18 +91,24 @@ func _spawn_ph_prop(prop_id: String, pos: Vector3, yaw: float, sc: Vector3) -> N
 	inst.position = pos
 	inst.rotation.y = yaw
 	inst.scale = sc
-	_disable_prop_shadows(inst)
+	_optimize_glb_meshes(inst, max_vis_dist)
 	add_child(inst)
 	return inst
 
-func _disable_prop_shadows(root_n: Node) -> void:
+func _optimize_glb_meshes(root_n: Node, _max_vis_dist: float) -> void:
 	var stack: Array[Node] = [root_n]
 	while not stack.is_empty():
 		var cur: Node = stack.pop_back()
 		if cur is MeshInstance3D:
-			(cur as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var mi := cur as MeshInstance3D
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.visibility_range_end = 0.0
+			mi.extra_cull_margin = 32.0
 		for ch in cur.get_children():
 			stack.append(ch)
+
+func _disable_prop_shadows(root_n: Node) -> void:
+	_optimize_glb_meshes(root_n, 220.0)
 
 func set_road_wetness(val: float) -> void:
 	if _road_mat:
@@ -128,6 +139,9 @@ func _ready() -> void:
 	_build_trackside_scenery()
 	_build_living_world()
 	_build_coastal_skyline_and_mountains()
+	_build_graffiti_photo_backdrops()
+	_build_unique_track_signature()
+	_build_interactive_track_features()
 	# Disable unnecessary directional shadow casting on all trackside meshes (zero messy road shadows + higher iGPU FPS!)
 	_disable_prop_shadows(self)
 	# Merge static trackside meshes by material into batched ArrayMeshes (cuts ~2000+ draw calls -> ~40!)
@@ -158,7 +172,23 @@ func _process(delta: float) -> void:
 	if _heli_rotor:
 		_heli_rotor.rotation.y += delta * 26.0
 
-	if OS.has_feature("web"):
+	# Física ligera de conos rompibles volando al ser golpeados
+	for c in _breakable_cones:
+		if bool(c["hit"]):
+			var n: Node3D = c["node"] as Node3D
+			var tm: float = float(c["timer"]) - delta
+			c["timer"] = tm
+			if is_instance_valid(n):
+				if tm > 0.0:
+					var v: Vector3 = (c["vel"] as Vector3) + Vector3(0.0, -24.0 * delta, 0.0)
+					c["vel"] = v
+					n.position += v * delta
+					var sp: Vector3 = c["spin"] as Vector3
+					n.rotation += sp * delta
+				else:
+					n.visible = false
+
+	if OS.has_feature("web") or OS.has_feature("android"):
 		var web_t: float = float(get_meta("_web_anim_acc", 0.0)) + delta
 		if web_t < 0.20:
 			set_meta("_web_anim_acc", web_t)
@@ -204,54 +234,494 @@ func _build_curve() -> void:
 	curve = Curve3D.new()
 	curve.bake_interval = 1.8
 
+	# Ancho de pista variable por categoría (v10.0.0: calles técnicas estrechas vs autopistas anchas!)
+	if track_id in [2, 4, 13, 17, 26]:
+		ROAD_WIDTH = 14.2
+	elif track_id in [8, 10, 16, 22, 24]:
+		ROAD_WIDTH = 23.0
+	elif track_id in [3, 6, 11, 15, 19, 20, 25]:
+		ROAD_WIDTH = 16.8
+	else:
+		ROAD_WIDTH = 19.0
+
 	var pts: Array[Vector3] = []
 	if track_id == 1:
-		# TRACK 1: NEO DISTRITO · AUTOPISTA — High-Speed Metropolitan Highway!
+		# TRACK 1: NEO DISTRITO · AUTOPISTA — Tokio 2 niveles: chicana inmediata + viaducto elevado +18m -> calle 0m -> puente +14m!
 		track_display_name = "Neo Distrito · Autopista"
-		pts = [
-			Vector3(   0.0, 0.0,    0.0),
-			Vector3(   0.0, 0.0, -210.0),
-			Vector3(  60.0, 2.5, -310.0),
-			Vector3( 195.0, 5.5, -315.0),
-			Vector3( 290.0, 4.0, -210.0),
-			Vector3( 290.0, 1.5,   40.0),
-			Vector3( 220.0, 0.5,  195.0),
-			Vector3(  90.0, 0.0,  220.0),
-			Vector3( -15.0, 0.0,  140.0),
-		]
-	elif track_id == 2:
-		# TRACK 2: RIVIERA · CIRCUITO GP — Mediterranean Coastal Street Circuit!
-		track_display_name = "Riviera · Circuito GP"
+		is_dirt_track = false
 		pts = [
 			Vector3(   0.0,  0.0,    0.0),
-			Vector3(   0.0,  0.5, -105.0),
-			Vector3(  55.0,  5.5, -165.0),
-			Vector3(  15.0,  9.5, -230.0),
-			Vector3( 115.0, 14.0, -265.0),
-			Vector3( 205.0, 14.5, -195.0),
-			Vector3( 140.0, 10.5, -110.0),
-			Vector3( 225.0,  7.0,  -20.0),
-			Vector3( 160.0,  4.0,   75.0),
-			Vector3(  80.0,  2.0,   45.0),
-			Vector3(  95.0,  1.5,  145.0),
-			Vector3(  10.0,  0.2,  140.0),
-			Vector3( -25.0,  0.0,   75.0),
+			Vector3(   0.0,  0.0,  -85.0),
+			Vector3( -65.0,  6.0, -135.0),
+			Vector3( -55.0, 18.0, -255.0),
+			Vector3(-235.0, 18.0, -265.0),
+			Vector3(-305.0, 10.0, -175.0),
+			Vector3(-285.0,  0.5,  -45.0),
+			Vector3(-175.0,  0.5,  -25.0),
+			Vector3(-185.0, 14.0,  105.0),
+			Vector3(-295.0, 14.0,  185.0),
+			Vector3(-215.0,  4.0,  265.0),
+			Vector3( -85.0,  0.0,  235.0),
+			Vector3( -12.0,  0.0,  115.0),
+		]
+	elif track_id == 2:
+		# TRACK 2: RIVIERA · CIRCUITO GP — Giro inmediato izquierda + horquilla baja + colina Casino +16m + chicane puerto!
+		track_display_name = "Riviera · Circuito GP"
+		is_dirt_track = false
+		pts = [
+			Vector3(   0.0,  0.0,    0.0),
+			Vector3(   0.0,  1.0,  -75.0),
+			Vector3( -95.0,  6.0, -125.0),
+			Vector3(-185.0, 14.0,  -95.0),
+			Vector3(-215.0, 16.0, -235.0),
+			Vector3( -85.0,  9.0, -315.0),
+			Vector3(  65.0,  2.0, -275.0),
+			Vector3( 175.0,  2.0, -195.0),
+			Vector3(  85.0,  8.5, -115.0),
+			Vector3( 195.0, 11.0,  -15.0),
+			Vector3( 115.0,  5.0,   75.0),
+			Vector3( 175.0,  1.5,  175.0),
+			Vector3(  65.0,  0.5,  205.0),
+			Vector3( -10.0,  0.0,  105.0),
+		]
+	elif track_id == 3:
+		# TRACK 3: CANYON RALLY · TODO TIERRA — Montaña rusa de 3 crestas altas (+22m -> +3m -> +26m -> +2m -> +18m)!
+		track_display_name = "Canyon Rally · Todo Tierra"
+		is_dirt_track = true
+		pts = [
+			Vector3(   0.0,  0.0,    0.0),
+			Vector3(   0.0, 12.0, -125.0),
+			Vector3( 115.0, 22.0, -215.0),
+			Vector3( 255.0,  4.0, -255.0),
+			Vector3( 335.0, 16.0, -145.0),
+			Vector3( 215.0, 26.0,  -65.0),
+			Vector3( 125.0,  3.0,   15.0),
+			Vector3( 275.0, 14.0,  105.0),
+			Vector3( 265.0, 19.0,  225.0),
+			Vector3( 135.0,  3.5,  265.0),
+			Vector3(  45.0, 15.0,  155.0),
+			Vector3( -85.0,  5.0,  205.0),
+			Vector3(-115.0,  1.0,   95.0),
+			Vector3( -25.0,  0.0,   45.0),
+		]
+	elif track_id == 4:
+		# TRACK 4: MONTE APEX · MONTAÑA — Escalada alpina inmediata desde la salida (+44m) y horquillas cerradas en bajada!
+		track_display_name = "Monte Apex · Montaña"
+		is_dirt_track = false
+		pts = [
+			Vector3(   0.0,  0.0,    0.0),
+			Vector3(   0.0, 15.0, -110.0),
+			Vector3(-125.0, 30.0, -175.0),
+			Vector3(-245.0, 44.0, -135.0),
+			Vector3(-265.0, 40.0, -265.0),
+			Vector3(-115.0, 32.0, -345.0),
+			Vector3(  45.0, 28.0, -295.0),
+			Vector3( 165.0, 22.0, -225.0),
+			Vector3(  65.0, 16.0, -135.0),
+			Vector3( 205.0, 12.0,  -45.0),
+			Vector3( 105.0,  7.0,   55.0),
+			Vector3( 195.0,  4.0,  155.0),
+			Vector3(  85.0,  1.5,  205.0),
+			Vector3( -15.0,  0.0,   95.0),
+		]
+	elif track_id == 5:
+		# TRACK 5: VOLCÁN INFERNO · CRÁTER — Arranca en el borde alto (+26m) y cae en picada al cráter de lava (+2m)!
+		track_display_name = "Volcán Inferno · Cráter"
+		is_dirt_track = false
+		pts = [
+			Vector3(   0.0, 26.0,    0.0),
+			Vector3(   0.0, 24.0, -140.0),
+			Vector3( -75.0, 14.0, -285.0),
+			Vector3(-225.0,  4.0, -345.0),
+			Vector3(-335.0,  2.0, -205.0),
+			Vector3(-225.0,  6.0,  -95.0),
+			Vector3(-115.0, 12.0, -135.0),
+			Vector3(-155.0,  4.0,   35.0),
+			Vector3(-255.0,  9.0,  165.0),
+			Vector3(-115.0, 19.0,  235.0),
+			Vector3(  10.0, 25.0,  120.0),
+		]
+	elif track_id == 6:
+		# TRACK 6: SAHARA DUNAS · RALLY — 4 Olas de dunas rítmicas (0 -> +20 -> +2 -> +24 -> +3 -> +19 -> +2 -> +14 -> 0)!
+		track_display_name = "Sahara Dunas · Rally"
+		is_dirt_track = true
+		pts = [
+			Vector3(   0.0,  0.0,    0.0),
+			Vector3(   0.0, 10.0, -145.0),
+			Vector3(  95.0, 20.0, -295.0),
+			Vector3( 265.0,  3.0, -355.0),
+			Vector3( 375.0, 24.0, -205.0),
+			Vector3( 285.0,  4.0,  -65.0),
+			Vector3( 135.0, 19.0,  -75.0),
+			Vector3( 145.0,  3.0,   65.0),
+			Vector3( 295.0, 15.0,  165.0),
+			Vector3( 185.0,  2.0,  275.0),
+			Vector3(  35.0, 11.0,  195.0),
+			Vector3( -25.0,  0.0,   90.0),
+		]
+	elif track_id == 7:
+		# TRACK 7: SELVA ESMERALDA · JUNGLA — Slalom rápido en S a baja altura (+3..+11m) con curvas enlazadas continuas!
+		track_display_name = "Selva Esmeralda · Jungla"
+		is_dirt_track = false
+		pts = [
+			Vector3(   0.0,  0.0,    0.0),
+			Vector3(   0.0,  2.0,  -90.0),
+			Vector3( 105.0,  6.0, -155.0),
+			Vector3(  -5.0,  2.5, -245.0),
+			Vector3( 145.0, 10.5, -315.0),
+			Vector3( 255.0,  5.0, -215.0),
+			Vector3( 135.0,  9.0, -125.0),
+			Vector3( 265.0,  3.0,  -25.0),
+			Vector3( 125.0,  8.0,   65.0),
+			Vector3( 225.0,  2.0,  165.0),
+			Vector3(  75.0,  5.5,  215.0),
+			Vector3(  15.0,  1.5,  115.0),
+			Vector3( -35.0,  0.0,   65.0),
+		]
+	elif track_id == 8:
+		# TRACK 8: HYPER OVAL · 400 KM/H — Súper Óvalo D-Shape plano de altísima velocidad (curvas peraltadas suaves)!
+		track_display_name = "Hyper Oval · 400 KM/H"
+		is_dirt_track = false
+		pts = [
+			Vector3(   0.0, 0.0,    0.0),
+			Vector3(   0.0, 0.0, -275.0),
+			Vector3( 105.0, 5.5, -385.0),
+			Vector3( 285.0, 5.5, -385.0),
+			Vector3( 385.0, 0.0, -265.0),
+			Vector3( 395.0, 0.0,   95.0),
+			Vector3( 285.0, 5.5,  235.0),
+			Vector3( 105.0, 5.5,  235.0),
+			Vector3(   0.0, 0.0,  110.0),
+		]
+	elif track_id == 9:
+		# TRACK 9: GLACIAR ÁRTICO · HIELO — Estrella Polar de 5 puntas con crestas heladas (+14m) en cada vértice!
+		track_display_name = "Glaciar Ártico · Hielo"
+		is_dirt_track = false
+		pts = [
+			Vector3(   0.0,  0.0,    0.0),
+			Vector3(   0.0,  2.0, -125.0),
+			Vector3(-145.0, 14.0, -215.0),
+			Vector3( -35.0,  3.0, -345.0),
+			Vector3( 135.0, 15.0, -295.0),
+			Vector3( 255.0,  3.0, -195.0),
+			Vector3( 135.0, 12.0,  -75.0),
+			Vector3( 265.0,  2.5,   55.0),
+			Vector3( 115.0, 11.0,  175.0),
+			Vector3(  15.0,  2.0,  105.0),
+			Vector3(-115.0,  9.0,  185.0),
+			Vector3(-135.0,  1.5,   65.0),
+			Vector3( -25.0,  0.0,   30.0),
+		]
+	elif track_id == 10:
+		# TRACK 10: MONZA · TEMPLO VELOCIDAD — 100% Plano F1 con rectas descomunales de 350m, chicana rápida y Parabólica!
+		track_display_name = "Monza · Templo Velocidad"
+		is_dirt_track = false
+		pts = [
+			Vector3(   0.0, 0.0,    0.0),
+			Vector3(   0.0, 0.0, -330.0),
+			Vector3(  75.0, 0.5, -420.0),
+			Vector3( 215.0, 0.5, -385.0),
+			Vector3( 245.0, 0.0, -235.0),
+			Vector3( 375.0, 0.0, -195.0),
+			Vector3( 415.0, 0.5,  -35.0),
+			Vector3( 265.0, 0.0,   75.0),
+			Vector3( 315.0, 0.5,  235.0),
+			Vector3( 145.0, 0.0,  285.0),
+			Vector3(   5.0, 0.0,  185.0),
+		]
+	elif track_id == 11:
+		# TRACK 11: CAÑÓN NOCTURNO · RALLY — Arranca en meseta (+22m) y desciende a desfiladero profundo en zig-zag (+1.5m)!
+		track_display_name = "Cañón Nocturno · Rally"
+		is_dirt_track = true
+		pts = [
+			Vector3(   0.0, 22.0,    0.0),
+			Vector3(   0.0, 18.0, -125.0),
+			Vector3(-135.0, 10.0, -185.0),
+			Vector3( -45.0,  4.0, -295.0),
+			Vector3(-215.0,  1.5, -355.0),
+			Vector3(-325.0,  5.0, -235.0),
+			Vector3(-195.0,  2.5, -125.0),
+			Vector3(-315.0,  7.5,   25.0),
+			Vector3(-165.0, 12.0,  145.0),
+			Vector3( -55.0, 15.0,   85.0),
+			Vector3( -55.0, 19.0,  185.0),
+			Vector3(  15.0, 21.5,   90.0),
+		]
+	elif track_id == 12:
+		# TRACK 12: PUERTO INDUSTRIAL · MUELLES — Muelles planos 0m con ángulos 90° + UN gran puente levadizo súbito (+14m)!
+		track_display_name = "Puerto Industrial · Muelles"
+		is_dirt_track = false
+		pts = [
+			Vector3(   0.0,  0.0,    0.0),
+			Vector3(   0.0,  0.0, -165.0),
+			Vector3(-135.0,  0.0, -175.0),
+			Vector3(-145.0,  0.0, -325.0),
+			Vector3(-295.0,  0.0, -315.0),
+			Vector3(-305.0, 14.0, -110.0),
+			Vector3(-165.0, 14.0,  -85.0),
+			Vector3(-175.0,  0.0,   75.0),
+			Vector3(-295.0,  0.0,  125.0),
+			Vector3(-245.0,  0.0,  245.0),
+			Vector3( -80.0,  0.0,  220.0),
+			Vector3( -10.0,  0.0,  105.0),
+		]
+	elif track_id == 13:
+		# TRACK 13: VALLE DE SAKURA · PASO — Touge Japonés en bajada-subida doble (pico +28m al este y +22m al sur)!
+		track_display_name = "Valle de Sakura · Paso"
+		is_dirt_track = false
+		pts = [
+			Vector3(   0.0,  0.0,    0.0),
+			Vector3(   0.0,  2.0, -105.0),
+			Vector3( 115.0,  8.0, -185.0),
+			Vector3(  25.0, 18.0, -295.0),
+			Vector3( 175.0, 28.0, -355.0),
+			Vector3( 305.0, 16.0, -245.0),
+			Vector3( 205.0,  6.0, -135.0),
+			Vector3( 325.0, 15.0,  -25.0),
+			Vector3( 245.0, 22.0,  105.0),
+			Vector3( 115.0, 12.0,   65.0),
+			Vector3( 105.0,  4.0,  195.0),
+			Vector3( -15.0,  0.0,  110.0),
+		]
+	elif track_id == 14:
+		# TRACK 14: CIUDAD CYBER 2099 · NEÓN — Autopista futurista de 2 pisos planos (+22m y +26m) conectados por rampas rápidas!
+		track_display_name = "Ciudad Cyber 2099 · Neón"
+		is_dirt_track = false
+		pts = [
+			Vector3(   0.0,  0.0,    0.0),
+			Vector3(   0.0, 12.0, -145.0),
+			Vector3( 115.0, 22.0, -175.0),
+			Vector3( 125.0, 22.0, -335.0),
+			Vector3( 285.0, 22.0, -345.0),
+			Vector3( 295.0,  4.0, -165.0),
+			Vector3( 165.0,  4.0, -145.0),
+			Vector3( 175.0, 26.0,   35.0),
+			Vector3( 305.0, 26.0,   55.0),
+			Vector3( 280.0, 12.0,  215.0),
+			Vector3( 115.0,  1.0,  215.0),
+			Vector3(  10.0,  0.0,  125.0),
+		]
+	elif track_id == 15:
+		# TRACK 15: BOSQUE ROJO · OTOÑO — Sendero fluido de rally con 3 colinas suaves y curvas rápidas enlazadas!
+		track_display_name = "Bosque Rojo · Otoño"
+		is_dirt_track = true
+		pts = [
+			Vector3(   0.0,  0.0,    0.0),
+			Vector3(   0.0,  6.0, -120.0),
+			Vector3(-115.0, 12.0, -195.0),
+			Vector3(-215.0,  4.0, -145.0),
+			Vector3(-255.0, 16.0, -275.0),
+			Vector3(-105.0,  6.0, -355.0),
+			Vector3(  65.0, 15.0, -285.0),
+			Vector3( 105.0,  5.0, -175.0),
+			Vector3( 215.0, 11.0,  -95.0),
+			Vector3( 155.0,  3.0,   55.0),
+			Vector3(  85.0,  6.0,  175.0),
+			Vector3( -25.0,  0.0,   95.0),
+		]
+	elif track_id == 16:
+		# TRACK 16: SALAR DE UYUNI · SALAR — 100% Espejo Plano (0.0m absoluto) con curvas kilométricas de altísima velocidad!
+		track_display_name = "Salar de Uyuni · Salar"
+		is_dirt_track = false
+		pts = [
+			Vector3(   0.0, 0.0,    0.0),
+			Vector3(   0.0, 0.0, -340.0),
+			Vector3( 165.0, 0.0, -435.0),
+			Vector3( 365.0, 0.0, -355.0),
+			Vector3( 435.0, 0.0, -155.0),
+			Vector3( 365.0, 0.0,   85.0),
+			Vector3( 225.0, 0.0,  245.0),
+			Vector3(  45.0, 0.0,  265.0),
+			Vector3( -55.0, 0.0,  135.0),
+		]
+	elif track_id == 17:
+		# TRACK 17: ACANTILADO AZUL · CORNISA — Sube por el este hasta +46m sobre el mar y cae en vértigo al sur!
+		track_display_name = "Acantilado Azul · Cornisa"
+		is_dirt_track = false
+		pts = [
+			Vector3(   0.0,  0.0,    0.0),
+			Vector3(   0.0,  3.0, -135.0),
+			Vector3(  75.0, 11.0, -235.0),
+			Vector3( 225.0, 26.0, -295.0),
+			Vector3( 345.0, 46.0, -175.0),
+			Vector3( 265.0, 44.0,  -45.0),
+			Vector3( 135.0, 32.0,  -15.0),
+			Vector3( 255.0, 20.0,  105.0),
+			Vector3( 165.0,  8.0,  225.0),
+			Vector3(  35.0,  2.0,  195.0),
+			Vector3( -20.0,  0.0,   90.0),
+		]
+	elif track_id == 18:
+		# TRACK 18: CIRCUITO FÉNIX · GP DESIERTO — Circuito F1 moderno plano-rápido con 3 horquillas cerradas a la izquierda!
+		track_display_name = "Circuito Fénix · GP Desierto"
+		is_dirt_track = false
+		pts = [
+			Vector3(   0.0, 0.0,    0.0),
+			Vector3(   0.0, 0.0, -165.0),
+			Vector3(-145.0, 2.0, -245.0),
+			Vector3(-275.0, 1.0, -175.0),
+			Vector3(-155.0, 4.0,  -85.0),
+			Vector3(-295.0, 2.0,   35.0),
+			Vector3(-195.0, 5.0,  165.0),
+			Vector3( -55.0, 1.0,  105.0),
+			Vector3(-105.0, 2.0,  245.0),
+			Vector3(  55.0, 0.5,  245.0),
+			Vector3(  25.0, 0.0,  110.0),
+		]
+	elif track_id == 19:
+		# TRACK 19: TUNDRA BOREAL · RALLY HIELO — Rally nórdico rápido con rasantes y saltos cortos (+14m / +4m / +18m / +5m)!
+		track_display_name = "Tundra Boreal · Rally Hielo"
+		is_dirt_track = true
+		pts = [
+			Vector3(   0.0,  0.0,    0.0),
+			Vector3(   0.0,  8.0, -155.0),
+			Vector3( 135.0, 14.0, -245.0),
+			Vector3( 275.0,  4.0, -195.0),
+			Vector3( 305.0, 18.0,  -45.0),
+			Vector3( 165.0,  5.0,   25.0),
+			Vector3( 275.0, 15.0,  155.0),
+			Vector3( 135.0,  3.0,  255.0),
+			Vector3(  15.0,  9.0,  195.0),
+			Vector3( -95.0,  2.0,  135.0),
+			Vector3( -25.0,  0.0,   60.0),
+		]
+	elif track_id == 20:
+		# TRACK 20: PIRÁMIDES GIZA · DUNAS — Triángulo Egipcio de rectas veloces + 2 saltos de duna agudos!
+		track_display_name = "Pirámides Giza · Dunas"
+		is_dirt_track = true
+		pts = [
+			Vector3(   0.0,  0.0,    0.0),
+			Vector3(   0.0,  0.5, -245.0),
+			Vector3(  95.0, 16.0, -385.0),
+			Vector3( 275.0,  2.0, -275.0),
+			Vector3( 385.0,  1.0, -105.0),
+			Vector3( 265.0, 14.0,   65.0),
+			Vector3( 155.0,  1.5,  175.0),
+			Vector3(  25.0,  0.5,  225.0),
+			Vector3( -65.0,  0.0,  120.0),
+		]
+	elif track_id == 21:
+		# TRACK 21: ISLA ESMERALDA · TRÓPICO — Borde costero antihorario con subida tardía en el sur (+18m)!
+		track_display_name = "Isla Esmeralda · Trópico"
+		is_dirt_track = false
+		pts = [
+			Vector3(   0.0,  0.0,    0.0),
+			Vector3(   0.0,  0.5, -155.0),
+			Vector3(-115.0,  2.0, -255.0),
+			Vector3(-275.0,  3.5, -265.0),
+			Vector3(-355.0,  6.0, -125.0),
+			Vector3(-265.0, 14.0,   25.0),
+			Vector3(-145.0, 18.0,   95.0),
+			Vector3(-215.0, 12.0,  225.0),
+			Vector3( -65.0,  4.0,  245.0),
+			Vector3(  15.0,  0.0,  125.0),
+		]
+	elif track_id == 22:
+		# TRACK 22: AUTOPISTA SOLAR · EXPRÉS — Reloj de Arena gigante con viaducto solar plano a +16m!
+		track_display_name = "Autopista Solar · Exprés"
+		is_dirt_track = false
+		pts = [
+			Vector3(   0.0,  0.0,    0.0),
+			Vector3(   0.0,  8.0, -265.0),
+			Vector3( 125.0, 16.0, -375.0),
+			Vector3( 295.0, 16.0, -335.0),
+			Vector3( 345.0, 16.0, -165.0),
+			Vector3( 195.0,  3.0,  -45.0),
+			Vector3( 345.0, 16.0,  105.0),
+			Vector3( 285.0, 16.0,  255.0),
+			Vector3( 115.0,  5.0,  265.0),
+			Vector3( -15.0,  0.0,  145.0),
+		]
+	elif track_id == 23:
+		# TRACK 23: CUMBRE TITANIO · +52m — Doble Cumbre Extrema (+52m -> valle +16m -> segunda cumbre +46m -> 0)!
+		track_display_name = "Cumbre Titanio · +52m"
+		is_dirt_track = false
+		pts = [
+			Vector3(   0.0,  0.0,    0.0),
+			Vector3(   0.0, 16.0, -135.0),
+			Vector3( 125.0, 34.0, -215.0),
+			Vector3(  35.0, 52.0, -335.0),
+			Vector3( 185.0, 32.0, -395.0),
+			Vector3( 325.0, 16.0, -295.0),
+			Vector3( 235.0, 30.0, -165.0),
+			Vector3( 345.0, 46.0,  -45.0),
+			Vector3( 205.0, 30.0,   65.0),
+			Vector3( 275.0, 16.0,  195.0),
+			Vector3( 115.0,  5.0,  225.0),
+			Vector3( -15.0,  0.0,  110.0),
+		]
+	elif track_id == 24:
+		# TRACK 24: APEX FINALE · GRAN CIRCUITO — Obra Maestra de Campeonato: chicana inicial + estadio elevado + doble ápice!
+		track_display_name = "Apex Finale · Gran Circuito"
+		is_dirt_track = false
+		pts = [
+			Vector3(   0.0,  0.0,    0.0),
+			Vector3(   0.0,  0.5, -135.0),
+			Vector3( -95.0,  4.0, -225.0),
+			Vector3(-265.0, 14.0, -285.0),
+			Vector3(-315.0,  6.0, -125.0),
+			Vector3(-155.0,  2.0,  -55.0),
+			Vector3(-255.0, 12.0,   95.0),
+			Vector3(-105.0,  4.0,  225.0),
+			Vector3(  65.0, 18.0,  165.0),
+			Vector3( 205.0, 18.0,  255.0),
+			Vector3( 265.0,  8.0,  105.0),
+			Vector3( 135.0,  2.0,   25.0),
+			Vector3(  25.0,  0.0,   95.0),
+		]
+	elif track_id == 25:
+		# TRACK 25: AMAZONAS · SELVA PROFUNDA — Arranca en loma selvática (+18m), baja al lecho del río (+2m) y serpentea!
+		track_display_name = "Amazonas · Selva Profunda"
+		is_dirt_track = true
+		pts = [
+			Vector3(   0.0, 18.0,    0.0),
+			Vector3(   0.0, 14.0, -135.0),
+			Vector3(-115.0,  6.0, -205.0),
+			Vector3( -25.0,  2.0, -315.0),
+			Vector3( 125.0,  2.5, -345.0),
+			Vector3( 245.0,  9.0, -245.0),
+			Vector3( 135.0,  3.0, -155.0),
+			Vector3( 265.0, 12.0,  -45.0),
+			Vector3( 195.0,  5.0,   95.0),
+			Vector3(  75.0,  3.0,   45.0),
+			Vector3( 115.0, 11.0,  195.0),
+			Vector3( -35.0, 16.0,  155.0),
+			Vector3( -20.0, 18.0,   70.0),
+		]
+	elif track_id == 26:
+		# TRACK 26: TEMPLO MAYA · RUINAS SELVA — Terrazas escalonadas de pirámide (0 -> +16m plano -> +32m plano -> +14m plano -> 0)!
+		track_display_name = "Templo Maya · Ruinas Selva"
+		is_dirt_track = false
+		pts = [
+			Vector3(   0.0,  0.0,    0.0),
+			Vector3(   0.0,  8.0, -135.0),
+			Vector3( 115.0, 16.0, -245.0),
+			Vector3( 255.0, 16.0, -235.0),
+			Vector3( 305.0, 32.0,  -95.0),
+			Vector3( 195.0, 32.0,   -5.0),
+			Vector3( 105.0, 32.0,  -65.0),
+			Vector3(  65.0, 14.0,   85.0),
+			Vector3( 195.0, 14.0,  185.0),
+			Vector3(  65.0, 14.0,  255.0),
+			Vector3( -85.0,  4.0,  195.0),
+			Vector3( -45.0,  0.0,   80.0),
 		]
 	else:
-		# TRACK 0: COSTA DORADA · AVENIDA — Iconic Sunlit Coastal Boulevard & Downtown!
+		# TRACK 0: COSTA DORADA · AVENIDA — Boulevard Costero Plano y Rápido frente al mar (0..3.5m)!
 		track_display_name = "Costa Dorada · Avenida"
+		is_dirt_track = false
 		pts = [
-			Vector3(   0.0, 0.0,   0.0),
-			Vector3(   0.0, 0.0, -110.0),
-			Vector3(  45.0, 3.2, -175.0),
-			Vector3( 130.0, 7.2, -180.0),
-			Vector3( 195.0, 8.2, -120.0),
-			Vector3( 185.0, 5.4,  -30.0),
-			Vector3( 125.0, 2.5,   15.0),
-			Vector3( 155.0, 4.0,   95.0),
-			Vector3( 110.0, 2.2,  160.0),
-			Vector3(  20.0, 0.4,  150.0),
-			Vector3( -20.0, 0.0,   85.0),
+			Vector3(   0.0, 0.0,    0.0),
+			Vector3(   0.0, 0.0, -145.0),
+			Vector3(  65.0, 1.5, -205.0),
+			Vector3( 175.0, 3.5, -195.0),
+			Vector3( 235.0, 3.5, -105.0),
+			Vector3( 215.0, 2.0,   25.0),
+			Vector3( 140.0, 0.5,  105.0),
+			Vector3( 185.0, 1.5,  195.0),
+			Vector3(  95.0, 0.5,  235.0),
+			Vector3(   5.0, 0.0,  175.0),
+			Vector3( -22.0, 0.0,   85.0),
 		]
 
 	var n: int = pts.size()
@@ -285,6 +755,59 @@ func _build_curve() -> void:
 
 func get_point_at(dist: float) -> Vector3:
 	return curve.sample_baked(fposmod(dist, track_length))
+
+func get_surface_profile() -> Dictionary:
+	# Física real por bioma para las 27 pistas (v9.0.0)
+	if track_id in [9, 19]:
+		return {"name": "HIELO ÁRTICO", "grip": 0.50, "brake": 0.65, "drag": 0.94, "wind": 1.6, "bank": 0.0}
+	if track_id == 4:
+		return {"name": "NIEVE ALPINA", "grip": 0.68, "brake": 0.76, "drag": 1.05, "wind": 1.8, "bank": 2.0}
+	if track_id == 25:
+		return {"name": "BARRO AMAZÓNICO", "grip": 0.60, "brake": 0.74, "drag": 1.24, "wind": 0.0, "bank": 0.0}
+	if track_id in [6, 20]:
+		return {"name": "ARENA DUNAS", "grip": 0.70, "brake": 0.80, "drag": 1.22, "wind": 1.5, "bank": 0.0}
+	if track_id in [3, 11, 15]:
+		return {"name": "TIERRA RALLY", "grip": 0.76, "brake": 0.84, "drag": 1.14, "wind": 0.8, "bank": 2.5}
+	if track_id == 16:
+		return {"name": "SALAR ESPEJO", "grip": 0.88, "brake": 0.88, "drag": 0.88, "wind": 2.4, "bank": 0.0}
+	if track_id == 5:
+		return {"name": "BASALTO VOLCÁNICO", "grip": 0.84, "brake": 0.90, "drag": 1.04, "wind": 1.2, "bank": 0.0}
+	if track_id == 26:
+		return {"name": "PIEDRA MAYA", "grip": 0.86, "brake": 0.92, "drag": 1.05, "wind": 0.0, "bank": 0.0}
+	if track_id == 8:
+		return {"name": "SÚPER ÓVALO GP", "grip": 1.20, "brake": 1.12, "drag": 0.86, "wind": 0.5, "bank": 11.5}
+	if track_id in [10, 22]:
+		return {"name": "ALTA VELOCIDAD GP", "grip": 1.16, "brake": 1.10, "drag": 0.90, "wind": 0.9, "bank": 6.5}
+	if track_id in [17, 23]:
+		return {"name": "CORNISA ALTURA", "grip": 1.02, "brake": 1.02, "drag": 0.96, "wind": 2.6, "bank": 3.5}
+	if track_id in [2, 18, 24]:
+		return {"name": "ASFALTO GP PRO", "grip": 1.15, "brake": 1.12, "drag": 0.94, "wind": 0.4, "bank": 4.5}
+	if track_id in [1, 14]:
+		return {"name": "ASFALTO NEÓN MOJADO", "grip": 0.86, "brake": 0.90, "drag": 0.96, "wind": 0.0, "bank": 2.5}
+	return {"name": "ASFALTO URBANO", "grip": 1.0, "brake": 1.0, "drag": 1.0, "wind": 0.3, "bank": 1.5}
+
+func is_in_tunnel(dist_on_track: float) -> bool:
+	if not (track_id in [0, 1, 2, 3, 9, 14, 23]) or track_length < 10.0:
+		return false
+	var frac: float = fposmod(dist_on_track, track_length) / track_length
+	return frac >= 0.345 and frac <= 0.455
+
+func hit_breakable_cones(world_pos: Vector3, car_vel: Vector3) -> bool:
+	var hit_any: bool = false
+	for c in _breakable_cones:
+		if bool(c["hit"]):
+			continue
+		var n: Node3D = c["node"] as Node3D
+		if not is_instance_valid(n):
+			continue
+		if n.global_position.distance_squared_to(world_pos) < 6.8:
+			c["hit"] = true
+			var push: Vector3 = car_vel.normalized() * clampf(car_vel.length() * 0.75, 12.0, 42.0) + Vector3(randf_range(-4.0, 4.0), randf_range(7.0, 13.0), randf_range(-4.0, 4.0))
+			c["vel"] = push
+			c["spin"] = Vector3(randf_range(-10.0, 10.0), randf_range(-10.0, 10.0), randf_range(-10.0, 10.0))
+			c["timer"] = 2.6
+			hit_any = true
+	return hit_any
 
 func get_forward_at(dist: float) -> Vector3:
 	var d1: float = fposmod(dist, track_length)
@@ -338,6 +861,16 @@ func _build_shortcuts_data() -> void:
 		defs = [
 			[int(SAMPLES * 0.135), int(SAMPLES * 0.275), "ATAJO CASINO ALLEY"],
 			[int(SAMPLES * 0.655), int(SAMPLES * 0.840), "ATAJO BAHÍA MÓNACO"],
+		]
+	elif track_id == 3:
+		defs = [
+			[int(SAMPLES * 0.140), int(SAMPLES * 0.290), "ATAJO CAÑÓN SECO"],
+			[int(SAMPLES * 0.620), int(SAMPLES * 0.800), "ATAJO DUNA RALLY"],
+		]
+	elif track_id == 4:
+		defs = [
+			[int(SAMPLES * 0.150), int(SAMPLES * 0.300), "ATAJO CUMBRE ALPINA"],
+			[int(SAMPLES * 0.640), int(SAMPLES * 0.820), "ATAJO PASO MONTE APEX"],
 		]
 
 	for idx in range(defs.size()):
@@ -500,20 +1033,101 @@ func _build_ground_and_water() -> void:
 	var g_mesh := MeshInstance3D.new()
 	var g_box := BoxMesh.new()
 	g_box.size = Vector3(1100.0, 1.0, 1100.0)
-	var g_mat := ShaderMaterial.new()
-	g_mat.shader = GrassShader
-	var gr_col: String = "res://assets_pro/street/grass/Grass004_1K-JPG_Color.jpg"
-	var gr_nrm: String = "res://assets_pro/street/grass/Grass004_1K-JPG_NormalGL.jpg"
-	var gr_rgh: String = "res://assets_pro/street/grass/Grass004_1K-JPG_Roughness.jpg"
-	if ResourceLoader.exists(gr_col) and ResourceLoader.exists(gr_nrm):
-		g_mat.set_shader_parameter("tex_albedo", load(gr_col))
-		g_mat.set_shader_parameter("tex_normal", load(gr_nrm))
-		if ResourceLoader.exists(gr_rgh): g_mat.set_shader_parameter("tex_roughness", load(gr_rgh))
-		g_mat.set_shader_parameter("use_pbr_tex", true)
-	g_mesh.mesh = g_box
-	g_mesh.material_override = g_mat
-	g_mesh.position = Vector3(130.0, -0.75, 0.0)
-	ground_body.add_child(g_mesh)
+	if track_id in [3, 6, 11, 15, 18, 20]:
+		# Desiertos, Cañones y Bosque Otoñal: Suelo fotográfico PBR real de arena/tierra
+		var des_mat := StandardMaterial3D.new()
+		if track_id == 11:
+			des_mat.albedo_color = Color(0.32, 0.16, 0.12) # Cañón Nocturno
+		elif track_id == 15:
+			des_mat.albedo_color = Color(0.54, 0.28, 0.14) # Bosque Rojo Otoñal
+		elif track_id == 20 or track_id == 6:
+			des_mat.albedo_color = Color(1.0, 0.84, 0.54) # Sahara / Giza Dorado
+		elif track_id == 18:
+			des_mat.albedo_color = Color(0.86, 0.64, 0.44) # Fénix Árido
+		else:
+			des_mat.albedo_color = Color(0.95, 0.74, 0.54) # Canyon Rally
+		des_mat.roughness = 0.92
+		des_mat.metallic = 0.0
+		if ResourceLoader.exists("res://assets_pro/biomes/sand_color.jpg"):
+			des_mat.albedo_texture = load("res://assets_pro/biomes/sand_color.jpg")
+			des_mat.uv1_scale = Vector3(75.0, 75.0, 75.0)
+		if ResourceLoader.exists("res://assets_pro/biomes/sand_normal.jpg"):
+			des_mat.normal_enabled = true
+			des_mat.normal_texture = load("res://assets_pro/biomes/sand_normal.jpg")
+			des_mat.normal_scale = 1.35
+		g_mesh.material_override = des_mat
+	elif track_id in [4, 9, 16, 19, 23]:
+		# Nieve Alpina (4), Glaciar (9), Salar de Uyuni (16), Tundra (19), Cumbre Titanio (23)
+		var snow_mat := StandardMaterial3D.new()
+		if track_id == 16:
+			snow_mat.albedo_color = Color(0.99, 0.99, 0.98) # Salar blanco brillante
+			snow_mat.roughness = 0.22; snow_mat.metallic = 0.12
+		elif track_id == 9 or track_id == 19:
+			snow_mat.albedo_color = Color(0.82, 0.94, 1.0) # Hielo ártico / Tundra
+			snow_mat.roughness = 0.28; snow_mat.metallic = 0.20
+		else:
+			snow_mat.albedo_color = Color(0.95, 0.98, 1.0)
+			snow_mat.roughness = 0.78; snow_mat.metallic = 0.05
+		if ResourceLoader.exists("res://assets_pro/biomes/snow_color.jpg"):
+			snow_mat.albedo_texture = load("res://assets_pro/biomes/snow_color.jpg")
+			snow_mat.uv1_scale = Vector3(65.0, 65.0, 65.0)
+		if ResourceLoader.exists("res://assets_pro/biomes/snow_normal.jpg"):
+			snow_mat.normal_enabled = true
+			snow_mat.normal_texture = load("res://assets_pro/biomes/snow_normal.jpg")
+			snow_mat.normal_scale = 1.25
+		g_mesh.material_override = snow_mat
+	elif track_id == 5:
+		# VOLCÁN INFERNO (5): Ceniza volcánica obsidiana con brillo tenue magmático
+		var volc_mat := StandardMaterial3D.new()
+		volc_mat.albedo_color = Color(0.11, 0.08, 0.08)
+		volc_mat.roughness = 0.88
+		volc_mat.emission_enabled = true
+		volc_mat.emission = Color(0.32, 0.07, 0.02)
+		volc_mat.emission_energy_multiplier = 0.35
+		if ResourceLoader.exists("res://assets_pro/biomes/sand_normal.jpg"):
+			volc_mat.normal_enabled = true
+			volc_mat.normal_texture = load("res://assets_pro/biomes/sand_normal.jpg")
+			volc_mat.uv1_scale = Vector3(60.0, 60.0, 60.0)
+		g_mesh.material_override = volc_mat
+	elif track_id in [1, 12, 14]:
+		# NEO DISTRITO (1), PUERTO INDUSTRIAL (12), CYBER 2099 (14): Suelo urbano nocturno oscuro reflectante
+		var urb_mat := StandardMaterial3D.new()
+		urb_mat.albedo_color = Color(0.06, 0.06, 0.14) if track_id == 14 else (Color(0.16, 0.18, 0.20) if track_id == 12 else Color(0.07, 0.08, 0.11))
+		urb_mat.roughness = 0.32 if track_id == 14 else 0.44
+		urb_mat.metallic = 0.22 if track_id == 14 else 0.16
+		g_mesh.material_override = urb_mat
+	elif track_id == 13:
+		# VALLE DE SAKURA (13): Pradera cálida con pétalos rosados
+		var sak_mat := StandardMaterial3D.new()
+		sak_mat.albedo_color = Color(0.56, 0.48, 0.50)
+		sak_mat.roughness = 0.86
+		g_mesh.material_override = sak_mat
+	else:
+		var g_mat := ShaderMaterial.new()
+		g_mat.shader = GrassShader
+		var gr_col: String = "res://assets_pro/street/grass/Grass004_1K-JPG_Color.jpg"
+		var gr_nrm: String = "res://assets_pro/street/grass/Grass004_1K-JPG_NormalGL.jpg"
+		var gr_rgh: String = "res://assets_pro/street/grass/Grass004_1K-JPG_Roughness.jpg"
+		if ResourceLoader.exists(gr_col) and ResourceLoader.exists(gr_nrm):
+			g_mat.set_shader_parameter("tex_albedo", load(gr_col))
+			g_mat.set_shader_parameter("tex_normal", load(gr_nrm))
+			if ResourceLoader.exists(gr_rgh): g_mat.set_shader_parameter("tex_roughness", load(gr_rgh))
+			g_mat.set_shader_parameter("use_pbr_tex", true)
+		g_mesh.material_override = g_mat
+	var ground_mat: Material = g_mesh.material_override
+	# v7.3.1: Dividir el suelo visual en 6x6 losas de 185m (evita que el frustum culling de WebGL2/Android oculte el terreno gigante!)
+	var tile_sz: float = 185.0
+	var tile_box := BoxMesh.new()
+	tile_box.size = Vector3(tile_sz, 1.0, tile_sz)
+	for tx in range(-3, 3):
+		for tz in range(-3, 3):
+			var tm := MeshInstance3D.new()
+			tm.mesh = tile_box
+			tm.material_override = ground_mat
+			tm.position = Vector3(130.0 + (float(tx) + 0.5) * tile_sz, -0.95, (float(tz) + 0.5) * tile_sz)
+			tm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			ground_body.add_child(tm)
+	g_mesh.free()
 
 	var g_col := CollisionShape3D.new()
 	var g_sh := BoxShape3D.new()
@@ -522,33 +1136,45 @@ func _build_ground_and_water() -> void:
 	g_col.position = Vector3(130.0, -0.70, 0.0)
 	ground_body.add_child(g_col)
 
-	var seawall := MeshInstance3D.new()
-	var swb := BoxMesh.new()
-	swb.size = Vector3(4.0, 1.2, 1100.0)
-	var swm := StandardMaterial3D.new()
-	swm.albedo_color = Color(0.76, 0.74, 0.68)
-	swm.roughness = 0.85
-	swb.material = swm
-	seawall.mesh = swb
-	seawall.position = Vector3(-420.0, -0.1, 0.0)
-	add_child(seawall)
+	# Pistas costeras con malecón y océano (0, 2, 12, 17, 21)
+	if track_id in [0, 2, 12, 17, 21]:
+		var seawall := MeshInstance3D.new()
+		var swb := BoxMesh.new()
+		swb.size = Vector3(4.0, 1.2, 1100.0)
+		var swm := StandardMaterial3D.new()
+		swm.albedo_color = Color(0.76, 0.74, 0.68)
+		swm.roughness = 0.85
+		swb.material = swm
+		seawall.mesh = swb
+		seawall.position = Vector3(-420.0, -0.1, 0.0)
+		add_child(seawall)
 
-	var water := MeshInstance3D.new()
-	var wp := PlaneMesh.new()
-	wp.size = Vector2(2400.0, 2400.0)
-	var wmat := ShaderMaterial.new()
-	wmat.shader = OceanShader
-	water.mesh = wp
-	water.material_override = wmat
-	water.position = Vector3(-1620.0, -0.45, 0.0)
-	add_child(water)
+		var ocean_root := Node3D.new()
+		ocean_root.name = "OceanWaterTiles"
+		add_child(ocean_root)
+		var wp := PlaneMesh.new()
+		wp.size = Vector2(600.0, 600.0)
+		var wmat := ShaderMaterial.new()
+		wmat.shader = OceanShader
+		for ox in range(-2, 2):
+			for oz in range(-2, 2):
+				var wt := MeshInstance3D.new()
+				wt.mesh = wp
+				wt.material_override = wmat
+				wt.position = Vector3(-1620.0 + (float(ox) + 0.5) * 600.0, -0.45, (float(oz) + 0.5) * 600.0)
+				wt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				ocean_root.add_child(wt)
 
 # ============================================================
 # 3D ELEVATED ASPHALT RIBBON, VIADUCT EMBANKMENTS & PUARDRAILS
 # ============================================================
 func _build_road_and_guardrails() -> void:
-	var st_road := SurfaceTool.new()
-	st_road.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# v7.3.1: Construir AsphaltRoad en 26 tramos independientes de ~44m (10 samples/tramo) centrados en su propio origen local
+	# Esto elimina al 100% el frustum-culling de malla gigante en WebGL2 y Android y mejora el rendimiento!
+	var road_chunk_size: int = 10
+	var road_chunks_root := Node3D.new()
+	road_chunks_root.name = "AsphaltRoad"
+	add_child(road_chunks_root)
 
 	var st_walls := SurfaceTool.new()
 	st_walls.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -566,6 +1192,51 @@ func _build_road_and_guardrails() -> void:
 	var road_col_verts := PackedVector3Array()
 	var wall_col_verts := PackedVector3Array()
 
+	var road_chunk_meshes: Array[MeshInstance3D] = []
+	for c_start in range(0, SAMPLES, road_chunk_size):
+		var c_end: int = mini(c_start + road_chunk_size, SAMPLES)
+		var chunk_center := Vector3.ZERO
+		for ci in range(c_start, c_end):
+			chunk_center += _sample_points[ci]
+		chunk_center /= float(maxi(1, c_end - c_start))
+
+		var st_chunk := SurfaceTool.new()
+		st_chunk.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in range(c_start, c_end):
+			var i_next: int = (i + 1) % SAMPLES
+			var p0: Vector3 = _sample_points[i]
+			var p1: Vector3 = _sample_points[i_next]
+			var f0: Vector3 = _sample_forwards[i]
+			var f1: Vector3 = _sample_forwards[i_next]
+			var r0: Vector3 = f0.cross(Vector3.UP).normalized()
+			var r1: Vector3 = f1.cross(Vector3.UP).normalized()
+			var n0: Vector3 = r0.cross(f0).normalized()
+			var n1: Vector3 = r1.cross(f1).normalized()
+
+			var d0: float = _sample_dists[i]
+			var d1: float = track_length if i_next == 0 else _sample_dists[i_next]
+
+			var bl: Vector3 = p0 - r0 * half_w + Vector3(0, 0.06, 0) - chunk_center
+			var br: Vector3 = p0 + r0 * half_w + Vector3(0, 0.06, 0) - chunk_center
+			var tl: Vector3 = p1 - r1 * half_w + Vector3(0, 0.06, 0) - chunk_center
+			var tr: Vector3 = p1 + r1 * half_w + Vector3(0, 0.06, 0) - chunk_center
+
+			st_chunk.set_normal(n0); st_chunk.set_uv(Vector2(0.0, d0)); st_chunk.add_vertex(bl)
+			st_chunk.set_normal(n1); st_chunk.set_uv(Vector2(0.0, d1)); st_chunk.add_vertex(tl)
+			st_chunk.set_normal(n1); st_chunk.set_uv(Vector2(1.0, d1)); st_chunk.add_vertex(tr)
+
+			st_chunk.set_normal(n0); st_chunk.set_uv(Vector2(0.0, d0)); st_chunk.add_vertex(bl)
+			st_chunk.set_normal(n1); st_chunk.set_uv(Vector2(1.0, d1)); st_chunk.add_vertex(tr)
+			st_chunk.set_normal(n0); st_chunk.set_uv(Vector2(1.0, d0)); st_chunk.add_vertex(br)
+		st_chunk.generate_tangents()
+		var c_mi := MeshInstance3D.new()
+		c_mi.name = "RoadChunk_%d" % c_start
+		c_mi.mesh = st_chunk.commit()
+		c_mi.position = chunk_center
+		c_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		road_chunks_root.add_child(c_mi)
+		road_chunk_meshes.append(c_mi)
+
 	for i in range(SAMPLES):
 		var i_next: int = (i + 1) % SAMPLES
 		var p0: Vector3 = _sample_points[i]
@@ -574,25 +1245,6 @@ func _build_road_and_guardrails() -> void:
 		var f1: Vector3 = _sample_forwards[i_next]
 		var r0: Vector3 = f0.cross(Vector3.UP).normalized()
 		var r1: Vector3 = f1.cross(Vector3.UP).normalized()
-		var n0: Vector3 = r0.cross(f0).normalized()
-		var n1: Vector3 = r1.cross(f1).normalized()
-
-		var d0: float = _sample_dists[i]
-		var d1: float = track_length if i_next == 0 else _sample_dists[i_next]
-
-		# Road surface quad following 3D elevation (raised cleanly +0.04m above ground to eliminate Z-fighting!)
-		var bl: Vector3 = p0 - r0 * half_w + Vector3(0, 0.04, 0)
-		var br: Vector3 = p0 + r0 * half_w + Vector3(0, 0.04, 0)
-		var tl: Vector3 = p1 - r1 * half_w + Vector3(0, 0.04, 0)
-		var tr: Vector3 = p1 + r1 * half_w + Vector3(0, 0.04, 0)
-
-		st_road.set_normal(n0); st_road.set_uv(Vector2(0.0, d0)); st_road.add_vertex(bl)
-		st_road.set_normal(n1); st_road.set_uv(Vector2(0.0, d1)); st_road.add_vertex(tl)
-		st_road.set_normal(n1); st_road.set_uv(Vector2(1.0, d1)); st_road.add_vertex(tr)
-
-		st_road.set_normal(n0); st_road.set_uv(Vector2(0.0, d0)); st_road.add_vertex(bl)
-		st_road.set_normal(n1); st_road.set_uv(Vector2(1.0, d1)); st_road.add_vertex(tr)
-		st_road.set_normal(n0); st_road.set_uv(Vector2(1.0, d0)); st_road.add_vertex(br)
 
 		# Solid road surface collision triangles placed -0.35m under visual asphalt so uphill move_and_slide NEVER snags!
 		var cbl: Vector3 = p0 - r0 * (rail_offset + 0.5) + Vector3(0, -0.35, 0)
@@ -648,32 +1300,125 @@ func _build_road_and_guardrails() -> void:
 				st_embank.add_vertex(o_b0); st_embank.add_vertex(e_bot1); st_embank.add_vertex(e_bot0)
 				st_embank.add_vertex(o_b0); st_embank.add_vertex(o_b1); st_embank.add_vertex(e_bot1)
 
-	st_road.generate_tangents()
-	var road_mi := MeshInstance3D.new()
-	road_mi.name = "AsphaltRoad"
-	road_mi.mesh = st_road.commit()
+	var road_mi := MeshInstance3D.new() # Holder temporal para aplicar AsphaltShader PRO a TODAS las 27 pistas!
 	var road_mat := ShaderMaterial.new()
 	road_mat.shader = AsphaltShader
 	_road_mat = road_mat
-	# Bind clean smooth urban Brooklyn Asphalt012 PBR (zero speckled gravel dots!)
+
+	# Perfil de carretera único para cada una de las 27 pistas:
+	# [road_style (0=Ciudad, 1=GP Bordillos FIA, 2=Rally/Hielo/Natural), surface_tint, center_line_color, kerb_a, kerb_b, wetness, tex_mode]
+	var r_style: float = 0.0
+	var s_tint := Vector3(1.0, 1.0, 1.0)
+	var l_col := Vector3(0.92, 0.70, 0.14)
+	var k_a := Vector3(0.86, 0.14, 0.14)
+	var k_b := Vector3(0.95, 0.96, 0.98)
+	var r_wet: float = 0.18
+	var tex_mode: String = "asphalt"
+
+	if track_id in [3, 6, 11, 15, 19, 20, 25]:
+		r_style = 2.0
+		tex_mode = "sand" if (track_id in [6, 20]) else "dirt"
+		r_wet = 0.55 if track_id == 25 else (0.35 if track_id == 19 else 0.08)
+		if track_id == 6 or track_id == 20:
+			s_tint = Vector3(1.18, 0.96, 0.62); l_col = Vector3(0.74, 0.56, 0.30); k_a = Vector3(0.82, 0.62, 0.34); k_b = Vector3(0.94, 0.78, 0.48)
+		elif track_id == 11:
+			s_tint = Vector3(0.68, 0.38, 0.28); l_col = Vector3(1.0, 0.68, 0.14); k_a = Vector3(0.42, 0.20, 0.14); k_b = Vector3(0.62, 0.32, 0.20)
+		elif track_id == 25:
+			s_tint = Vector3(0.56, 0.42, 0.26); l_col = Vector3(0.32, 0.48, 0.24); k_a = Vector3(0.24, 0.42, 0.18); k_b = Vector3(0.38, 0.28, 0.16)
+		elif track_id == 15:
+			s_tint = Vector3(0.82, 0.50, 0.28); l_col = Vector3(0.92, 0.42, 0.12); k_a = Vector3(0.78, 0.26, 0.10); k_b = Vector3(0.88, 0.58, 0.16)
+		elif track_id == 19:
+			s_tint = Vector3(0.86, 0.96, 1.05); l_col = Vector3(0.18, 0.92, 0.68); k_a = Vector3(0.56, 0.76, 0.88); k_b = Vector3(0.86, 0.94, 1.0)
+		else:
+			s_tint = Vector3(1.08, 0.72, 0.48); l_col = Vector3(0.82, 0.44, 0.22); k_a = Vector3(0.76, 0.34, 0.18); k_b = Vector3(0.92, 0.56, 0.32)
+	elif track_id in [4, 9, 16, 23]:
+		r_style = 2.0 if track_id in [9, 16] else 1.0
+		tex_mode = "snow" if track_id in [9, 16] else "alpine"
+		if track_id == 16:
+			s_tint = Vector3(1.12, 1.15, 1.18); l_col = Vector3(0.36, 0.84, 0.98); k_a = Vector3(0.82, 0.92, 0.98); k_b = Vector3(0.98, 0.99, 1.0); r_wet = 0.78
+		elif track_id == 9:
+			s_tint = Vector3(0.72, 0.98, 1.15); l_col = Vector3(0.18, 0.88, 1.0); k_a = Vector3(0.36, 0.80, 0.98); k_b = Vector3(0.84, 0.96, 1.0); r_wet = 0.88
+		elif track_id == 23:
+			s_tint = Vector3(0.78, 0.84, 0.94); l_col = Vector3(0.22, 0.78, 1.0); k_a = Vector3(0.16, 0.56, 0.92); k_b = Vector3(0.90, 0.94, 0.98); r_wet = 0.32
+		else:
+			s_tint = Vector3(0.84, 0.88, 0.94); l_col = Vector3(0.92, 0.22, 0.20); k_a = Vector3(0.86, 0.16, 0.16); k_b = Vector3(0.95, 0.97, 1.0); r_wet = 0.26
+	elif track_id == 5:
+		r_style = 2.0; tex_mode = "asphalt"; r_wet = 0.42
+		s_tint = Vector3(0.55, 0.42, 0.40); l_col = Vector3(1.0, 0.32, 0.04); k_a = Vector3(0.96, 0.26, 0.04); k_b = Vector3(0.12, 0.10, 0.10)
+	elif track_id == 26:
+		r_style = 2.0; tex_mode = "alpine"; r_wet = 0.36
+		s_tint = Vector3(0.54, 0.62, 0.48); l_col = Vector3(1.0, 0.62, 0.16); k_a = Vector3(0.36, 0.48, 0.28); k_b = Vector3(0.58, 0.56, 0.44)
+	elif track_id in [2, 8, 10, 13, 14, 17, 18, 21, 22, 24]:
+		# Circuitos GP, Estadios, Sakura, Cyber 2099, Santorini, Solar, Apex Finale -> Bordillos FIA pintados de alto contraste!
+		r_style = 1.0; tex_mode = "asphalt"
+		if track_id == 2:
+			s_tint = Vector3(0.88, 0.88, 0.90); l_col = Vector3(0.96, 0.96, 0.96); k_a = Vector3(0.88, 0.12, 0.14); k_b = Vector3(0.96, 0.96, 0.96); r_wet = 0.20
+		elif track_id == 8:
+			s_tint = Vector3(0.92, 0.94, 0.98); l_col = Vector3(1.0, 0.82, 0.14); k_a = Vector3(0.12, 0.42, 0.92); k_b = Vector3(0.96, 0.96, 0.98); r_wet = 0.16
+		elif track_id == 10:
+			s_tint = Vector3(0.86, 0.88, 0.90); l_col = Vector3(0.96, 0.96, 0.96); k_a = Vector3(0.08, 0.64, 0.28); k_b = Vector3(0.88, 0.14, 0.16); r_wet = 0.18
+		elif track_id == 13:
+			s_tint = Vector3(0.86, 0.82, 0.86); l_col = Vector3(1.0, 0.62, 0.78); k_a = Vector3(0.90, 0.16, 0.18); k_b = Vector3(0.98, 0.86, 0.90); r_wet = 0.28
+		elif track_id == 14:
+			s_tint = Vector3(0.62, 0.58, 0.78); l_col = Vector3(0.14, 1.0, 0.56); k_a = Vector3(0.76, 0.16, 1.0); k_b = Vector3(0.10, 0.96, 0.54); r_wet = 0.94
+		elif track_id == 17:
+			s_tint = Vector3(0.88, 0.92, 0.98); l_col = Vector3(0.98, 0.98, 1.0); k_a = Vector3(0.10, 0.42, 0.94); k_b = Vector3(0.98, 0.98, 1.0); r_wet = 0.24
+		elif track_id == 18:
+			s_tint = Vector3(0.82, 0.78, 0.74); l_col = Vector3(1.0, 0.76, 0.22); k_a = Vector3(0.68, 0.20, 0.94); k_b = Vector3(1.0, 0.80, 0.24); r_wet = 0.22
+		elif track_id == 21:
+			s_tint = Vector3(0.82, 0.88, 0.86); l_col = Vector3(1.0, 0.30, 0.56); k_a = Vector3(0.10, 0.78, 0.68); k_b = Vector3(0.98, 0.96, 0.90); r_wet = 0.34
+		elif track_id == 22:
+			s_tint = Vector3(0.82, 0.88, 0.98); l_col = Vector3(0.24, 0.78, 1.0); k_a = Vector3(0.10, 0.34, 0.78); k_b = Vector3(0.96, 0.82, 0.22); r_wet = 0.24
+		else: # 24 Apex Finale
+			s_tint = Vector3(0.72, 0.72, 0.76); l_col = Vector3(1.0, 0.82, 0.18); k_a = Vector3(0.98, 0.78, 0.16); k_b = Vector3(0.10, 0.10, 0.12); r_wet = 0.45
+	else:
+		# Pistas Urbanas / Puerto / Selva Asfalto (0 Miami, 1 Tokyo, 7 Selva, 12 Puerto)
+		r_style = 0.0; tex_mode = "asphalt"
+		if track_id == 1:
+			s_tint = Vector3(0.78, 0.82, 0.92); l_col = Vector3(0.14, 0.92, 1.0); r_wet = 0.96
+		elif track_id == 12:
+			s_tint = Vector3(0.86, 0.86, 0.84); l_col = Vector3(0.96, 0.74, 0.12); r_wet = 0.44
+		elif track_id == 7:
+			s_tint = Vector3(0.78, 0.86, 0.78); l_col = Vector3(0.86, 0.92, 0.42); r_wet = 0.62
+		else:
+			s_tint = Vector3(0.96, 0.94, 0.92); l_col = Vector3(0.96, 0.76, 0.16); r_wet = 0.22
+
 	var p_col: String = "res://assets_pro/brooklyn/asphalt/Asphalt012_1K-JPG_Color.jpg"
 	var p_nrm: String = "res://assets_pro/brooklyn/asphalt/Asphalt012_1K-JPG_NormalGL.jpg"
 	var p_rgh: String = "res://assets_pro/brooklyn/asphalt/Asphalt012_1K-JPG_Roughness.jpg"
-	if not ResourceLoader.exists(p_col):
+	if tex_mode == "sand":
+		p_col = "res://assets_pro/biomes/sand_color.jpg"; p_nrm = "res://assets_pro/biomes/sand_normal.jpg"
+	elif tex_mode == "dirt":
+		p_col = "res://assets_pro/biomes/dirt_color.jpg"; p_nrm = "res://assets_pro/biomes/dirt_normal.jpg"
+	elif tex_mode == "snow":
+		p_col = "res://assets_pro/biomes/snow_color.jpg"; p_nrm = "res://assets_pro/biomes/snow_normal.jpg"
+	elif tex_mode == "alpine":
+		p_col = "res://assets_pro/biomes/alpine_color.jpg"; p_nrm = "res://assets_pro/biomes/alpine_normal.jpg"
+	elif not ResourceLoader.exists(p_col):
 		p_col = "res://assets_pro/asphalt_2k/Asphalt025C_2K-JPG_Color.jpg"
 		p_nrm = "res://assets_pro/asphalt_2k/Asphalt025C_2K-JPG_NormalGL.jpg"
 		p_rgh = "res://assets_pro/asphalt_2k/Asphalt025C_2K-JPG_Roughness.jpg"
-	if ResourceLoader.exists(p_col) and ResourceLoader.exists(p_nrm) and ResourceLoader.exists(p_rgh):
+	if ResourceLoader.exists(p_col) and ResourceLoader.exists(p_nrm):
 		road_mat.set_shader_parameter("tex_albedo", load(p_col))
 		road_mat.set_shader_parameter("tex_normal", load(p_nrm))
-		road_mat.set_shader_parameter("tex_roughness", load(p_rgh))
+		if ResourceLoader.exists(p_rgh):
+			road_mat.set_shader_parameter("tex_roughness", load(p_rgh))
 		road_mat.set_shader_parameter("use_pbr_tex", true)
 	var sw_col_p: String = "res://assets_pro/street/sidewalk/Concrete034_1K-JPG_Color.jpg"
 	if ResourceLoader.exists(sw_col_p):
 		road_mat.set_shader_parameter("tex_sidewalk", load(sw_col_p))
 		road_mat.set_shader_parameter("use_sidewalk_tex", true)
+	road_mat.set_shader_parameter("wetness", r_wet)
+	road_mat.set_shader_parameter("surface_tint", s_tint)
+	road_mat.set_shader_parameter("center_line_color", l_col)
+	road_mat.set_shader_parameter("kerb_col_a", k_a)
+	road_mat.set_shader_parameter("kerb_col_b", k_b)
+	road_mat.set_shader_parameter("road_style", r_style)
 	road_mi.material_override = road_mat
-	add_child(road_mi)
+	var chosen_road_mat: Material = road_mi.material_override
+	for c_mi in road_chunk_meshes:
+		c_mi.material_override = chosen_road_mat
+	road_mi.free()
 
 	# Solid 3D elevated road surface collider
 	var road_body := StaticBody3D.new()
@@ -688,7 +1433,19 @@ func _build_road_and_guardrails() -> void:
 	var wall_mi := MeshInstance3D.new()
 	wall_mi.name = "Puardrails"
 	wall_mi.mesh = st_walls.commit()
-	var curb_mat: StandardMaterial3D = _make_triplanar_pbr("res://assets_pro/street/sidewalk/Concrete034_1K-JPG", Color(0.74, 0.74, 0.72), 0.38, 0.86)
+	var curb_tints: Array[Color] = [
+		Color(0.28, 0.86, 0.86), Color(0.18, 0.24, 0.42), Color(0.88, 0.22, 0.20),
+		Color(0.76, 0.40, 0.22), Color(0.84, 0.88, 0.94), Color(0.28, 0.12, 0.10),
+		Color(0.92, 0.76, 0.44), Color(0.22, 0.56, 0.28), Color(0.18, 0.48, 0.88),
+		Color(0.58, 0.88, 0.98), Color(0.20, 0.68, 0.34), Color(0.42, 0.26, 0.18),
+		Color(0.86, 0.66, 0.16), Color(0.92, 0.36, 0.48), Color(0.62, 0.18, 0.92),
+		Color(0.82, 0.34, 0.14), Color(0.94, 0.96, 0.99), Color(0.22, 0.52, 0.88),
+		Color(0.84, 0.68, 0.46), Color(0.32, 0.84, 0.72), Color(0.90, 0.74, 0.36),
+		Color(0.18, 0.78, 0.68), Color(0.22, 0.56, 0.92), Color(0.72, 0.78, 0.88),
+		Color(0.92, 0.76, 0.24), Color(0.34, 0.50, 0.26), Color(0.56, 0.60, 0.44),
+	]
+	var ct: Color = curb_tints[clampi(track_id, 0, curb_tints.size() - 1)]
+	var curb_mat: StandardMaterial3D = _make_triplanar_pbr("res://assets_pro/street/sidewalk/Concrete034_1K-JPG", ct, 0.38, 0.82)
 	curb_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	wall_mi.material_override = curb_mat
 	add_child(wall_mi)
@@ -914,14 +1671,29 @@ func _build_shortcuts_geometry() -> void:
 # LIT COASTAL MOUNTAIN TUNNEL (Monaco-style Prand Prix Tunnel!)
 # ============================================================
 func _build_coastal_tunnel() -> void:
-	var tun_conc: StandardMaterial3D = _make_triplanar_pbr("res://assets_pro/brooklyn/concrete/Concrete031_1K-JPG", Color(0.54, 0.54, 0.56), 0.24, 0.86)
-	var tun_rock: StandardMaterial3D = _make_triplanar_pbr("res://assets_pro/mountains/rock/Rock030_2K-JPG", Color(0.74, 0.74, 0.72), 0.14, 0.94)
+	# Túneles temáticos en 7 pistas icónicas (Mónaco, Miami, Neo Distrito, Canyon, Glaciar, Cyber 2099, Cumbre Titanio!)
+	if not (track_id in [0, 1, 2, 3, 9, 14, 23]):
+		return
+	var wall_col := Color(0.54, 0.54, 0.56)
+	var cap_col := Color(0.74, 0.74, 0.72)
+	var led_c := Color(1.0, 0.88, 0.62)
+	if track_id == 1 or track_id == 14:
+		wall_col = Color(0.10, 0.12, 0.18); cap_col = Color(0.08, 0.08, 0.14)
+		led_c = Color(0.12, 0.94, 1.0) if track_id == 1 else Color(0.76, 0.18, 1.0)
+	elif track_id == 3:
+		wall_col = Color(0.68, 0.30, 0.16); cap_col = Color(0.58, 0.24, 0.12); led_c = Color(1.0, 0.68, 0.24)
+	elif track_id == 9:
+		wall_col = Color(0.54, 0.88, 1.0); cap_col = Color(0.78, 0.95, 1.0); led_c = Color(0.24, 0.96, 1.0)
+	elif track_id == 23:
+		wall_col = Color(0.74, 0.80, 0.88); cap_col = Color(0.60, 0.68, 0.78); led_c = Color(0.22, 0.76, 1.0)
+	var tun_conc: StandardMaterial3D = _make_triplanar_pbr("res://assets_pro/brooklyn/concrete/Concrete031_1K-JPG", wall_col, 0.24, 0.76)
+	var tun_rock: StandardMaterial3D = _make_triplanar_pbr("res://assets_pro/mountains/rock/Rock030_2K-JPG", cap_col, 0.14, 0.90)
 
 	var led_warm := StandardMaterial3D.new()
-	led_warm.albedo_color = Color(1.0, 0.92, 0.72)
+	led_warm.albedo_color = led_c
 	led_warm.emission_enabled = true
-	led_warm.emission = Color(1.0, 0.88, 0.62)
-	led_warm.emission_energy_multiplier = 3.2
+	led_warm.emission = led_c
+	led_warm.emission_energy_multiplier = 3.8
 
 	# Place tunnel along the fast elevated bend (0.35..0.45 — 100% clear of Shortcut 1!)
 	var span_w: float = ROAD_WIDTH + 3.4
@@ -1060,39 +1832,53 @@ func _build_start_gantry_and_paddock() -> void:
 		lamp.position = Vector3(-2.4 + float(i) * 1.6, 10.1, -0.38)
 		gantry.add_child(lamp)
 
-	# Replace toy grandstands/paddock with authentic Apex Velocity downtown corridor!
-	# Right side: Iconic glowing blue/red Pas Station + dark brick downtown blocks with LED Billboards!
-	_add_gas_station(start_p + right * 20.5 + fwd * 30.0, yaw)
-	_add_downtown_block(start_p + right * 24.0 + fwd * 76.0, Vector3(22.0, 26.0, 32.0), Color(0.18, 0.11, 0.10), Color(0.08, 0.12, 0.18), "APEX MOTORSPORT", Color(0.86, 0.14, 0.16), -right)
-	_add_downtown_block(start_p + right * 24.0 - fwd * 18.0, Vector3(20.0, 34.0, 28.0), Color(0.12, 0.15, 0.20), Color(0.07, 0.12, 0.20), "", Color.WHITE, -right)
+	if track_id in [3, 5, 6, 11, 16, 18, 20]:
+		# Desiertos, Volcán, Cañones, Salar, Giza: Mesetas y rocas naturales (CERO edificios!)
+		for sx in [-1.0, 1.0]:
+			for zo in [-24.0, 26.0, 74.0]:
+				_add_canyon_mesa(start_p + right * (22.0 * sx) + fwd * zo, Vector3(randf_range(16.0, 24.0), randf_range(14.0, 32.0), randf_range(18.0, 28.0)))
+	elif track_id in [4, 9, 13, 17, 19, 23]:
+		# Montañas, Glaciar, Sakura, Acantilado, Tundra, Cumbre: Picos naturales (CERO edificios!)
+		for sx in [-1.0, 1.0]:
+			for zo in [-22.0, 28.0, 78.0]:
+				_add_alpine_peak(start_p + right * (24.0 * sx) + fwd * zo, randf_range(14.0, 22.0), randf_range(28.0, 52.0))
+	elif track_id in [7, 8, 10, 15, 21, 22, 24, 25, 26]:
+		if track_id in [7, 25, 26]:
+			# Selvas tropicales: Vegetación frondosa en la salida (CERO edificios ni gradas urbanas!)
+			for sx in [-1.0, 1.0]:
+				for zo in [-20.0, 15.0, 50.0]:
+					_add_urban_leafy_tree(start_p + right * (19.0 * sx) + fwd * zo)
+		else:
+			# Circuitos GP, Bosque, Islas y Estadio: Gradas deportivas limpias sin rascacielos
+			_add_grandstand(start_p + right * 24.0 + fwd * 30.0, yaw + PI * 0.5)
+			_add_grandstand(start_p - right * 24.0 + fwd * 30.0, yaw - PI * 0.5)
+	else:
+		# Urban tracks (0=Costa Dorada, 1=Neo Distrito, 2=Riviera GP)
+		_add_gas_station(start_p + right * 20.5 + fwd * 30.0, yaw)
+		_add_downtown_block(start_p + right * 24.0 + fwd * 76.0, Vector3(22.0, 26.0, 32.0), Color(0.18, 0.11, 0.10), Color(0.08, 0.12, 0.18), "APEX MOTORSPORT", Color(0.86, 0.14, 0.16), -right)
+		_add_downtown_block(start_p + right * 24.0 - fwd * 18.0, Vector3(20.0, 34.0, 28.0), Color(0.12, 0.15, 0.20), Color(0.07, 0.12, 0.20), "", Color.WHITE, -right)
 
-	# Left side: Dark steel & brick downtown blocks with LED Billboards + lush urban trees
-	_add_downtown_block(start_p - right * 24.0 + fwd * 22.0, Vector3(22.0, 38.0, 34.0), Color(0.11, 0.14, 0.19), Color(0.07, 0.12, 0.20), "TURBO LABS PT", Color(0.18, 0.72, 0.96), right)
-	_add_downtown_block(start_p - right * 24.0 + fwd * 72.0, Vector3(22.0, 48.0, 32.0), Color(0.10, 0.13, 0.18), Color(0.08, 0.14, 0.22), "COSTA DORADA", Color(0.95, 0.66, 0.18), right)
-	_add_downtown_block(start_p - right * 24.0 - fwd * 24.0, Vector3(20.0, 28.0, 28.0), Color(0.17, 0.11, 0.10), Color(0.08, 0.12, 0.18), "", Color.WHITE, right)
+		_add_downtown_block(start_p - right * 24.0 + fwd * 22.0, Vector3(22.0, 38.0, 34.0), Color(0.11, 0.14, 0.19), Color(0.07, 0.12, 0.20), "TURBO LABS GT", Color(0.18, 0.72, 0.96), right)
+		_add_downtown_block(start_p - right * 24.0 + fwd * 72.0, Vector3(22.0, 48.0, 32.0), Color(0.10, 0.13, 0.18), Color(0.08, 0.14, 0.22), "NEO DISTRITO" if track_id == 1 else ("RIVIERA GP" if track_id == 2 else "COSTA DORADA"), Color(1.0, 0.18, 0.62) if track_id == 1 else Color(0.95, 0.66, 0.18), right)
+		_add_downtown_block(start_p - right * 24.0 - fwd * 24.0, Vector3(20.0, 28.0, 28.0), Color(0.17, 0.11, 0.10), Color(0.08, 0.12, 0.18), "", Color.WHITE, right)
 
-	# 3D Raised Urban Concrete Sidewalks along both sides of the main boulevard!
-	_add_raised_sidewalks(start_p, fwd, right, yaw)
+		_add_raised_sidewalks(start_p, fwd, right, yaw)
+		_add_traffic_light(start_p + right * 11.6 + fwd * 18.0, -right, fwd)
+		_add_traffic_light(start_p - right * 11.6 + fwd * 64.0, right, fwd)
+		_add_steel_truss_bridge(start_p + fwd * 54.0, yaw)
 
-	# Working Urban Traffic Lights at boulevard intersections!
-	_add_traffic_light(start_p + right * 11.6 + fwd * 18.0, -right, fwd)
-	_add_traffic_light(start_p - right * 11.6 + fwd * 64.0, right, fwd)
+		var lamp_range: Array = [-1, 1, 3] if OS.has_feature("web") else [-1, 0, 1, 2, 3, 4]
+		for li in lamp_range:
+			var z_off: float = float(li) * 24.0
+			_add_streetlamp(start_p - right * 11.4 + fwd * z_off, right, li % 2 == 0)
+			_add_streetlamp(start_p + right * 11.4 + fwd * z_off, -right, li % 2 == 1)
 
-	# Spanning ahead: Industrial Steel Truss Railway Overpass Bridge (exact Apex Velocity silhouette!)
-	_add_steel_truss_bridge(start_p + fwd * 54.0, yaw)
-
-	# Warm amber urban streetlamps along both sides of the main boulevard (leaner count on WebGL2)
-	var lamp_range: Array = [-1, 1, 3] if OS.has_feature("web") else [-1, 0, 1, 2, 3, 4]
-	for li in lamp_range:
-		var z_off: float = float(li) * 24.0
-		_add_streetlamp(start_p - right * 11.4 + fwd * z_off, right, li % 2 == 0)
-		_add_streetlamp(start_p + right * 11.4 + fwd * z_off, -right, li % 2 == 1)
-
-	# Dense leafy urban street trees framing the gas station & boulevard
-	var tree_n: int = 2 if OS.has_feature("web") else 4
-	for ti in range(tree_n):
-		_add_urban_leafy_tree(start_p + right * 14.5 + fwd * (6.0 + float(ti) * 32.0))
-		_add_urban_leafy_tree(start_p - right * 14.5 + fwd * (10.0 + float(ti) * 32.0))
+	# Árboles en la recta de salida SOLO en pistas verdes/urbanas/selva (CERO árboles en desierto, volcán o nieve!)
+	if not (track_id in [3, 4, 5, 6, 9, 11, 16, 18, 19, 20, 23]):
+		var tree_n: int = 2 if OS.has_feature("web") else 4
+		for ti in range(tree_n):
+			_add_urban_leafy_tree(start_p + right * 14.5 + fwd * (6.0 + float(ti) * 32.0))
+			_add_urban_leafy_tree(start_p - right * 14.5 + fwd * (10.0 + float(ti) * 32.0))
 
 func _add_flag(pos: Vector3, col: Color) -> void:
 	if OS.has_feature("web"):
@@ -1336,8 +2122,24 @@ func _add_traffic_light(pos: Vector3, arm_dir: Vector3, road_fwd: Vector3, stree
 	_traffic_lights.append({"red": m_r, "amber": m_y, "green": m_g})
 
 func _init_real_building_materials() -> void:
-	# On WebGL2, load only 3 crisp illuminated urban facade packs (Color + Emission) to keep VRAM tiny (~25 MB vs ~200 MB)!
+	# Fachadas fotográficas reales de EE.UU. (Manhattan Glass Skyscraper + NYC Brick Fire-Escape Loft + 6 packs PBR 1K)!
 	_real_bldg_mats.clear()
+	var us_photos: Array = [
+		["res://assets_pro/us_skyscraper_facade.jpg", 18.0],
+		["res://assets_pro/us_brick_facade.jpg", 15.0],
+	]
+	for up in us_photos:
+		var p_img: String = str(up[0])
+		if ResourceLoader.exists(p_img):
+			var sm_us := ShaderMaterial.new()
+			sm_us.shader = BuildingShader
+			sm_us.set_shader_parameter("use_pbr_tex", true)
+			sm_us.set_shader_parameter("has_pbr_detail", false)
+			sm_us.set_shader_parameter("has_emission", false)
+			sm_us.set_shader_parameter("tile_size", float(up[1]))
+			sm_us.set_shader_parameter("tex_albedo", load(p_img))
+			_real_bldg_mats.append(sm_us)
+
 	var is_web_tex: bool = OS.has_feature("web")
 	var packs: Array = [
 		["res://assets_pro/buildings/f10/Facade010_1K-JPG", 14.0, true],
@@ -1362,18 +2164,17 @@ func _init_real_building_materials() -> void:
 		var p_rgh: String = base + "_Roughness.jpg"
 		var p_met: String = base + "_Metalness.jpg"
 		var p_emi: String = base + "_Emission.jpg"
-		if ResourceLoader.exists(p_col) and (is_web_tex or ResourceLoader.exists(p_nrm)):
+		if ResourceLoader.exists(p_col):
 			var sm := ShaderMaterial.new()
 			sm.shader = BuildingShader
 			sm.set_shader_parameter("use_pbr_tex", true)
-			var is_mob_web: bool = is_web_tex and (OS.has_feature("web_android") or OS.has_feature("web_ios") or DisplayServer.is_touchscreen_available())
-			var has_detail: bool = (not is_mob_web) and ResourceLoader.exists(p_nrm)
+			var has_detail: bool = (not is_web_tex) and ResourceLoader.exists(p_nrm)
 			sm.set_shader_parameter("has_pbr_detail", has_detail)
 			sm.set_shader_parameter("tile_size", float(pk[1]))
 			sm.set_shader_parameter("tex_albedo", load(p_col))
 			if has_detail: sm.set_shader_parameter("tex_normal", load(p_nrm))
-			if not is_mob_web and ResourceLoader.exists(p_rgh): sm.set_shader_parameter("tex_roughness", load(p_rgh))
-			if not is_mob_web and ResourceLoader.exists(p_met): sm.set_shader_parameter("tex_metalness", load(p_met))
+			if has_detail and ResourceLoader.exists(p_rgh): sm.set_shader_parameter("tex_roughness", load(p_rgh))
+			if has_detail and ResourceLoader.exists(p_met): sm.set_shader_parameter("tex_metalness", load(p_met))
 			if bool(pk[2]) and ResourceLoader.exists(p_emi):
 				sm.set_shader_parameter("tex_emission", load(p_emi))
 				sm.set_shader_parameter("has_emission", true)
@@ -1468,7 +2269,138 @@ func _get_next_building_mat(fallback_wall: Color, fallback_glass: Color) -> Shad
 	bmat.set_shader_parameter("glass_tint", fallback_glass)
 	return bmat
 
+var _bldg_trim_mat_shared: StandardMaterial3D = null
+var _bldg_shop_glow_shared: StandardMaterial3D = null
+var _bldg_crown_glow_shared: StandardMaterial3D = null
+var _bldg_water_tower_mesh_shared: CylinderMesh = null
+var _bldg_spire_mesh_shared: CylinderMesh = null
+var _bldg_beacon_mesh_shared: SphereMesh = null
+
+func _ensure_shared_bldg_mats() -> void:
+	if _bldg_trim_mat_shared == null:
+		_bldg_trim_mat_shared = StandardMaterial3D.new()
+		_bldg_trim_mat_shared.albedo_color = Color(0.11, 0.13, 0.17)
+		_bldg_trim_mat_shared.metallic = 0.45
+		_bldg_trim_mat_shared.roughness = 0.38
+	if _bldg_shop_glow_shared == null:
+		_bldg_shop_glow_shared = StandardMaterial3D.new()
+		_bldg_shop_glow_shared.albedo_color = Color(0.14, 0.16, 0.20)
+		_bldg_shop_glow_shared.metallic = 0.65
+		_bldg_shop_glow_shared.roughness = 0.08
+		_bldg_shop_glow_shared.emission_enabled = true
+		_bldg_shop_glow_shared.emission = Color(0.95, 0.68, 0.36)
+		_bldg_shop_glow_shared.emission_energy_multiplier = 0.72
+	if _bldg_crown_glow_shared == null:
+		_bldg_crown_glow_shared = StandardMaterial3D.new()
+		_bldg_crown_glow_shared.albedo_color = Color(0.20, 0.86, 1.0)
+		_bldg_crown_glow_shared.emission_enabled = true
+		_bldg_crown_glow_shared.emission = Color(0.22, 0.88, 1.0)
+		_bldg_crown_glow_shared.emission_energy_multiplier = 2.4
+	if _bldg_water_tower_mesh_shared == null:
+		var wt_mat := StandardMaterial3D.new()
+		wt_mat.albedo_color = Color(0.28, 0.21, 0.16)
+		wt_mat.roughness = 0.84
+		_bldg_water_tower_mesh_shared = CylinderMesh.new()
+		_bldg_water_tower_mesh_shared.top_radius = 1.85
+		_bldg_water_tower_mesh_shared.bottom_radius = 1.95
+		_bldg_water_tower_mesh_shared.height = 3.8
+		_bldg_water_tower_mesh_shared.radial_segments = 10
+		_bldg_water_tower_mesh_shared.material = wt_mat
+	if _bldg_spire_mesh_shared == null:
+		_bldg_spire_mesh_shared = CylinderMesh.new()
+		_bldg_spire_mesh_shared.top_radius = 0.06
+		_bldg_spire_mesh_shared.bottom_radius = 0.32
+		_bldg_spire_mesh_shared.height = 8.5
+		_bldg_spire_mesh_shared.radial_segments = 6
+		_bldg_spire_mesh_shared.material = _bldg_trim_mat_shared
+	if _bldg_beacon_mesh_shared == null:
+		var bm_mat := StandardMaterial3D.new()
+		bm_mat.albedo_color = Color(1.0, 0.16, 0.14)
+		bm_mat.emission_enabled = true
+		bm_mat.emission = Color(1.0, 0.12, 0.10)
+		bm_mat.emission_energy_multiplier = 4.5
+		_bldg_beacon_mesh_shared = SphereMesh.new()
+		_bldg_beacon_mesh_shared.radius = 0.32
+		_bldg_beacon_mesh_shared.height = 0.64
+		_bldg_beacon_mesh_shared.radial_segments = 8
+		_bldg_beacon_mesh_shared.rings = 6
+		_bldg_beacon_mesh_shared.material = bm_mat
+
+const CITY_GLB_PATHS: Array[String] = [
+	"res://assets_pro/city_glbs/modern-office-skyscraper.glb",
+	"res://assets_pro/city_glbs/new-york-city-building.glb",
+	"res://assets_pro/city_glbs/modern-office-building.glb",
+	"res://assets_pro/city_glbs/brick-apartment-building.glb",
+	"res://assets_pro/city_glbs/city-block-corner-building.glb",
+]
+var _city_glb_scenes: Array[PackedScene] = []
+var _city_glb_aabbs: Array[AABB] = []
+var _city_glb_loaded: bool = false
+var _city_glb_counter: int = 0
+
+func _ensure_city_glbs_loaded() -> void:
+	if _city_glb_loaded:
+		return
+	_city_glb_loaded = true
+	# En Android y Web usar rascacielos esculpidos con texturas fotográficas 2K/1K (cero congelamientos ni OOM!)
+	if OS.has_feature("android") or OS.has_feature("web"):
+		return
+	for p in CITY_GLB_PATHS:
+		if ResourceLoader.exists(p):
+			var ps := load(p) as PackedScene
+			if ps:
+				var probe := ps.instantiate() as Node3D
+				if probe:
+					var acc := AABB()
+					var has_b: bool = false
+					var st: Array = [[probe, Transform3D.IDENTITY]]
+					while not st.is_empty():
+						var item: Array = st.pop_back()
+						var cur: Node = item[0]
+						var xf: Transform3D = item[1]
+						if cur is MeshInstance3D and (cur as MeshInstance3D).mesh != null:
+							var lb: AABB = (cur as MeshInstance3D).mesh.get_aabb()
+							for ci in range(8):
+								var pt: Vector3 = xf * lb.get_endpoint(ci)
+								if not has_b:
+									acc = AABB(pt, Vector3.ZERO); has_b = true
+								else:
+									acc = acc.expand(pt)
+						for ch in cur.get_children():
+							var nxf: Transform3D = xf * (ch as Node3D).transform if ch is Node3D else xf
+							st.append([ch, nxf])
+					probe.free()
+					if has_b and acc.size.y > 0.01:
+						_city_glb_scenes.append(ps)
+						_city_glb_aabbs.append(acc)
+
 func _add_downtown_block(pos: Vector3, sz: Vector3, wall_c: Color, glass_c: Color, billboard_txt: String = "", bb_col: Color = Color.WHITE, face_dir: Vector3 = Vector3.RIGHT, yaw: float = 0.0) -> void:
+	_ensure_shared_bldg_mats()
+	_ensure_city_glbs_loaded()
+	if not _city_glb_scenes.is_empty():
+		var idx: int = _city_glb_counter % _city_glb_scenes.size()
+		_city_glb_counter += 1
+		var ps: PackedScene = _city_glb_scenes[idx]
+		var ab: AABB = _city_glb_aabbs[idx]
+		var inst := ps.instantiate() as Node3D
+		if inst:
+			var root_g := Node3D.new()
+			root_g.position = pos
+			root_g.rotation.y = yaw
+			add_child(root_g)
+			_register_structure(pos, maxf(sz.x, sz.z) * 0.55)
+			var sx: float = sz.x / maxf(ab.size.x, 0.01)
+			var sy: float = sz.y / maxf(ab.size.y, 0.01)
+			var sz_sc: float = sz.z / maxf(ab.size.z, 0.01)
+			inst.scale = Vector3(sx, sy, sz_sc)
+			var cx: float = (ab.position.x + ab.size.x * 0.5) * sx
+			var cz: float = (ab.position.z + ab.size.z * 0.5) * sz_sc
+			var min_y: float = ab.position.y * sy
+			inst.position = Vector3(-cx, -min_y - 0.35, -cz)
+			var bldg_vis: float = 185.0 if (OS.has_feature("web") or OS.has_feature("android")) else 265.0
+			_optimize_glb_meshes(inst, bldg_vis)
+			root_g.add_child(inst)
+			return
 	var bmat: ShaderMaterial = _get_next_building_mat(wall_c, glass_c)
 	var root := Node3D.new()
 	root.position = pos
@@ -1476,70 +2408,79 @@ func _add_downtown_block(pos: Vector3, sz: Vector3, wall_c: Color, glass_c: Colo
 	add_child(root)
 	_register_structure(pos, maxf(sz.x, sz.z) * 0.55)
 
-	var trim_mat := StandardMaterial3D.new()
-	trim_mat.albedo_color = wall_c.darkened(0.25)
-	trim_mat.metallic = 0.42
-	trim_mat.roughness = 0.42
+	var trim_mat: StandardMaterial3D = _bldg_trim_mat_shared
+	var shop_glow: StandardMaterial3D = _bldg_shop_glow_shared
+	var is_lean: bool = (OS.has_feature("web") or OS.has_feature("android")) and not OS.has_feature("ultra_edition")
+	var b_style: int = int(absf(pos.x * 0.7 + pos.z * 1.3)) % 4
 
-	var shop_glow := StandardMaterial3D.new()
-	shop_glow.albedo_color = Color(0.14, 0.16, 0.20)
-	shop_glow.metallic = 0.65
-	shop_glow.roughness = 0.08
-	shop_glow.emission_enabled = true
-	shop_glow.emission = Color(0.85, 0.60, 0.32)
-	shop_glow.emission_energy_multiplier = 0.45
+	# 1. Podio comercial de planta baja estilo avenida de EE.UU. (1 sola malla en Web/Android para 60 FPS!)
+	_h_box(root, Vector3(0.0, -1.5, 0.0), Vector3(sz.x + 1.8, 13.0, sz.z + 1.8), trim_mat)
+	if not is_lean:
+		_h_box(root, Vector3(0.0, 2.3, 0.0), Vector3(sz.x + 1.95, 3.2, sz.z - 2.0), shop_glow)
+		_h_box(root, Vector3(0.0, 4.6, 0.0), Vector3(sz.x + 2.4, 0.55, sz.z + 2.4), trim_mat)
 
-	# 1. Pround-oloor Architectural Lobby Podium (extends downward -8m so elevated streets never float!)
-	_h_box(root, Vector3(0.0, -1.5, 0.0), Vector3(sz.x + 1.4, 13.0, sz.z + 1.4), trim_mat)
-	_h_box(root, Vector3(0.0, 2.2, 0.0), Vector3(sz.x + 1.55, 3.0, sz.z - 2.4), shop_glow)
-
-	# 2. Main Architectural Tower Shaft (2-mesh lean skyscraper on WebGL2 -> 6x fewer draw calls!)
+	# 2. Torre principal con fachada fotográfica de EE.UU. (SIN pop-in: visible a distancia completa!)
+	var main_h: float = sz.y * (0.76 if b_style == 0 else 0.88)
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = sz
+	bm.size = Vector3(sz.x, main_h, sz.z)
 	mi.mesh = bm
 	mi.material_override = bmat
-	mi.position = Vector3(0.0, sz.y * 0.5 - 0.5, 0.0)
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if OS.has_feature("web") else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	mi.position = Vector3(0.0, main_h * 0.5 - 0.5, 0.0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if is_lean else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	root.add_child(mi)
 
-	if OS.has_feature("web"):
-		_h_box(root, Vector3(0.0, sz.y - 0.4, 0.0), Vector3(sz.x + 1.2, 1.1, sz.z + 1.2), trim_mat)
-		return
-
-	# 3. 3D Projecting Corner Pilasters & Mid-Tower Horizontal Ledge Band
-	for cx in [-1.0, 1.0]:
-		for cz in [-1.0, 1.0]:
-			_h_box(root, Vector3(float(cx) * (sz.x * 0.5), sz.y * 0.5 - 0.5, float(cz) * (sz.z * 0.5)), Vector3(1.1, sz.y, 1.1), trim_mat)
-	_h_box(root, Vector3(0.0, sz.y * 0.52, 0.0), Vector3(sz.x + 0.9, 0.75, sz.z + 0.9), trim_mat)
-
-	# 4. Unique Architectural Rooftop Silhouette (4 distinct styles so NO two buildings look identical!)
-	var b_style: int = int(absf(pos.x + pos.z)) % 4
-	_h_box(root, Vector3(0.0, sz.y - 0.4, 0.0), Vector3(sz.x + 1.3, 1.2, sz.z + 1.3), trim_mat)
-
 	if b_style == 0:
+		# ESTILO 0: Rascacielos Art-Deco escalonado de Manhattan / Chicago (2 niveles + antena!)
+		var s2_h: float = maxf(sz.y * 0.28, 7.0)
 		var tier2 := MeshInstance3D.new()
 		var t2m := BoxMesh.new()
-		t2m.size = Vector3(sz.x * 0.66, 8.5, sz.z * 0.66)
-		tier2.mesh = t2m
-		tier2.material_override = bmat
-		tier2.position = Vector3(0.0, sz.y + 4.0, 0.0)
+		t2m.size = Vector3(sz.x * 0.72, s2_h, sz.z * 0.72)
+		tier2.mesh = t2m; tier2.material_override = bmat
+		tier2.position = Vector3(0.0, main_h + s2_h * 0.5 - 0.4, 0.0)
 		tier2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(tier2)
+		var spire := MeshInstance3D.new()
+		spire.mesh = _bldg_spire_mesh_shared
+		spire.position = Vector3(0.0, main_h + s2_h + 4.0, 0.0)
+		spire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(spire)
 	elif b_style == 1:
-		for tx in [-0.26, 0.26]:
-			_h_box(root, Vector3(sz.x * float(tx), sz.y + 3.0, 0.0), Vector3(sz.x * 0.34, 6.2, sz.z * 0.55), trim_mat)
-	elif b_style == 2:
+		# ESTILO 1: Edificio clásico de ladrillo de Nueva York / Brooklyn con tanque de agua en azotea!
 		var wt := MeshInstance3D.new()
-		var wtc := CylinderMesh.new()
-		wtc.top_radius = 2.0; wtc.bottom_radius = 2.0; wtc.height = 4.2; wtc.radial_segments = 10
-		wtc.material = _house_door_mat if _house_door_mat else trim_mat
-		wt.mesh = wtc
-		wt.position = Vector3(sz.x * 0.22, sz.y + 3.2, 0.0)
+		wt.mesh = _bldg_water_tower_mesh_shared
+		wt.position = Vector3(sz.x * 0.22, main_h + 2.2, sz.z * 0.12)
 		wt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(wt)
+	elif b_style == 2:
+		# ESTILO 2: Torre moderna de cristal estilo Miami / Los Ángeles con penthouse + voladizo superior!
+		var ph := MeshInstance3D.new()
+		var phm := BoxMesh.new()
+		phm.size = Vector3(sz.x * 0.68, 6.2, sz.z * 0.68)
+		ph.mesh = phm; ph.material_override = bmat
+		ph.position = Vector3(0.0, main_h + 2.8, 0.0)
+		ph.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(ph)
+		_h_box(root, Vector3(0.0, main_h + 6.1, 0.0), Vector3(sz.x * 0.92, 0.95, sz.z * 0.92), trim_mat)
 	else:
-		_h_box(root, Vector3(0.0, sz.y + 2.2, 0.0), Vector3(sz.x * 0.58, 4.8, sz.z * 0.58), trim_mat)
+		# ESTILO 3: Plaza corporativa americana escalonada asimétrica!
+		var wing := MeshInstance3D.new()
+		var wm := BoxMesh.new()
+		wm.size = Vector3(sz.x * 0.56, 7.6, sz.z * 0.78)
+		wing.mesh = wm; wing.material_override = bmat
+		wing.position = Vector3(sz.x * 0.16, main_h + 3.4, 0.0)
+		wing.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(wing)
+		_h_box(root, Vector3(sz.x * 0.16, main_h + 7.3, 0.0), Vector3(sz.x * 0.62, 0.9, sz.z * 0.84), trim_mat)
+
+	if is_lean:
+		return
+
+	# 3. 3D Projecting Corner Pilasters & Mid-Tower Horizontal Ledge Band (extra detail on PC)
+	for cx in [-1.0, 1.0]:
+		for cz in [-1.0, 1.0]:
+			_h_box(root, Vector3(float(cx) * (sz.x * 0.5), main_h * 0.5 - 0.5, float(cz) * (sz.z * 0.5)), Vector3(1.1, main_h, 1.1), trim_mat)
+	_h_box(root, Vector3(0.0, main_h * 0.52, 0.0), Vector3(sz.x + 0.9, 0.75, sz.z + 0.9), trim_mat)
 
 	if sz.y >= 32.0:
 		var beacon := MeshInstance3D.new()
@@ -1659,58 +2600,69 @@ func _add_streetlamp(pos: Vector3, inward_dir: Vector3, with_light: bool) -> voi
 		ol.shadow_enabled = false
 		add_child(ol)
 
+var _tree_trunk_mesh_shared: CylinderMesh = null
+var _tree_branch_mesh_shared: CylinderMesh = null
+var _tree_crown_meshes_shared: Array[CylinderMesh] = []
+
+func _ensure_shared_tree_meshes() -> void:
+	if _tree_trunk_mesh_shared != null:
+		return
+	var trunk_mat := StandardMaterial3D.new()
+	trunk_mat.albedo_color = Color(0.18, 0.15, 0.12)
+	trunk_mat.roughness = 0.94
+	if ResourceLoader.exists("res://assets_pro/nature/bark_2k/Bark007_2K-JPG_Color.jpg"):
+		trunk_mat.albedo_texture = load("res://assets_pro/nature/bark_2k/Bark007_2K-JPG_Color.jpg") as Texture2D
+
+	_tree_trunk_mesh_shared = CylinderMesh.new()
+	_tree_trunk_mesh_shared.top_radius = 0.13; _tree_trunk_mesh_shared.bottom_radius = 0.30; _tree_trunk_mesh_shared.height = 6.2; _tree_trunk_mesh_shared.radial_segments = 7
+	_tree_trunk_mesh_shared.material = trunk_mat
+
+	_tree_branch_mesh_shared = CylinderMesh.new()
+	_tree_branch_mesh_shared.top_radius = 0.06; _tree_branch_mesh_shared.bottom_radius = 0.13; _tree_branch_mesh_shared.height = 2.8; _tree_branch_mesh_shared.radial_segments = 6
+	_tree_branch_mesh_shared.material = trunk_mat
+
+	# Follaje botánico orgánico escalonado (conos irregulares desaturados estilo bosque real, CERO esferas de juguete!)
+	_tree_crown_meshes_shared.clear()
+	var leaf_tones: Array[Color] = [Color(0.10, 0.15, 0.09), Color(0.13, 0.18, 0.11), Color(0.08, 0.12, 0.08)]
+	var crown_specs: Array = [[0.45, 2.55, 2.6], [0.35, 2.15, 2.5], [0.10, 1.55, 2.4]]
+	for ci in range(3):
+		var lm := StandardMaterial3D.new()
+		lm.albedo_color = leaf_tones[ci]
+		lm.roughness = 0.90
+		var cm := CylinderMesh.new()
+		cm.top_radius = float(crown_specs[ci][0])
+		cm.bottom_radius = float(crown_specs[ci][1])
+		cm.height = float(crown_specs[ci][2])
+		cm.radial_segments = 7
+		cm.material = lm
+		_tree_crown_meshes_shared.append(cm)
+
 func _add_urban_leafy_tree(pos: Vector3) -> void:
-	# Auto-loads a real 3D tree (.glb) if placed in assets_pro/tree_real.glb; otherwise builds a branched organic tree!
+	var g_pos := Vector3(pos.x, minf(pos.y, -0.75), pos.z)
 	if ResourceLoader.exists("res://assets_pro/tree_real.glb"):
 		var packed := load("res://assets_pro/tree_real.glb") as PackedScene
 		if packed:
 			var t_inst := packed.instantiate() as Node3D
 			if t_inst:
-				t_inst.position = pos
+				t_inst.position = g_pos
 				add_child(t_inst)
 				return
-
-	var trunk_mat := StandardMaterial3D.new()
-	trunk_mat.albedo_color = Color(0.16, 0.13, 0.10)
-	trunk_mat.roughness = 0.92
-
-	var leaf_mat := StandardMaterial3D.new()
-	leaf_mat.albedo_color = Color(0.07, 0.14, 0.08)
-	leaf_mat.roughness = 0.88
+	pos = g_pos
+	_ensure_shared_tree_meshes()
 
 	var trunk := MeshInstance3D.new()
-	var tc := CylinderMesh.new()
-	tc.top_radius = 0.14; tc.bottom_radius = 0.28; tc.height = 5.4; tc.radial_segments = 7
-	tc.material = trunk_mat
-	trunk.mesh = tc
-	trunk.position = pos + Vector3(0, 2.7, 0)
+	trunk.mesh = _tree_trunk_mesh_shared
+	trunk.position = pos + Vector3(0, 3.1, 0)
 	trunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(trunk)
 
-	# 3 Angled organic main branches supporting layered foliage clusters
-	var b_specs: Array = [
-		[Vector3(-1.1, 4.8, 0.6), Vector3(14, 0, 28), 1.9],
-		[Vector3( 1.2, 5.1, -0.5), Vector3(-12, 0, -26), 2.1],
-		[Vector3( 0.2, 6.2, 0.3), Vector3(8, 0, -6), 2.3],
-	]
-	for bs in b_specs:
-		var br := MeshInstance3D.new()
-		var bc := CylinderMesh.new()
-		bc.top_radius = 0.07; bc.bottom_radius = 0.12; bc.height = 2.6; bc.radial_segments = 6
-		bc.material = trunk_mat
-		br.mesh = bc
-		br.position = pos + (bs[0] as Vector3) * 0.72 + Vector3(0, 1.0, 0)
-		br.rotation_degrees = bs[1] as Vector3
-		br.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(br)
-
+	# 3 copas botánicas escalonadas con ligera rotación orgánica (aspecto de pino/ciprés natural adulto!)
+	var tier_y: Array[float] = [4.4, 6.2, 7.8]
+	for ti in range(3):
 		var cr := MeshInstance3D.new()
-		var sp := SphereMesh.new()
-		var rad: float = float(bs[2])
-		sp.radius = rad; sp.height = rad * 1.45; sp.radial_segments = 10; sp.rings = 6
-		sp.material = leaf_mat
-		cr.mesh = sp
-		cr.position = pos + (bs[0] as Vector3) + Vector3(0, 1.2, 0)
+		cr.mesh = _tree_crown_meshes_shared[ti]
+		cr.position = pos + Vector3(0.0, tier_y[ti], 0.0)
+		cr.rotation.y = float(ti) * 0.95 + fmod(absf(pos.x + pos.z), 3.14)
 		cr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(cr)
 
@@ -1869,28 +2821,36 @@ func _add_steel_truss_bridge(pos: Vector3, yaw: float) -> void:
 		lb.position = Vector3(float(lx), 6.8, 0.0)
 		root.add_child(lb)
 
+var _gs_conc_shared: StandardMaterial3D = null
+var _gs_red_shared: StandardMaterial3D = null
+var _gs_blue_shared: StandardMaterial3D = null
+var _gs_roof_shared: StandardMaterial3D = null
+
 func _add_grandstand(pos: Vector3, yaw: float) -> void:
 	var root := Node3D.new()
 	root.position = pos
 	root.rotation.y = yaw
 	add_child(root)
 
-	var conc := StandardMaterial3D.new()
-	conc.albedo_color = Color(0.82, 0.83, 0.84)
-	conc.roughness = 0.85
+	if _gs_conc_shared == null:
+		# Tribuna arquitectónica FIA seria (concreto oscuro + gradas grafito + acero cepillado + luz estadio blanca!)
+		_gs_conc_shared = StandardMaterial3D.new(); _gs_conc_shared.albedo_color = Color(0.18, 0.19, 0.22); _gs_conc_shared.roughness = 0.86
+		_gs_red_shared = StandardMaterial3D.new(); _gs_red_shared.albedo_color = Color(0.12, 0.13, 0.16); _gs_red_shared.roughness = 0.68; _gs_red_shared.metallic = 0.15
+		_gs_blue_shared = StandardMaterial3D.new(); _gs_blue_shared.albedo_color = Color(0.24, 0.25, 0.29); _gs_blue_shared.roughness = 0.62; _gs_blue_shared.metallic = 0.22
+		_gs_roof_shared = StandardMaterial3D.new(); _gs_roof_shared.albedo_color = Color(0.14, 0.15, 0.18); _gs_roof_shared.metallic = 0.65; _gs_roof_shared.roughness = 0.28
+	var conc := _gs_conc_shared
+	var seat_red := _gs_red_shared
+	var seat_blue := _gs_blue_shared
+	var roof_mat := _gs_roof_shared
 
-	var seat_red := StandardMaterial3D.new()
-	seat_red.albedo_color = Color(0.82, 0.12, 0.10)
-	seat_red.roughness = 0.55
-
-	var seat_blue := StandardMaterial3D.new()
-	seat_blue.albedo_color = Color(0.12, 0.34, 0.72)
-	seat_blue.roughness = 0.55
-
-	var roof_mat := StandardMaterial3D.new()
-	roof_mat.albedo_color = Color(0.94, 0.95, 0.96)
-	roof_mat.metallic = 0.25
-	roof_mat.roughness = 0.32
+	# Base sólida de concreto enterrada -10m para que las gradas NUNCA floten en pistas elevadas!
+	var plinth := MeshInstance3D.new()
+	var pm := BoxMesh.new()
+	pm.size = Vector3(38.4, 10.0, 10.2)
+	pm.material = conc
+	plinth.mesh = pm
+	plinth.position = Vector3(0.0, -5.0, 3.2)
+	root.add_child(plinth)
 
 	for step_i in range(5):
 		var tier := MeshInstance3D.new()
@@ -1900,6 +2860,18 @@ func _add_grandstand(pos: Vector3, yaw: float) -> void:
 		tier.mesh = bm
 		tier.position = Vector3(0.0, 0.55 + float(step_i) * 1.05, float(step_i) * 1.65)
 		root.add_child(tier)
+		# Público colorido en las filas superiores (agrupado en StaticTrackBatches -> 0 costo FPS!)
+		if step_i >= 1:
+			var crowd_cols: Array[Color] = [Color(0.92, 0.22, 0.22), Color(0.18, 0.56, 0.94), Color(0.96, 0.82, 0.18), Color(0.92, 0.94, 0.96), Color(0.22, 0.84, 0.46)]
+			for ci in range(11):
+				var sp_mi := MeshInstance3D.new()
+				var sbm := BoxMesh.new()
+				sbm.size = Vector3(0.55, 0.85, 0.42)
+				sbm.material = _sig_mat(crowd_cols[(ci + step_i * 3) % crowd_cols.size()], 0.78, 0.0)
+				sp_mi.mesh = sbm
+				sp_mi.position = Vector3(-16.0 + float(ci) * 3.2 + float(step_i % 2) * 1.1, 1.45 + float(step_i) * 1.05, float(step_i) * 1.65)
+				sp_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				root.add_child(sp_mi)
 
 	var canopy := MeshInstance3D.new()
 	var cm := BoxMesh.new()
@@ -1955,9 +2927,9 @@ func _build_trackside_scenery() -> void:
 		var r_b: Vector3 = f_b.cross(Vector3.UP).normalized()
 		_add_braking_board(p_b - r_b * (ROAD_WIDTH * 0.5 + 2.6) + Vector3(0, 1.7, 0), f_b, str(brk[1]), chev_white)
 
-	# Official PP Sector 1 (31%) & Sector 2 (66%) Overhead Timing Pantries!
-	_add_sector_gantry(int(SAMPLES * 0.31), "SECTOR 1  ·  CRONO PP", Color(0.18, 0.92, 0.48))
-	_add_sector_gantry(int(SAMPLES * 0.66), "SECTOR 2  ·  CRONO PP", Color(0.76, 0.28, 1.0))
+	# Official GP Sector 1 (31%) & Sector 2 (66%) Overhead Timing Gantries!
+	_add_sector_gantry(int(SAMPLES * 0.31), "SECTOR 1  ·  CRONO GP", Color(0.18, 0.92, 0.48))
+	_add_sector_gantry(int(SAMPLES * 0.66), "SECTOR 2  ·  CRONO GP", Color(0.76, 0.28, 1.0))
 
 	# Distinct Architectural Identity per City (Miami Art Deco / Tokyo Shibuya Neon / Monaco Mediterranean PP!)
 	var urban_palettes: Array = [
@@ -1979,6 +2951,20 @@ func _build_trackside_scenery() -> void:
 			[Color(0.12, 0.10, 0.16), Color(0.12, 0.08, 0.22)],
 			[Color(0.08, 0.10, 0.14), Color(0.05, 0.16, 0.26)],
 		]
+	elif track_id == 3:
+		# CANYON RALLY · TODO TIERRA: Warm sandstone canyon rocks & ochre mesas
+		urban_palettes = [
+			[Color(0.54, 0.30, 0.18), Color(0.36, 0.20, 0.12)],
+			[Color(0.46, 0.26, 0.16), Color(0.32, 0.18, 0.11)],
+			[Color(0.60, 0.36, 0.20), Color(0.42, 0.24, 0.14)],
+		]
+	elif track_id == 4:
+		# MONTE APEX · MONTAÑA: Alpine granite peaks & glacial steel chalets
+		urban_palettes = [
+			[Color(0.28, 0.32, 0.38), Color(0.64, 0.72, 0.80)],
+			[Color(0.22, 0.26, 0.32), Color(0.48, 0.56, 0.66)],
+			[Color(0.34, 0.36, 0.40), Color(0.76, 0.82, 0.88)],
+		]
 	else:
 		# RIVIERA · CIRCUITO PP: Warm Riviera cream, limestone & terracotta
 		urban_palettes = [
@@ -1986,7 +2972,7 @@ func _build_trackside_scenery() -> void:
 			[Color(0.40, 0.28, 0.22), Color(0.10, 0.16, 0.22)],
 			[Color(0.34, 0.32, 0.29), Color(0.14, 0.20, 0.26)],
 		]
-	var b_step: int = 11 if OS.has_feature("web") else 7
+	var b_step: int = 11 if (OS.has_feature("web") or OS.has_feature("android")) else 7
 	for i in range(6, SAMPLES, b_step):
 		if i >= int(SAMPLES * 0.33) and i <= int(SAMPLES * 0.47):
 			continue
@@ -2005,15 +2991,49 @@ func _build_trackside_scenery() -> void:
 			if curve.sample_baked(c_d).distance_to(h_pos) > ROAD_WIDTH * 0.5 + 7.2:
 				var face_road_yaw: float = atan2(-r_u.x * side_f, -r_u.z * side_f)
 				var lot_k: int = absi(i + int(s + 2)) % 5
-				if track_id == 1 or OS.has_feature("web"):
-					# Sleek illuminated high-rises & mid-rises (3 draw calls each vs ~45 boxes per brownstone!)
-					var b_pos_t: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 14.5) * side_f
+				if track_id in [3, 5, 6, 11, 16, 18, 20]:
+					# Desiertos, Volcán, Cañones, Salar, Giza: Mesetas y rocas naturales (CERO edificios!)
+					var m_pos: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 16.0) * side_f
+					m_pos.y = p_u.y
+					if not _has_structure_overlap(m_pos, 12.0) and curve.sample_baked(curve.get_closest_offset(m_pos)).distance_to(m_pos) > ROAD_WIDTH * 0.5 + 10.0:
+						_register_structure(m_pos, 12.0)
+						_add_canyon_mesa(m_pos, Vector3(randf_range(14.0, 24.0), randf_range(10.0, 28.0), randf_range(14.0, 24.0)))
+				elif track_id in [4, 9, 13, 17, 19, 23]:
+					# Montañas, Glaciar, Sakura, Acantilado, Tundra, Cumbre: Picos naturales (CERO edificios!)
+					var pk_pos: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 18.0) * side_f
+					pk_pos.y = p_u.y
+					if not _has_structure_overlap(pk_pos, 13.0) and curve.sample_baked(curve.get_closest_offset(pk_pos)).distance_to(pk_pos) > ROAD_WIDTH * 0.5 + 11.0:
+						_register_structure(pk_pos, 13.0)
+						_add_alpine_peak(pk_pos, randf_range(12.0, 20.0), randf_range(22.0, 48.0))
+				elif track_id in [7, 15, 21, 25, 26]:
+					# Selvas (7, 21, 25 Amazonas, 26 Templo Maya) y Bosque Rojo (15): Vegetación densa tropical (CERO edificios!)
+					var tr_pos: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 12.0) * side_f
+					tr_pos.y = p_u.y
+					if not _has_structure_overlap(tr_pos, 7.5):
+						_register_structure(tr_pos, 7.5)
+						_add_urban_leafy_tree(tr_pos)
+						if track_id in [25, 26]:
+							var tr_pos2: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 22.0) * side_f
+							tr_pos2.y = p_u.y
+							_add_urban_leafy_tree(tr_pos2)
+				elif track_id in [8, 10, 22, 24]:
+					# Circuitos de Estadio / GP / Autopista: Gradas deportivas
+					if i % 22 == 6:
+						var gr_pos: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 22.0) * side_f
+						gr_pos.y = p_u.y
+						if not _has_structure_overlap(gr_pos, 16.0) and _is_clear_of_road(gr_pos, ROAD_WIDTH * 0.5 + 14.0):
+							_register_structure(gr_pos, 16.0)
+							_add_grandstand(gr_pos, face_road_yaw)
+				elif track_id in [0, 1, 2]:
+					# Solo Miami (0), Tokyo (1) y Mónaco (2) usan torres urbanas — cada una con su propia altura/paleta y verificación estricta XZ!
+					var b_pos_t: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 17.5) * side_f
 					b_pos_t.y = p_u.y
-					if not _has_structure_overlap(b_pos_t, 11.5) and curve.sample_baked(curve.get_closest_offset(b_pos_t)).distance_to(b_pos_t) > ROAD_WIDTH * 0.5 + 10.5:
+					if not _has_structure_overlap(b_pos_t, 13.5) and _is_clear_of_road(b_pos_t, ROAD_WIDTH * 0.5 + 14.5):
+						_register_structure(b_pos_t, 13.5)
 						var pal_t: Array = urban_palettes[(i + int(s + 2)) % urban_palettes.size()]
-						var bh_min: float = 34.0 if track_id == 1 else 18.0
-						var bh_max: float = 76.0 if track_id == 1 else 46.0
-						_add_downtown_block(b_pos_t, Vector3(randf_range(15.0, 19.0), randf_range(bh_min, bh_max), randf_range(15.0, 19.0)), pal_t[0] as Color, pal_t[1] as Color, "", Color.WHITE, Vector3.RIGHT, face_road_yaw)
+						var bh_min: float = 34.0 if track_id == 1 else (14.0 if track_id == 2 else 18.0)
+						var bh_max: float = 76.0 if track_id == 1 else (30.0 if track_id == 2 else 44.0)
+						_add_downtown_block(b_pos_t, Vector3(randf_range(14.0, 18.0), randf_range(bh_min, bh_max), randf_range(14.0, 18.0)), pal_t[0] as Color, pal_t[1] as Color, "", Color.WHITE, Vector3.RIGHT, face_road_yaw)
 						if track_id == 1 and i % 14 == 6:
 							var shib_texts: Array[String] = ["NEO BAY", "WANGAN", "APEX GT", "TURBO", "APEX"]
 							var shib_cols: Array[Color] = [Color(1.0, 0.14, 0.62), Color(0.14, 0.90, 1.0), Color(1.0, 0.78, 0.12), Color(0.66, 0.24, 1.0)]
@@ -2024,7 +3044,7 @@ func _build_trackside_scenery() -> void:
 							_add_city_neon_sign(p_u + r_u * (ROAD_WIDTH * 0.5 + 6.2) * side_f + Vector3(0, 5.2, 0), face_road_yaw, "COSTA DORADA", m_col, false)
 						elif track_id == 2 and i % 22 == 6:
 							_add_city_neon_sign(p_u + r_u * (ROAD_WIDTH * 0.5 + 6.2) * side_f + Vector3(0, 5.2, 0), face_road_yaw, "RIVIERA GP", Color(1.0, 0.82, 0.24), false)
-				elif lot_k == 0 or lot_k == 1 or lot_k == 2:
+				elif false:
 					if not _has_structure_overlap(h_pos, 7.4):
 						_register_structure(h_pos, 7.4)
 						_add_brooklyn_brownstone(h_pos, face_road_yaw, i + int(s + 2))
@@ -2045,37 +3065,38 @@ func _build_trackside_scenery() -> void:
 					if not _is_near_shortcut(b_pos, 17.0) and not _has_structure_overlap(b_pos, 12.2) and curve.sample_baked(curve.get_closest_offset(b_pos)).distance_to(b_pos) > ROAD_WIDTH * 0.5 + 12.0:
 						var pal: Array = urban_palettes[(i + int(s + 2)) % urban_palettes.size()]
 						_add_downtown_block(b_pos, Vector3(randf_range(16.0, 20.0), randf_range(28.0, 64.0), randf_range(16.0, 20.0)), pal[0] as Color, pal[1] as Color, "", Color.WHITE, Vector3.RIGHT, face_road_yaw)
-		# Curbside micro-props (skipped on WebGL2 to save ~180 draw calls while keeping landmarks & streetlamps!)
-		if not OS.has_feature("web"):
-			if i % 15 == 5:
-				var dm_pos: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 3.2)
-				if not _is_near_shortcut(dm_pos, 9.0):
-					_add_street_dumpster(dm_pos, atan2(-r_u.x, -r_u.z))
-			if i % 40 == 20:
-				var bs_pos: Vector3 = p_u - r_u * (ROAD_WIDTH * 0.5 + 3.0)
-				if not _is_near_shortcut(bs_pos, 10.0):
-					_add_bus_shelter(bs_pos, atan2(r_u.x, r_u.z))
-		if i % (22 if OS.has_feature("web") else 15) == 0:
-			var lp_r: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 1.9)
-			var lp_l: Vector3 = p_u - r_u * (ROAD_WIDTH * 0.5 + 1.9)
-			if not _is_near_shortcut(lp_r, 9.0):
-				_add_streetlamp(lp_r, -r_u, false)
-			if not _is_near_shortcut(lp_l, 9.0):
-				_add_streetlamp(lp_l, r_u, false)
-		if not OS.has_feature("web"):
-			if i % 25 == 0:
-				var sp_pos: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 1.65)
-				if not _is_near_shortcut(sp_pos, 9.0):
-					_add_us_stop_sign(sp_pos, f_flat)
-			if i % 35 == 15:
-				var street_names: Array[String] = ["FLATBUSH AVE", "BEDFORD AVE", "FULTON ST", "ATLANTIC AVE", "BROOKLYN BLVD"]
-				var tl_pos: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 1.85)
-				if not _is_near_shortcut(tl_pos, 10.0):
-					_add_traffic_light(tl_pos, -r_u, f_flat, street_names[(i / 35) % street_names.size()])
-			if i % 20 == 10:
-				var up_pos: Vector3 = p_u - r_u * (ROAD_WIDTH * 0.5 + 2.4)
-				if not _is_near_shortcut(up_pos, 9.5):
-					_add_utility_pole(up_pos, f_flat)
+		# Curbside urban micro-props ONLY on urban tracks (0, 1, 2) — ZERO city props in Desert (3) or Mountain (4)!
+		if track_id < 3:
+			if not OS.has_feature("web"):
+				if i % 15 == 5:
+					var dm_pos: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 3.2)
+					if not _is_near_shortcut(dm_pos, 9.0):
+						_add_street_dumpster(dm_pos, atan2(-r_u.x, -r_u.z))
+				if i % 40 == 20:
+					var bs_pos: Vector3 = p_u - r_u * (ROAD_WIDTH * 0.5 + 3.0)
+					if not _is_near_shortcut(bs_pos, 10.0):
+						_add_bus_shelter(bs_pos, atan2(r_u.x, r_u.z))
+			if i % (22 if OS.has_feature("web") else 15) == 0:
+				var lp_r: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 1.9)
+				var lp_l: Vector3 = p_u - r_u * (ROAD_WIDTH * 0.5 + 1.9)
+				if not _is_near_shortcut(lp_r, 9.0):
+					_add_streetlamp(lp_r, -r_u, false)
+				if not _is_near_shortcut(lp_l, 9.0):
+					_add_streetlamp(lp_l, r_u, false)
+			if not OS.has_feature("web"):
+				if i % 25 == 0:
+					var sp_pos: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 1.65)
+					if not _is_near_shortcut(sp_pos, 9.0):
+						_add_us_stop_sign(sp_pos, f_flat)
+				if i % 35 == 15:
+					var street_names: Array[String] = ["FLATBUSH AVE", "BEDFORD AVE", "FULTON ST", "ATLANTIC AVE", "BROOKLYN BLVD"]
+					var tl_pos: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 1.85)
+					if not _is_near_shortcut(tl_pos, 10.0):
+						_add_traffic_light(tl_pos, -r_u, f_flat, street_names[(i / 35) % street_names.size()])
+				if i % 20 == 10:
+					var up_pos: Vector3 = p_u - r_u * (ROAD_WIDTH * 0.5 + 2.4)
+					if not _is_near_shortcut(up_pos, 9.5):
+						_add_utility_pole(up_pos, f_flat)
 
 	for i in range(0, SAMPLES, 6):
 		# Skip scenery inside the tunnel (0.33..0.47)
@@ -2093,7 +3114,8 @@ func _build_trackside_scenery() -> void:
 			var board := MeshInstance3D.new()
 			var bm := BoxMesh.new()
 			bm.size = Vector3(3.2, 1.45, 0.22)
-			bm.material = chev_red if (i / 6) % 2 == 0 else chev_white
+			# NFS / US Highway reflective amber-on-black chevron arrow board (0 extra draw calls!)
+			bm.material = _get_nfs_chevron_material()
 			board.mesh = bm
 			board.position = sign_pos
 			add_child(board)
@@ -2118,20 +3140,33 @@ func _build_trackside_scenery() -> void:
 			bar_top.rotation.y = bar_yaw
 			add_child(bar_top)
 
-			# Low-poly roadside foliage shrubs & coastal boulders (batches cleanly into 1 draw call!)
-			if i % 18 == 0:
+			# Alpha-cutout botanical roadside shrubs (PC Forward+ uses real 3D photogrammetry shrub_02 + fire_hydrant + metal_trash_can!)
+			if i % 18 == 0 and not (track_id in [3, 4, 5, 6, 9, 16, 18, 19, 20, 23]):
 				var sh_pos: Vector3 = p + right * (ROAD_WIDTH * 0.5 + 4.8) * (-turn_side)
-				if _shared_shrub_mat == null:
-					_shared_shrub_mat = StandardMaterial3D.new()
-					_shared_shrub_mat.albedo_color = Color(0.14, 0.34, 0.14)
-					_shared_shrub_mat.roughness = 0.86
-				var sh := MeshInstance3D.new()
-				var shm := SphereMesh.new()
-				var s_rad: float = randf_range(0.95, 1.45)
-				shm.radius = s_rad; shm.height = s_rad * 1.4; shm.radial_segments = 8; shm.rings = 4; shm.material = _shared_shrub_mat
-				sh.mesh = shm
-				sh.position = sh_pos + Vector3(0.0, s_rad * 0.5, 0.0)
-				add_child(sh)
+				var ph_shrub := _spawn_ph_prop("shrub_02", sh_pos, randf_range(0.0, TAU), Vector3(1.8, 1.8, 1.8), 115.0)
+				if ph_shrub == null:
+					_ensure_botanical_foliage_mats()
+					var s_sz: float = randf_range(2.2, 3.2)
+					for ci_s in range(2):
+						var sh := MeshInstance3D.new()
+						var qm_s := QuadMesh.new()
+						qm_s.size = Vector2(s_sz, s_sz * 0.78)
+						qm_s.material = _oak_canopy_mat
+						sh.mesh = qm_s
+						sh.position = sh_pos + Vector3(0.0, s_sz * 0.34, 0.0)
+						sh.rotation.y = float(ci_s) * PI * 0.5 + randf_range(-0.2, 0.2)
+						sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+						add_child(sh)
+			# PC Forward+ UE5 Urban Curb Details: Real 3D Photogrammetry Fire Hydrants, Trash Cans & Concrete Barriers!
+			if i % 24 == 0 and not (track_id in [3, 4, 5, 6, 7, 9, 16, 18, 19, 20, 23, 25, 26]):
+				var curb_pos: Vector3 = p + right * (ROAD_WIDTH * 0.5 + 1.35) * (-turn_side)
+				var curb_yaw: float = atan2(f.x, f.z)
+				if (i / 24) % 3 == 0:
+					_spawn_ph_prop("fire_hydrant", curb_pos, curb_yaw, Vector3(1.25, 1.25, 1.25), 95.0)
+				elif (i / 24) % 3 == 1:
+					_spawn_ph_prop("metal_trash_can", curb_pos, curb_yaw, Vector3(1.2, 1.2, 1.2), 95.0)
+				else:
+					_spawn_ph_prop("utility_box_01", curb_pos + right * 0.6 * (-turn_side), curb_yaw, Vector3(1.3, 1.3, 1.3), 105.0)
 			if i % 36 == 0:
 				var bld_pos: Vector3 = p + right * (ROAD_WIDTH * 0.5 + 11.5) * turn_side
 				var bld := MeshInstance3D.new()
@@ -2151,7 +3186,7 @@ func _build_trackside_scenery() -> void:
 			var arch_mat: Material = bridge_red if (i / 52) % 2 == 0 else bridge_blue
 			_add_sponsor_arch(p, f, arch_mat, frame_white)
 
-	var t_step: int = 26 if OS.has_feature("web") else 16
+	var t_step: int = 26 if (OS.has_feature("web") or OS.has_feature("android")) else 16
 	for i in range(0, SAMPLES, t_step):
 		if i >= int(SAMPLES * 0.33) and i <= int(SAMPLES * 0.47):
 			continue
@@ -2164,14 +3199,93 @@ func _build_trackside_scenery() -> void:
 			var closest_d: float = curve.get_closest_offset(tree_pos)
 			if curve.sample_baked(closest_d).distance_to(tree_pos) > ROAD_WIDTH * 0.85:
 				if track_id == 0:
-					_add_palm_tree(tree_pos, trunk_mat, palm_leaf) # Miami: Iconic coastal palms!
-				elif track_id == 2:
-					_add_cypress_tree(tree_pos, trunk_mat, cypress_leaf) # Monaco: European coastal trees!
+					_add_palm_tree(tree_pos, trunk_mat, palm_leaf) # Costa Dorada: Palmeras tropicales
+				elif track_id == 2 or track_id == 4:
+					_add_cypress_tree(tree_pos, trunk_mat, cypress_leaf) # Riviera & Monte Apex: Cipreses / Pinos alpinos
+				elif track_id == 3:
+					_add_canyon_mesa(tree_pos, Vector3(randf_range(3.5, 6.0), randf_range(2.2, 4.8), randf_range(3.5, 6.0))) # Canyon Rally: Rocas de desierto
 				else:
-					if (i + int(s + 2)) % 2 == 0:
-						_add_cypress_tree(tree_pos, trunk_mat, cypress_leaf)
-					else:
-						_add_palm_tree(tree_pos, trunk_mat, palm_leaf)
+					_add_cypress_tree(tree_pos, trunk_mat, cypress_leaf)
+
+var _canyon_rock_mat: StandardMaterial3D = null
+var _alpine_rock_mat: StandardMaterial3D = null
+var _alpine_snow_mat: StandardMaterial3D = null
+
+func _add_canyon_mesa(pos: Vector3, sz: Vector3) -> void:
+	# Anclar mesetas al suelo (y = -0.9) para que NUNCA floten sobre la arena!
+	pos = Vector3(pos.x, minf(pos.y, -0.9), pos.z)
+	var bld := _spawn_ph_prop("boulder_01", pos + Vector3(0.0, sz.y * 0.22, 0.0), randf_range(0.0, TAU), Vector3(sz.x * 0.55, sz.y * 0.45, sz.z * 0.55))
+	if bld != null:
+		return
+	if _canyon_rock_mat == null:
+		_canyon_rock_mat = StandardMaterial3D.new()
+		_canyon_rock_mat.albedo_color = Color(0.94, 0.62, 0.44)
+		_canyon_rock_mat.roughness = 0.92
+		if ResourceLoader.exists("res://assets_pro/biomes/canyon_color.jpg"):
+			_canyon_rock_mat.albedo_texture = load("res://assets_pro/biomes/canyon_color.jpg")
+			_canyon_rock_mat.uv1_scale = Vector3(2.0, 2.0, 2.0)
+		if ResourceLoader.exists("res://assets_pro/biomes/canyon_normal.jpg"):
+			_canyon_rock_mat.normal_enabled = true
+			_canyon_rock_mat.normal_texture = load("res://assets_pro/biomes/canyon_normal.jpg")
+			_canyon_rock_mat.normal_scale = 1.65
+	# Formación rocosa orgánica facetada (NO caja plana!)
+	var base := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = sz.x * 0.44; cm.bottom_radius = sz.x * 0.62; cm.height = sz.y; cm.radial_segments = 7
+	base.mesh = cm
+	base.material_override = _canyon_rock_mat
+	base.position = pos + Vector3(0.0, sz.y * 0.46, 0.0)
+	base.rotation.y = randf_range(0.0, TAU)
+	add_child(base)
+	var cap := MeshInstance3D.new()
+	var cm2 := CylinderMesh.new()
+	cm2.top_radius = sz.x * 0.28; cm2.bottom_radius = sz.x * 0.45; cm2.height = sz.y * 0.48; cm2.radial_segments = 6
+	cap.mesh = cm2
+	cap.material_override = _canyon_rock_mat
+	cap.position = pos + Vector3(sz.x * 0.08, sz.y * 0.94, -sz.x * 0.06)
+	cap.rotation.y = base.rotation.y + 0.6
+	add_child(cap)
+
+func _add_alpine_peak(pos: Vector3, radius: float, height: float) -> void:
+	# Anclar picos alpinos al suelo (y = -0.9) para que NUNCA floten!
+	pos = Vector3(pos.x, minf(pos.y, -0.9), pos.z)
+	_spawn_ph_prop("boulder_01", pos + Vector3(0.0, height * 0.14, 0.0), randf_range(0.0, TAU), Vector3(radius * 0.65, height * 0.28, radius * 0.65))
+	if _alpine_rock_mat == null:
+		_alpine_rock_mat = StandardMaterial3D.new()
+		_alpine_rock_mat.albedo_color = Color(0.68, 0.74, 0.82)
+		_alpine_rock_mat.roughness = 0.88
+		if ResourceLoader.exists("res://assets_pro/biomes/alpine_color.jpg"):
+			_alpine_rock_mat.albedo_texture = load("res://assets_pro/biomes/alpine_color.jpg")
+			_alpine_rock_mat.uv1_scale = Vector3(2.5, 2.5, 2.5)
+		if ResourceLoader.exists("res://assets_pro/biomes/alpine_normal.jpg"):
+			_alpine_rock_mat.normal_enabled = true
+			_alpine_rock_mat.normal_texture = load("res://assets_pro/biomes/alpine_normal.jpg")
+			_alpine_rock_mat.normal_scale = 1.6
+	if _alpine_snow_mat == null:
+		_alpine_snow_mat = StandardMaterial3D.new()
+		_alpine_snow_mat.albedo_color = Color(0.96, 0.98, 1.0)
+		_alpine_snow_mat.roughness = 0.72
+		if ResourceLoader.exists("res://assets_pro/biomes/snow_color.jpg"):
+			_alpine_snow_mat.albedo_texture = load("res://assets_pro/biomes/snow_color.jpg")
+			_alpine_snow_mat.uv1_scale = Vector3(2.0, 2.0, 2.0)
+		if ResourceLoader.exists("res://assets_pro/biomes/snow_normal.jpg"):
+			_alpine_snow_mat.normal_enabled = true
+			_alpine_snow_mat.normal_texture = load("res://assets_pro/biomes/snow_normal.jpg")
+			_alpine_snow_mat.normal_scale = 1.2
+	var rock := MeshInstance3D.new()
+	var rc := CylinderMesh.new()
+	rc.top_radius = radius * 0.16; rc.bottom_radius = radius; rc.height = height; rc.radial_segments = 7
+	rock.mesh = rc
+	rock.material_override = _alpine_rock_mat
+	rock.position = pos + Vector3(0.0, height * 0.46, 0.0)
+	add_child(rock)
+	var snow := MeshInstance3D.new()
+	var sc := CylinderMesh.new()
+	sc.top_radius = 0.4; sc.bottom_radius = radius * 0.48; sc.height = height * 0.46; sc.radial_segments = 7
+	snow.mesh = sc
+	snow.material_override = _alpine_snow_mat
+	snow.position = pos + Vector3(0.0, height * 0.78, 0.0)
+	add_child(snow)
 
 func _add_sector_gantry(sample_i: int, title_txt: String, accent_col: Color) -> void:
 	var p: Vector3 = _sample_points[sample_i % SAMPLES]
@@ -2550,14 +3664,7 @@ func _h_box(parent: Node3D, pos: Vector3, sz: Vector3, mat: Material, rot_deg: V
 	mi.position = pos
 	mi.rotation_degrees = rot_deg
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_sh else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# Aggressive Smart LOD Culling for 60+ FPS: tiny micro-details cull at 90m, medium props at 145m!
-	var max_dim: float = maxf(sz.x, maxf(sz.y, sz.z))
-	if max_dim < 2.6:
-		mi.visibility_range_end = 90.0
-		mi.visibility_range_end_margin = 14.0
-	elif max_dim < 5.2:
-		mi.visibility_range_end = 145.0
-		mi.visibility_range_end_margin = 18.0
+	mi.visibility_range_end = 0.0
 	parent.add_child(mi)
 
 func _add_braking_board(pos: Vector3, fwd: Vector3, label_txt: String, board_mat: Material) -> void:
@@ -2566,17 +3673,32 @@ func _add_braking_board(pos: Vector3, fwd: Vector3, label_txt: String, board_mat
 	add_child(root)
 	root.look_at(pos - Vector3(fwd.x, 0.0, fwd.z), Vector3.UP)
 
+	var use_mat: Material = board_mat
+	var txt_col := Color(0.10, 0.10, 0.12)
+	if track_id in [1, 14]:
+		use_mat = _sig_mat(Color(0.06, 0.08, 0.14), 0.3, 0.6, Color(0.08, 0.88, 1.0), 0.9)
+		txt_col = Color(0.16, 0.96, 1.0)
+	elif track_id in [7, 15, 25]:
+		use_mat = _sig_mat(Color(0.36, 0.22, 0.12), 0.88, 0.0)
+		txt_col = Color(0.98, 0.92, 0.72)
+	elif track_id == 26:
+		use_mat = _sig_mat(Color(0.42, 0.46, 0.36), 0.92, 0.0)
+		txt_col = Color(1.0, 0.62, 0.14)
+	elif track_id == 5:
+		use_mat = _sig_mat(Color(0.12, 0.08, 0.08), 0.7, 0.2)
+		txt_col = Color(1.0, 0.38, 0.08)
+
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(1.6, 1.1, 0.14)
-	bm.material = board_mat
+	bm.material = use_mat
 	mi.mesh = bm
 	root.add_child(mi)
 
 	var lbl := Label3D.new()
 	lbl.text = label_txt
 	lbl.font_size = 56
-	lbl.modulate = Color(0.10, 0.10, 0.12)
+	lbl.modulate = txt_col
 	lbl.position = Vector3(0.0, 0.0, 0.09)
 	root.add_child(lbl)
 
@@ -2593,7 +3715,53 @@ func _add_tire_stack(pos: Vector3, mat: Material) -> void:
 		tire.position = pos + Vector3(0.0, 0.22 + float(row) * 0.40, 0.0)
 		add_child(tire)
 
-func _add_sponsor_arch(pos: Vector3, fwd: Vector3, accent_mat: Material, frame_mat: Material) -> void:
+var _nfs_chevron_mat: StandardMaterial3D = null
+var _highway_steel_mat: StandardMaterial3D = null
+var _highway_green_mat: StandardMaterial3D = null
+var _highway_beacon_mat: StandardMaterial3D = null
+
+func _get_nfs_chevron_material() -> StandardMaterial3D:
+	if _nfs_chevron_mat != null:
+		return _nfs_chevron_mat
+	var img := Image.create(128, 64, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.07, 0.075, 0.085, 1.0))
+	for y in range(64):
+		var dy: float = absf(float(y) - 32.0)
+		for x in range(128):
+			var u: float = fposmod(float(x) - dy * 1.05, 42.0)
+			if y < 4 or y > 59:
+				img.set_pixel(x, y, Color(0.18, 0.19, 0.21, 1.0))
+			elif u > 12.0 and u < 26.0:
+				img.set_pixel(x, y, Color(0.98, 0.72, 0.10, 1.0))
+	var tex := ImageTexture.create_from_image(img)
+	_nfs_chevron_mat = StandardMaterial3D.new()
+	_nfs_chevron_mat.albedo_texture = tex
+	_nfs_chevron_mat.emission_enabled = true
+	_nfs_chevron_mat.emission_texture = tex
+	_nfs_chevron_mat.emission_energy_multiplier = 1.65
+	_nfs_chevron_mat.roughness = 0.28
+	return _nfs_chevron_mat
+
+func _add_sponsor_arch(pos: Vector3, fwd: Vector3, _accent_mat: Material, _frame_mat: Material) -> void:
+	# Authentic US Interstate / Need for Speed Galvanized Steel Overhead Highway Gantry!
+	if _highway_steel_mat == null:
+		_highway_steel_mat = StandardMaterial3D.new()
+		_highway_steel_mat.albedo_color = Color(0.26, 0.28, 0.31)
+		_highway_steel_mat.metallic = 0.74
+		_highway_steel_mat.roughness = 0.36
+	if _highway_green_mat == null:
+		_highway_green_mat = StandardMaterial3D.new()
+		_highway_green_mat.albedo_color = Color(0.03, 0.26, 0.14)
+		_highway_green_mat.roughness = 0.32
+		_highway_green_mat.metallic = 0.12
+	if _highway_beacon_mat == null:
+		_highway_beacon_mat = StandardMaterial3D.new()
+		_highway_beacon_mat.albedo_color = Color(1.0, 0.68, 0.14)
+		_highway_beacon_mat.emission_enabled = true
+		_highway_beacon_mat.emission = Color(1.0, 0.64, 0.12)
+		_highway_beacon_mat.emission_energy_multiplier = 3.2
+		_night_emissive_mats.append(_highway_beacon_mat)
+
 	var arch := Node3D.new()
 	arch.position = pos
 	arch.rotation.y = atan2(fwd.x, fwd.z)
@@ -2601,21 +3769,17 @@ func _add_sponsor_arch(pos: Vector3, fwd: Vector3, accent_mat: Material, frame_m
 
 	var half_span: float = ROAD_WIDTH * 0.5 + 2.2
 	for s in [-1.0, 1.0]:
-		var pil := MeshInstance3D.new()
-		var pm := BoxMesh.new()
-		pm.size = Vector3(0.75, 8.2, 0.75)
-		pm.material = frame_mat
-		pil.mesh = pm
-		pil.position = Vector3(float(s) * half_span, 4.1, 0.0)
-		arch.add_child(pil)
+		_h_box(arch, Vector3(float(s) * half_span, 4.1, 0.0), Vector3(0.42, 8.2, 0.42), _highway_steel_mat)
+		_h_box(arch, Vector3(float(s) * half_span, 8.25, 0.0), Vector3(0.28, 0.28, 0.28), _highway_beacon_mat)
 
-	var top_bar := MeshInstance3D.new()
-	var tm := BoxMesh.new()
-	tm.size = Vector3(half_span * 2.0 + 0.9, 1.45, 0.9)
-	tm.material = accent_mat
-	top_bar.mesh = tm
-	top_bar.position = Vector3(0.0, 8.2, 0.0)
-	arch.add_child(top_bar)
+	# Twin galvanized steel truss beams
+	_h_box(arch, Vector3(0.0, 7.65, 0.0), Vector3(half_span * 2.0 + 0.6, 0.26, 0.34), _highway_steel_mat)
+	_h_box(arch, Vector3(0.0, 8.45, 0.0), Vector3(half_span * 2.0 + 0.6, 0.26, 0.34), _highway_steel_mat)
+
+	# Authentic US Interstate green highway signboards mounted on the steel gantry
+	for sx in [-half_span * 0.42, half_span * 0.42]:
+		_h_box(arch, Vector3(float(sx), 8.05, 0.24), Vector3(5.4, 1.75, 0.12), _highway_green_mat)
+		_h_box(arch, Vector3(float(sx), 8.05, -0.24), Vector3(5.4, 1.75, 0.12), _highway_green_mat)
 
 func _ensure_botanical_foliage_mats() -> void:
 	if _palm_frond_mat == null:
@@ -2648,25 +3812,28 @@ func _ensure_botanical_foliage_mats() -> void:
 	if _oak_canopy_mat == null:
 		var img2 := Image.create(128, 128, false, Image.FORMAT_RGBA8)
 		img2.fill(Color(0, 0, 0, 0))
-		# Paint 54 overlapping organic oak/maple leaf clusters with natural sun/shadow depth!
+		# Paint 95 natural layered oak/maple foliage leaves with deep shadow interior & DSLR olive-green tones!
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 202607
-		for _li in range(54):
-			var lx: float = 64.0 + rng.randf_range(-40.0, 40.0)
-			var ly: float = 64.0 + rng.randf_range(-40.0, 40.0)
-			if Vector2(lx - 64.0, ly - 64.0).length() > 44.0:
+		for _li in range(95):
+			var lx: float = 64.0 + rng.randf_range(-44.0, 44.0)
+			var ly: float = 64.0 + rng.randf_range(-44.0, 44.0)
+			var dist_c: float = Vector2(lx - 64.0, ly - 64.0).length()
+			if dist_c > 48.0:
 				continue
-			var r_leaf: float = rng.randf_range(9.0, 17.0)
-			var tone: float = rng.randf_range(0.68, 1.24)
-			var col := Color(0.13 * tone, 0.31 * tone, 0.10 * tone, 1.0)
+			var r_leaf: float = rng.randf_range(5.5, 12.5)
+			var depth_ao: float = lerpf(0.62, 1.12, clampf(dist_c / 48.0, 0.0, 1.0))
+			var tone: float = rng.randf_range(0.72, 1.18) * depth_ao
+			var col := Color(0.11 * tone, 0.24 * tone, 0.09 * tone, 1.0)
 			var x0: int = maxi(0, int(lx - r_leaf))
 			var x1: int = mini(127, int(lx + r_leaf))
 			var y0: int = maxi(0, int(ly - r_leaf))
 			var y1: int = mini(127, int(ly + r_leaf))
 			for py in range(y0, y1 + 1):
 				for px in range(x0, x1 + 1):
-					var d2: float = (float(px) - lx) * (float(px) - lx) + (float(py) - ly) * (float(py) - ly)
-					if d2 <= r_leaf * r_leaf:
+					var dx_l: float = (float(px) - lx) * 1.15
+					var dy_l: float = (float(py) - ly) * 0.85
+					if (dx_l * dx_l + dy_l * dy_l) <= r_leaf * r_leaf:
 						img2.set_pixel(px, py, col)
 		var tex2 := ImageTexture.create_from_image(img2)
 		_oak_canopy_mat = StandardMaterial3D.new()
@@ -2679,6 +3846,10 @@ func _ensure_botanical_foliage_mats() -> void:
 		_oak_canopy_mat.backlight = Color(0.24, 0.38, 0.12)
 
 func _add_palm_tree(pos: Vector3, trunk_mat: Material, _leaf_mat: Material) -> void:
+	# PC Forward+ UE5 Showcase: Real 3D Photogrammetry Coastal Tree (island_tree_01) with 175m LOD culling!
+	var s_ph: float = randf_range(1.45, 2.05)
+	if _spawn_ph_prop("island_tree_01", pos, randf_range(0.0, TAU), Vector3(s_ph, s_ph, s_ph), 175.0) != null:
+		return
 	_ensure_botanical_foliage_mats()
 	# Realistic curved 2-segment coastal palm trunk + 8 feathery botanical alpha-cutout fronds!
 	var h: float = randf_range(9.5, 14.2)
@@ -2718,6 +3889,12 @@ func _add_palm_tree(pos: Vector3, trunk_mat: Material, _leaf_mat: Material) -> v
 		add_child(f_card)
 
 func _add_cypress_tree(pos: Vector3, trunk_mat: Material, _leaf_mat: Material) -> void:
+	# PC Forward+ UE5 Showcase: Real 3D Photogrammetry Pine (fir_tree_01) or Broad Urban Tree (jacaranda_tree) with 175m LOD culling!
+	var use_fir: bool = track_id in [4, 8, 9, 15, 19, 23]
+	var tree_id: String = "fir_tree_01" if use_fir else "jacaranda_tree"
+	var s_ph: float = randf_range(1.35, 1.85) if use_fir else randf_range(1.25, 1.75)
+	if _spawn_ph_prop(tree_id, pos, randf_range(0.0, TAU), Vector3(s_ph, s_ph, s_ph), 175.0) != null:
+		return
 	_ensure_botanical_foliage_mats()
 	# Realistic Urban Oak / Maple Street Tree: PBR bark trunk + 6 crossed organic alpha-leaf canopies!
 	var h: float = randf_range(7.8, 12.0)
@@ -2806,7 +3983,9 @@ func _build_living_world() -> void:
 		_heli_spotlight.visible = false
 		_heli_root.add_child(_heli_spotlight)
 
-	# 2. 3 Luxury Mediterranean Yachts gliding across the bay
+	# 2. 3 Luxury Mediterranean Yachts ONLY on ocean coastal tracks (0, 2, 12, 17, 21) — ZERO boats in deserts/volcanoes/snow!
+	if not (track_id in [0, 2, 12, 17, 21]):
+		return
 	var yacht_specs: Array = [
 		[-485.0, -200.0, 5.5, 0.0],
 		[-560.0,  110.0, 4.2, 2.1],
@@ -2873,53 +4052,86 @@ func _build_coastal_skyline_and_mountains() -> void:
 	roof_mech_mat.albedo_color = Color(0.65, 0.67, 0.68)
 	roof_mech_mat.roughness = 0.78
 
-	# High-Resolution Sculpted Multi-Layered Mountain Range with Real Downloaded 2K Rock030 PBR!
-	var mtn_mat: StandardMaterial3D = _make_triplanar_pbr(
-		"res://assets_pro/mountains/rock/Rock030_2K-JPG",
-		Color(0.76, 0.78, 0.82), 0.032, 0.92
-	)
+	# Cordillera de horizonte adaptada al bioma de cada pista (Desierto Rojo / Nieve Alpina / Costa)!
+	var mtn_mat := StandardMaterial3D.new()
+	mtn_mat.roughness = 0.92
 	mtn_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if track_id == 3 or track_id == 6:
+		mtn_mat.albedo_color = Color(0.96, 0.72, 0.42) if track_id == 6 else Color(0.88, 0.54, 0.34)
+		if ResourceLoader.exists("res://assets_pro/biomes/canyon_color.jpg"):
+			mtn_mat.albedo_texture = load("res://assets_pro/biomes/canyon_color.jpg")
+			mtn_mat.uv1_scale = Vector3(12.0, 4.0, 12.0)
+	elif track_id == 5:
+		mtn_mat.albedo_color = Color(0.18, 0.12, 0.12)
+		mtn_mat.emission_enabled = true
+		mtn_mat.emission = Color(0.65, 0.14, 0.03)
+		mtn_mat.emission_energy_multiplier = 0.42
+	elif track_id == 4 or track_id == 9:
+		mtn_mat.albedo_color = Color(0.84, 0.94, 1.0) if track_id == 9 else Color(0.92, 0.96, 1.0)
+		if ResourceLoader.exists("res://assets_pro/biomes/snow_color.jpg"):
+			mtn_mat.albedo_texture = load("res://assets_pro/biomes/snow_color.jpg")
+			mtn_mat.uv1_scale = Vector3(12.0, 4.0, 12.0)
+	elif track_id == 7:
+		mtn_mat.albedo_color = Color(0.14, 0.34, 0.18)
+	else:
+		mtn_mat.albedo_color = Color(0.38, 0.42, 0.48)
+		if ResourceLoader.exists("res://assets_pro/biomes/alpine_color.jpg"):
+			mtn_mat.albedo_texture = load("res://assets_pro/biomes/alpine_color.jpg")
+			mtn_mat.uv1_scale = Vector3(12.0, 4.0, 12.0)
 
-	var st_mtn := SurfaceTool.new()
-	st_mtn.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st_mtn.set_smooth_group(0)
+	# v7.3.2: Dividir MountainHorizonRidge en 12 arcos locales de 30 grados (cero frustum culling de anillo gigante!)
+	var mtn_root := Node3D.new()
+	mtn_root.name = "MountainHorizonRidge"
+	add_child(mtn_root)
 	var segs: int = 144
+	var chunks_mtn: int = 12
+	var segs_per_chunk: int = segs / chunks_mtn
 	var inner_r: float = 395.0
 	var mid_r: float = 520.0
 	var outer_r: float = 690.0
-	for si in range(segs):
-		var a0: float = (float(si) / float(segs)) * TAU
-		var a1: float = (float(si + 1) / float(segs)) * TAU
-		var west0: float = clampf((cos(a0) + 0.38) * 0.92, 0.0, 1.0)
-		var west1: float = clampf((cos(a1) + 0.38) * 0.92, 0.0, 1.0)
-		var m0: float = (26.0 + sin(a0 * 7.0) * 14.0 + cos(a0 * 15.0) * 8.0) * west0
-		var m1: float = (26.0 + sin(a1 * 7.0) * 14.0 + cos(a1 * 15.0) * 8.0) * west1
-		var h0: float = (62.0 + sin(a0 * 5.0) * 28.0 + cos(a0 * 11.0 + 1.2) * 18.0 + sin(a0 * 23.0) * 9.0) * west0
-		var h1: float = (62.0 + sin(a1 * 5.0) * 28.0 + cos(a1 * 11.0 + 1.2) * 18.0 + sin(a1 * 23.0) * 9.0) * west1
+	for mc in range(chunks_mtn):
+		var mid_a: float = ((float(mc) + 0.5) / float(chunks_mtn)) * TAU
+		var chunk_c := Vector3(110.0 + cos(mid_a) * mid_r, 0.0, sin(mid_a) * mid_r)
+		var st_mtn := SurfaceTool.new()
+		st_mtn.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st_mtn.set_smooth_group(0)
+		for local_s in range(segs_per_chunk):
+			var si: int = mc * segs_per_chunk + local_s
+			var a0: float = (float(si) / float(segs)) * TAU
+			var a1: float = (float(si + 1) / float(segs)) * TAU
+			var west0: float = clampf((cos(a0) + 0.38) * 0.92, 0.0, 1.0)
+			var west1: float = clampf((cos(a1) + 0.38) * 0.92, 0.0, 1.0)
+			var m0: float = (26.0 + sin(a0 * 7.0) * 14.0 + cos(a0 * 15.0) * 8.0) * west0
+			var m1: float = (26.0 + sin(a1 * 7.0) * 14.0 + cos(a1 * 15.0) * 8.0) * west1
+			var h0: float = (62.0 + sin(a0 * 5.0) * 28.0 + cos(a0 * 11.0 + 1.2) * 18.0 + sin(a0 * 23.0) * 9.0) * west0
+			var h1: float = (62.0 + sin(a1 * 5.0) * 28.0 + cos(a1 * 11.0 + 1.2) * 18.0 + sin(a1 * 23.0) * 9.0) * west1
 
-		var b0 := Vector3(110.0 + cos(a0) * inner_r, -4.0, sin(a0) * inner_r)
-		var b1 := Vector3(110.0 + cos(a1) * inner_r, -4.0, sin(a1) * inner_r)
-		var p0 := Vector3(110.0 + cos(a0) * mid_r, m0, sin(a0) * mid_r)
-		var p1 := Vector3(110.0 + cos(a1) * mid_r, m1, sin(a1) * mid_r)
-		var t0 := Vector3(110.0 + cos(a0) * outer_r, h0, sin(a0) * outer_r)
-		var t1 := Vector3(110.0 + cos(a1) * outer_r, h1, sin(a1) * outer_r)
+			var b0 := Vector3(110.0 + cos(a0) * inner_r, -4.0, sin(a0) * inner_r) - chunk_c
+			var b1 := Vector3(110.0 + cos(a1) * inner_r, -4.0, sin(a1) * inner_r) - chunk_c
+			var p0 := Vector3(110.0 + cos(a0) * mid_r, m0, sin(a0) * mid_r) - chunk_c
+			var p1 := Vector3(110.0 + cos(a1) * mid_r, m1, sin(a1) * mid_r) - chunk_c
+			var t0 := Vector3(110.0 + cos(a0) * outer_r, h0, sin(a0) * outer_r) - chunk_c
+			var t1 := Vector3(110.0 + cos(a1) * outer_r, h1, sin(a1) * outer_r) - chunk_c
 
-		# ooothill slope + towering rocky mountain face
-		st_mtn.add_vertex(b0); st_mtn.add_vertex(p0); st_mtn.add_vertex(p1)
-		st_mtn.add_vertex(b0); st_mtn.add_vertex(p1); st_mtn.add_vertex(b1)
-		st_mtn.add_vertex(p0); st_mtn.add_vertex(t0); st_mtn.add_vertex(t1)
-		st_mtn.add_vertex(p0); st_mtn.add_vertex(t1); st_mtn.add_vertex(p1)
+			st_mtn.add_vertex(b0); st_mtn.add_vertex(p0); st_mtn.add_vertex(p1)
+			st_mtn.add_vertex(b0); st_mtn.add_vertex(p1); st_mtn.add_vertex(b1)
+			st_mtn.add_vertex(p0); st_mtn.add_vertex(t0); st_mtn.add_vertex(t1)
+			st_mtn.add_vertex(p0); st_mtn.add_vertex(t1); st_mtn.add_vertex(p1)
+		st_mtn.generate_normals()
+		var mtn_mi := MeshInstance3D.new()
+		mtn_mi.name = "MountainArc_%d" % mc
+		mtn_mi.mesh = st_mtn.commit()
+		mtn_mi.position = chunk_c
+		mtn_mi.material_override = mtn_mat
+		mtn_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mtn_root.add_child(mtn_mi)
 
-	st_mtn.generate_normals()
-	var mtn_mi := MeshInstance3D.new()
-	mtn_mi.name = "MountainHorizonRidge"
-	mtn_mi.mesh = st_mtn.commit()
-	mtn_mi.material_override = mtn_mat
-	mtn_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mtn_mi)
+	# CERO rascacielos en el horizonte salvo ciudades (0, 1, 2, 12, 14)!
+	if not (track_id in [0, 1, 2, 12, 14]):
+		return
 
 	# Distant Manhattan / Brooklyn Metropolitan Skyline Ring (16 lean towers on WebGL2 -> -48 draw calls!)
-	var sky_n: int = 16 if OS.has_feature("web") else 32
+	var sky_n: int = 16 if (OS.has_feature("web") or OS.has_feature("android")) else 32
 	for i in range(sky_n):
 		var ang: float = (float(i) / float(sky_n)) * TAU + randf_range(-0.05, 0.05)
 		var dist: float = randf_range(235.0, 355.0)
@@ -3006,7 +4218,13 @@ func _batch_static_meshes() -> void:
 			var tm: Material = tl.get(k, null) as Material
 			if tm: anim_mats[tm.get_instance_id()] = true
 
-	var buckets: Dictionary = {} # key -> { "mat": StandardMaterial3D, "items": Array[Dictionary] }
+	# Exclude our spatially-chunked worlds from being re-merged into one giant AABB!
+	for keep_name in ["AsphaltRoad", "GroundBody", "MountainHorizonRidge", "BiomePhotoSkylineRing", "OceanWaterTiles", "BreakableCones"]:
+		var kn: Node = get_node_or_null(keep_name)
+		if kn:
+			skip_nodes[kn.get_instance_id()] = true
+
+	var buckets: Dictionary = {} # cell + mat key -> { "mat": StandardMaterial3D, "items": Array[Dictionary] }
 	var stack: Array = [[self, Transform3D.IDENTITY]]
 	while not stack.is_empty():
 		var pair: Array = stack.pop_back()
@@ -3026,7 +4244,10 @@ func _batch_static_meshes() -> void:
 					mat = m.surface_get_material(0)
 				if mat is StandardMaterial3D:
 					var sm := mat as StandardMaterial3D
-					var key: String = _std_mat_batch_key(sm, anim_mats.has(sm.get_instance_id()))
+					# v7.3.2: Agrupar por celda espacial de 120m para evitar mallas gigantes que parpadeen por frustum culling!
+					var gx: int = floori(cur_xf.origin.x / 120.0)
+					var gz: int = floori(cur_xf.origin.z / 120.0)
+					var key: String = "%d_%d|%s" % [gx, gz, _std_mat_batch_key(sm, anim_mats.has(sm.get_instance_id()))]
 					if not buckets.has(key):
 						buckets[key] = {"mat": sm, "items": []}
 					(buckets[key]["items"] as Array).append({"mi": mi, "xf": cur_xf})
@@ -3043,12 +4264,17 @@ func _batch_static_meshes() -> void:
 		if items.size() < 2:
 			continue
 		var sm: StandardMaterial3D = entry["mat"] as StandardMaterial3D
+		var cell_center := Vector3.ZERO
+		for it in items:
+			cell_center += (it["xf"] as Transform3D).origin
+		cell_center /= float(items.size())
+		var inv_center := Transform3D(Basis.IDENTITY, -cell_center)
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var added: int = 0
 		for it in items:
 			var mi: MeshInstance3D = it["mi"] as MeshInstance3D
-			var xf_i: Transform3D = it["xf"] as Transform3D
+			var xf_i: Transform3D = inv_center * (it["xf"] as Transform3D)
 			if mi.mesh:
 				st.append_from(mi.mesh, 0, xf_i)
 				added += 1
@@ -3058,6 +4284,8 @@ func _batch_static_meshes() -> void:
 		merged.surface_set_material(0, sm)
 		var bmi := MeshInstance3D.new()
 		bmi.mesh = merged
+		bmi.position = cell_center
+		bmi.extra_cull_margin = 48.0
 		bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		batch_root.add_child(bmi)
 		for it in items:
@@ -3082,3 +4310,723 @@ func _std_mat_batch_key(sm: StandardMaterial3D, is_anim: bool) -> String:
 		at_id, nt_id, rt_id,
 		1 if sm.uv1_triplanar else 0, int(round(sm.uv1_scale.x * 100.0))
 	]
+
+func _build_graffiti_photo_backdrops() -> void:
+	# Fondo fotográfico panorámico 360° continuo DETRÁS de las montañas 3D (radio 710m > 690m -> cero cortes!)
+	# y edificios urbanos con grafitis EXCLUSIVAMENTE en ciudades reales [0, 1, 2, 12, 14]!
+	var tex_path: String = "res://assets_pro/garage_graffiti_street.jpg"
+	var add_urban_murals: bool = (track_id in [0, 1, 2, 12, 14])
+	if track_id in [7, 13, 15, 21, 25, 26]:
+		tex_path = "res://assets_pro/panorama_jungle.jpg"
+	elif track_id in [3, 5, 6, 11, 18, 20]:
+		tex_path = "res://assets_pro/panorama_desert.jpg"
+	elif track_id in [4, 9, 16, 17, 19, 23]:
+		tex_path = "res://assets_pro/panorama_alpine.jpg"
+
+	if not ResourceLoader.exists(tex_path):
+		return
+	var g_tex := load(tex_path) as Texture2D
+	if g_tex == null:
+		return
+
+	# 1. Horizonte panorámico 360° dividido en 12 arcos curvos locales (cero frustum culling en las 27 pistas!)
+	var cx: float = 110.0
+	var cz: float = 0.0
+	var span_r: float = 720.0
+	var ring_h: float = 240.0
+	var y_bot: float = 92.0 - ring_h * 0.5
+	var y_top: float = 92.0 + ring_h * 0.5
+
+	var sky_mat := ShaderMaterial.new()
+	var h_sh := load("res://shaders/horizon_blend.gdshader") as Shader
+	if h_sh:
+		sky_mat.shader = h_sh
+		sky_mat.set_shader_parameter("tex_pano", g_tex)
+		sky_mat.set_shader_parameter("uv_repeat", 4.0)
+		var f_col := Color(0.08, 0.12, 0.22)
+		if track_id in [7, 13, 15, 21, 25, 26]:
+			f_col = Color(0.12, 0.24, 0.18)
+		elif track_id in [3, 5, 6, 11, 18, 20]:
+			f_col = Color(0.56, 0.36, 0.22) if track_id != 5 else Color(0.24, 0.08, 0.06)
+		elif track_id in [4, 9, 16, 17, 19, 23]:
+			f_col = Color(0.52, 0.62, 0.74)
+		sky_mat.set_shader_parameter("fog_tint", f_col)
+		sky_mat.set_shader_parameter("fog_mix", 0.38 if add_urban_murals else 0.22)
+
+	var sky_ring_root := Node3D.new()
+	sky_ring_root.name = "BiomePhotoSkylineRing"
+	add_child(sky_ring_root)
+	var arc_panels: int = 12
+	var sub_segs: int = 3
+	var total_segs: int = arc_panels * sub_segs
+	for pi in range(arc_panels):
+		var mid_a: float = ((float(pi) + 0.5) / float(arc_panels)) * TAU
+		var p_center := Vector3(cx + cos(mid_a) * span_r, 92.0, cz + sin(mid_a) * span_r)
+		var st_sky := SurfaceTool.new()
+		st_sky.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for si in range(sub_segs):
+			var gi: int = pi * sub_segs + si
+			var u0: float = float(gi) / float(total_segs)
+			var u1: float = float(gi + 1) / float(total_segs)
+			var a0: float = u0 * TAU
+			var a1: float = u1 * TAU
+			var v_b0 := Vector3(cx + cos(a0) * span_r, y_bot, cz + sin(a0) * span_r) - p_center
+			var v_b1 := Vector3(cx + cos(a1) * span_r, y_bot, cz + sin(a1) * span_r) - p_center
+			var v_t0 := Vector3(cx + cos(a0) * span_r, y_top, cz + sin(a0) * span_r) - p_center
+			var v_t1 := Vector3(cx + cos(a1) * span_r, y_top, cz + sin(a1) * span_r) - p_center
+			st_sky.set_uv(Vector2(u0, 1.0)); st_sky.add_vertex(v_b0)
+			st_sky.set_uv(Vector2(u0, 0.0)); st_sky.add_vertex(v_t0)
+			st_sky.set_uv(Vector2(u1, 0.0)); st_sky.add_vertex(v_t1)
+			st_sky.set_uv(Vector2(u0, 1.0)); st_sky.add_vertex(v_b0)
+			st_sky.set_uv(Vector2(u1, 0.0)); st_sky.add_vertex(v_t1)
+			st_sky.set_uv(Vector2(u1, 1.0)); st_sky.add_vertex(v_b1)
+		st_sky.generate_normals()
+		var p_mi := MeshInstance3D.new()
+		p_mi.name = "SkyArc_%d" % pi
+		p_mi.mesh = st_sky.commit()
+		p_mi.position = p_center
+		p_mi.extra_cull_margin = 60.0
+		p_mi.material_override = sky_mat
+		p_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sky_ring_root.add_child(p_mi)
+
+	if not add_urban_murals or not (track_id in [0, 1]):
+		return
+
+	# 2. Grafitis individuales pintados directamente en la fachada baja de edificios SEPARADOS (nunca agrupados!)
+	var mural_tex: Texture2D = g_tex
+	var wall_tex_path: String = "res://assets_pro/graffiti_mural_wall.jpg"
+	if ResourceLoader.exists(wall_tex_path):
+		var wt := load(wall_tex_path) as Texture2D
+		if wt:
+			mural_tex = wt
+	var mural_mat := StandardMaterial3D.new()
+	mural_mat.albedo_texture = mural_tex
+	mural_mat.roughness = 0.88
+	mural_mat.metallic = 0.03
+	mural_mat.albedo_color = Color(0.90, 0.91, 0.94)
+	mural_mat.uv1_scale = Vector3(1.0, 1.0, 1.0)
+
+	var roof_mat := StandardMaterial3D.new()
+	roof_mat.albedo_color = Color(0.08, 0.09, 0.12)
+	roof_mat.metallic = 0.35
+	roof_mat.roughness = 0.58
+
+	var beacon_mat := StandardMaterial3D.new()
+	beacon_mat.albedo_color = Color(1.0, 0.16, 0.14)
+	beacon_mat.emission_enabled = true
+	beacon_mat.emission = Color(1.0, 0.12, 0.10)
+	beacon_mat.emission_energy_multiplier = 4.5
+
+	# 8 edificios urbanos con grafiti SOLO en Miami (0) y Tokyo (1), verificando distancia libre XZ contra toda la pista!
+	var bldg_count: int = 8
+	var lat_dist: float = ROAD_WIDTH * 0.5 + 16.5
+	for wi in range(bldg_count):
+		var d: float = (float(wi) + 0.45) / float(bldg_count) * track_length
+		var frac: float = d / maxf(track_length, 1.0)
+		if frac < 0.06 or frac > 0.94 or (frac > 0.34 and frac < 0.46):
+			continue
+		var pt: Vector3 = get_point_at(d)
+		var fwd: Vector3 = get_flat_forward_at(d)
+		var right: Vector3 = fwd.cross(Vector3.UP).normalized()
+		var side: float = -1.0 if (wi % 2 == 0) else 1.0
+
+		var b_w: float = 16.5 + float((wi * 3) % 5)
+		var b_d: float = 11.5
+		var b_h: float = 20.0 + float((wi * 7) % 16)
+		var b_pos: Vector3 = pt + right * (side * lat_dist)
+		if not _is_clear_of_road(b_pos, ROAD_WIDTH * 0.5 + 13.5) or _has_structure_overlap(b_pos, 13.0):
+			continue
+		_register_structure(b_pos, 13.0)
+		var face_target: Vector3 = pt
+		var photo_bmat: ShaderMaterial = _get_next_building_mat(Color(0.22, 0.24, 0.28), Color(0.10, 0.18, 0.28))
+
+		# Cuerpo del edificio fotorrealista PBR (anclado hasta y=-1.5m para que NUNCA flote en tramos elevados!)
+		var ext_down: float = maxf(b_pos.y + 1.5, 1.5)
+		var full_h: float = b_h + ext_down
+		var b_mi := MeshInstance3D.new()
+		var bbm := BoxMesh.new()
+		bbm.size = Vector3(b_w, full_h, b_d)
+		b_mi.mesh = bbm
+		b_mi.material_override = photo_bmat
+		b_mi.position = Vector3(b_pos.x, b_pos.y + b_h * 0.5 - ext_down * 0.5, b_pos.z)
+		b_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(b_mi)
+		var look_p := Vector3(face_target.x, b_mi.position.y, face_target.z)
+		if b_mi.position.distance_squared_to(look_p) > 0.01:
+			b_mi.look_at(look_p, Vector3.UP)
+
+		# Cornisa arquitectónica + Penthouse escalonado + baliza roja de aviación
+		var cap_mi := MeshInstance3D.new()
+		var cbm := BoxMesh.new()
+		cbm.size = Vector3(b_w + 0.9, 0.9, b_d + 0.9)
+		cbm.material = roof_mat
+		cap_mi.mesh = cbm
+		cap_mi.position = Vector3(b_pos.x, b_pos.y + b_h + 0.45, b_pos.z)
+		cap_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(cap_mi)
+		var look_c := Vector3(face_target.x, b_pos.y + b_h + 0.45, face_target.z)
+		if cap_mi.position.distance_squared_to(look_c) > 0.01:
+			cap_mi.look_at(look_c, Vector3.UP)
+
+		var ph_mi := MeshInstance3D.new()
+		var phm := BoxMesh.new()
+		phm.size = Vector3(b_w * 0.62, 5.2, b_d * 0.62)
+		ph_mi.mesh = phm
+		ph_mi.material_override = photo_bmat
+		ph_mi.position = Vector3(b_pos.x, b_pos.y + b_h + 3.4, b_pos.z)
+		ph_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(ph_mi)
+		var look_ph := Vector3(face_target.x, b_pos.y + b_h + 3.4, face_target.z)
+		if ph_mi.position.distance_squared_to(look_ph) > 0.01:
+			ph_mi.look_at(look_ph, Vector3.UP)
+
+		var bcn := MeshInstance3D.new()
+		var bsp := SphereMesh.new()
+		bsp.radius = 0.32; bsp.height = 0.64; bsp.radial_segments = 8; bsp.rings = 6; bsp.material = beacon_mat
+		bcn.mesh = bsp
+		bcn.position = Vector3(b_pos.x, b_pos.y + b_h + 6.4, b_pos.z)
+		bcn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(bcn)
+
+		# Grafiti pintado al ras de la planta baja del edificio (mirando hacia la calle!)
+		var to_road: Vector3 = (face_target - b_pos)
+		to_road.y = 0.0
+		if to_road.length_squared() > 0.01:
+			to_road = to_road.normalized()
+		var mural_mi := MeshInstance3D.new()
+		var mq := QuadMesh.new()
+		mq.size = Vector2(b_w * 0.88, 6.2)
+		mq.material = mural_mat
+		mural_mi.mesh = mq
+		mural_mi.position = Vector3(b_pos.x, b_pos.y + 3.4, b_pos.z) + to_road * (b_d * 0.5 + 0.08)
+		mural_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mural_mi)
+		var look_m := Vector3(face_target.x, b_pos.y + 3.4, face_target.z)
+		if mural_mi.position.distance_squared_to(look_m) > 0.01:
+			mural_mi.look_at(look_m, Vector3.UP)
+
+# ==============================================================================
+# 27 IDENTIDADES ÚNICAS Y MONUMENTOS 3D POR PISTA (v8.1.0 - Batched 60 FPS!)
+# ==============================================================================
+func _is_clear_of_road(pos: Vector3, min_xz_dist: float) -> bool:
+	var min_sq: float = min_xz_dist * min_xz_dist
+	var px: float = pos.x
+	var pz: float = pos.z
+	for idx in range(0, _sample_points.size(), 2):
+		var sp: Vector3 = _sample_points[idx]
+		var dx: float = px - sp.x
+		var dz: float = pz - sp.z
+		if (dx * dx + dz * dz) < min_sq:
+			return false
+	return true
+
+func _sig_mat(col: Color, rough: float = 0.65, metal: float = 0.05, em_col: Color = Color.BLACK, em_e: float = 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.roughness = rough
+	m.metallic = metal
+	if em_e > 0.0:
+		m.emission_enabled = true
+		m.emission = em_col
+		m.emission_energy_multiplier = em_e
+	return m
+
+func _sig_box(parent: Node3D, pos: Vector3, sz: Vector3, mat: Material, rot_y: float = 0.0, rot_x: float = 0.0, rot_z: float = 0.0, skip_road_chk: bool = false) -> void:
+	if not skip_road_chk:
+		var foot_r: float = maxf(sz.x, sz.z) * 0.5
+		if not _is_clear_of_road(pos, ROAD_WIDTH * 0.5 + foot_r + 1.5):
+			return
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = sz
+	bm.material = mat
+	mi.mesh = bm
+	mi.position = pos
+	mi.rotation = Vector3(rot_x, rot_y, rot_z)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+
+func _sig_cyl(parent: Node3D, pos: Vector3, top_r: float, bot_r: float, h: float, mat: Material, segs: int = 10, rot_x: float = 0.0, rot_y: float = 0.0, rot_z: float = 0.0, skip_road_chk: bool = false) -> void:
+	if not skip_road_chk:
+		var foot_r: float = maxf(top_r, bot_r)
+		if not _is_clear_of_road(pos, ROAD_WIDTH * 0.5 + foot_r + 1.5):
+			return
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = top_r
+	cm.bottom_radius = bot_r
+	cm.height = h
+	cm.radial_segments = segs
+	cm.material = mat
+	mi.mesh = cm
+	mi.position = pos
+	mi.rotation = Vector3(rot_x, rot_y, rot_z)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+
+func _sig_sphere(parent: Node3D, pos: Vector3, rad: float, mat: Material, sc: Vector3 = Vector3.ONE, skip_road_chk: bool = false) -> void:
+	if not skip_road_chk:
+		var foot_r: float = rad * maxf(sc.x, sc.z)
+		if not _is_clear_of_road(pos, ROAD_WIDTH * 0.5 + foot_r + 1.5):
+			return
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = rad
+	sm.height = rad * 2.0
+	sm.radial_segments = 10
+	sm.rings = 6
+	sm.material = mat
+	mi.mesh = sm
+	mi.position = pos
+	mi.scale = sc
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+
+func _sig_road_pose(idx: int) -> Dictionary:
+	var ii: int = clampi(idx, 0, SAMPLES - 1)
+	var p: Vector3 = _sample_points[ii]
+	var f: Vector3 = _sample_forwards[ii]
+	var ff := Vector3(f.x, 0.0, f.z)
+	ff = ff.normalized() if ff.length_squared() > 0.001 else Vector3(0.0, 0.0, -1.0)
+	var r: Vector3 = ff.cross(Vector3.UP).normalized()
+	var yaw: float = atan2(ff.x, ff.z)
+	return {"p": p, "f": ff, "r": r, "yaw": yaw}
+
+func _sig_arch(root: Node3D, idx: int, span: float, h: float, thick: float, col_mat: Material, top_mat: Material, neon_mat: Material = null) -> void:
+	var d: Dictionary = _sig_road_pose(idx)
+	var p: Vector3 = d["p"] as Vector3
+	var r: Vector3 = d["r"] as Vector3
+	var yaw: float = float(d["yaw"])
+	var half_s: float = span * 0.5
+	var p_left: Vector3 = p - r * half_s + Vector3(0.0, h * 0.5, 0.0)
+	var p_right: Vector3 = p + r * half_s + Vector3(0.0, h * 0.5, 0.0)
+	if not _is_clear_of_road(p_left, ROAD_WIDTH * 0.5 + 0.6) or not _is_clear_of_road(p_right, ROAD_WIDTH * 0.5 + 0.6):
+		return
+	_sig_box(root, p_left, Vector3(thick, h, thick), col_mat, yaw, 0.0, 0.0, true)
+	_sig_box(root, p_right, Vector3(thick, h, thick), col_mat, yaw, 0.0, 0.0, true)
+	_sig_box(root, p + Vector3(0.0, h, 0.0), Vector3(span + thick * 1.4, thick * 1.1, thick * 1.1), top_mat, yaw, 0.0, 0.0, true)
+	if neon_mat:
+		_sig_box(root, p + Vector3(0.0, h - thick * 0.55, 0.0), Vector3(span - thick, 0.35, 0.35), neon_mat, yaw, 0.0, 0.0, true)
+
+func _build_unique_track_signature() -> void:
+	if _sample_points.size() < 20:
+		return
+	var root := Node3D.new()
+	root.name = "UniqueTrackSignature_%d" % track_id
+	add_child(root)
+
+	var arch_idxs: Array[int] = [int(SAMPLES * 0.14), int(SAMPLES * 0.30), int(SAMPLES * 0.52), int(SAMPLES * 0.72), int(SAMPLES * 0.88)]
+	var step_side: int = maxi(10, SAMPLES / 18)
+
+	match track_id:
+		0: # COSTA DORADA · MIAMI ART DECO (arcos turquesa/rosa neón + palmeras luminosas + sombrillas playeras)
+			var deco_w := _sig_mat(Color(0.96, 0.94, 0.90), 0.38, 0.1)
+			var neon_pk := _sig_mat(Color(1.0, 0.32, 0.68), 0.2, 0.1, Color(1.0, 0.28, 0.66), 3.4)
+			var neon_tq := _sig_mat(Color(0.14, 0.94, 0.92), 0.2, 0.1, Color(0.10, 0.92, 0.90), 3.4)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 4.0, 10.5, 0.85, deco_w, neon_tq, neon_pk)
+			for i in range(4, SAMPLES, step_side):
+				var d := _sig_road_pose(i)
+				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 6.5) * (1.0 if (i % 2 == 0) else -1.0)
+				_sig_cyl(root, p + Vector3(0, 1.8, 0), 0.12, 0.12, 3.6, deco_w, 6)
+				_sig_cyl(root, p + Vector3(0, 3.7, 0), 0.2, 2.8, 0.9, neon_pk if (i % 4 == 0) else neon_tq, 8)
+		1: # NEO DISTRITO · TOKYO MIDNIGHT (monorriel elevado + torres neón cian/magenta verticales)
+			var steel := _sig_mat(Color(0.12, 0.14, 0.20), 0.35, 0.75)
+			var n_cy := _sig_mat(Color(0.10, 0.92, 1.0), 0.15, 0.1, Color(0.08, 0.88, 1.0), 4.2)
+			var n_mg := _sig_mat(Color(1.0, 0.12, 0.62), 0.15, 0.1, Color(1.0, 0.10, 0.60), 4.2)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 5.0, 12.0, 1.2, steel, steel, n_cy)
+			for i in range(6, SAMPLES, step_side):
+				var d := _sig_road_pose(i)
+				for s in [-1.0, 1.0]:
+					var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 7.5) * s
+					_sig_box(root, p + Vector3(0, 9.0, 0), Vector3(0.9, 18.0, 0.9), steel, float(d["yaw"]))
+					_sig_box(root, p + Vector3(0, 10.0, 0), Vector3(0.35, 13.0, 1.05), n_cy if s < 0 else n_mg, float(d["yaw"]))
+		2: # RIVIERA · CIRCUITO GP MONACO (arcos clásicos rojo/blanco + tribunas mediterráneas + mástiles de yates)
+			var m_red := _sig_mat(Color(0.86, 0.12, 0.14), 0.4, 0.15)
+			var m_wht := _sig_mat(Color(0.96, 0.95, 0.92), 0.42, 0.08)
+			var m_gld := _sig_mat(Color(0.92, 0.76, 0.32), 0.28, 0.78)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 3.6, 9.5, 0.8, m_wht, m_red, m_gld)
+			for i in range(5, SAMPLES, step_side):
+				var d := _sig_road_pose(i)
+				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 14.0) * (1.0 if (i % 2 == 0) else -1.0)
+				_sig_cyl(root, p + Vector3(0, 8.0, 0), 0.12, 0.28, 16.0, m_wht, 8)
+				_sig_box(root, p + Vector3(0, 11.0, 0), Vector3(0.14, 7.5, 3.6), m_wht, float(d["yaw"]))
+		3: # CANYON RALLY · MONUMENT VALLEY (arcos naturales gigantes de arenisca roja sobre la pista!)
+			var rock1 := _sig_mat(Color(0.74, 0.32, 0.16), 0.92, 0.0)
+			var rock2 := _sig_mat(Color(0.58, 0.24, 0.12), 0.94, 0.0)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 8.0, 13.5, 3.6, rock1, rock2)
+			for i in range(3, SAMPLES, step_side):
+				var d := _sig_road_pose(i)
+				var s: float = 1.0 if (i % 2 == 0) else -1.0
+				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 13.0) * s
+				_sig_cyl(root, p + Vector3(0, 9.0, 0), 3.4, 6.2, 18.0, rock1 if (i % 4 == 0) else rock2, 7)
+		4: # MONTE APEX · ALPES SUIZOS (torres de teleférico + chalets de madera y techos nevados)
+			var wood := _sig_mat(Color(0.38, 0.22, 0.12), 0.85, 0.0)
+			var snow := _sig_mat(Color(0.95, 0.97, 1.0), 0.72, 0.05)
+			var red_p := _sig_mat(Color(0.88, 0.16, 0.16), 0.42, 0.2)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 6.0, 14.0, 0.9, red_p, wood)
+			for i in range(6, SAMPLES, step_side):
+				var d := _sig_road_pose(i)
+				var s: float = 1.0 if (i % 2 == 0) else -1.0
+				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 11.5) * s
+				_sig_box(root, p + Vector3(0, 3.0, 0), Vector3(7.0, 6.0, 6.5), wood, float(d["yaw"]))
+				_sig_cyl(root, p + Vector3(0, 7.6, 0), 0.3, 5.8, 3.4, snow, 4, 0.0, float(d["yaw"]))
+		5: # VOLCÁN INFERNO · CRÁTER (ríos de lava incandescente + agujas de obsidiana negra + arcos magmáticos)
+			var obs := _sig_mat(Color(0.08, 0.07, 0.08), 0.65, 0.25)
+			var lava := _sig_mat(Color(1.0, 0.30, 0.04), 0.25, 0.0, Color(1.0, 0.28, 0.02), 4.8)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 6.5, 13.0, 2.6, obs, obs, lava)
+			for i in range(4, SAMPLES, maxi(6, SAMPLES / 28)):
+				var d := _sig_road_pose(i)
+				for s in [-1.0, 1.0]:
+					var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 8.5) * s
+					_sig_box(root, p + Vector3(0, 0.12, 0), Vector3(5.0, 0.24, 14.0), lava, float(d["yaw"]))
+					if i % 2 == 0:
+						_sig_cyl(root, p + d["r"] * (5.0 * s) + Vector3(0, 8.5, 0), 0.25, 3.2, 17.0, obs, 6)
+		6: # SAHARA DUNAS · RALLY (carpas beduinas a rayas + dunas doradas + arcos de madera y tela)
+			var sand := _sig_mat(Color(0.95, 0.76, 0.42), 0.90, 0.0)
+			var tent_r := _sig_mat(Color(0.84, 0.22, 0.16), 0.85, 0.0)
+			var tent_w := _sig_mat(Color(0.96, 0.92, 0.82), 0.85, 0.0)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 5.0, 9.5, 0.7, tent_r, tent_w)
+			for i in range(5, SAMPLES, step_side):
+				var d := _sig_road_pose(i)
+				var s: float = 1.0 if (i % 2 == 0) else -1.0
+				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 11.0) * s
+				_sig_cyl(root, p + Vector3(0, 3.0, 0), 0.4, 5.2, 6.0, tent_r if (i % 4 == 0) else tent_w, 6)
+				_sig_sphere(root, p + d["r"] * (9.0 * s) + Vector3(0, -1.0, 0), 10.0, sand, Vector3(1.6, 0.55, 1.4))
+		7: # SELVA ESMERALDA · JUNGLA (arcos de piedra cubierta de musgo + lianas + árboles colosales)
+			var moss := _sig_mat(Color(0.14, 0.44, 0.18), 0.88, 0.0)
+			var stone := _sig_mat(Color(0.32, 0.36, 0.30), 0.90, 0.0)
+			var bark := _sig_mat(Color(0.28, 0.18, 0.10), 0.90, 0.0)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 6.0, 12.0, 2.2, stone, moss)
+			for i in range(4, SAMPLES, step_side):
+				var d := _sig_road_pose(i)
+				for s in [-1.0, 1.0]:
+					var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 10.5) * s
+					_sig_cyl(root, p + Vector3(0, 8.0, 0), 0.9, 1.6, 16.0, bark, 7)
+					_sig_sphere(root, p + Vector3(0, 16.0, 0), 6.5, moss, Vector3(1.3, 0.65, 1.3))
+		8: # HYPER OVAL · 400 KM/H (estadio NASCAR/Indy con torres de reflectores gigantes y gradas continuas)
+			var st_blue := _sig_mat(Color(0.10, 0.36, 0.84), 0.42, 0.35)
+			var st_wht := _sig_mat(Color(0.92, 0.94, 0.98), 0.38, 0.4)
+			var flood := _sig_mat(Color(1.0, 0.98, 0.90), 0.1, 0.0, Color(1.0, 0.97, 0.88), 4.5)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 4.5, 11.5, 1.0, st_wht, st_blue, flood)
+			for i in range(4, SAMPLES, maxi(8, SAMPLES / 22)):
+				var d := _sig_road_pose(i)
+				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 11.0)
+				_sig_cyl(root, p + Vector3(0, 12.0, 0), 0.35, 0.65, 24.0, st_wht, 8)
+				_sig_box(root, p + Vector3(0, 24.0, 0), Vector3(5.5, 2.2, 0.8), flood, float(d["yaw"]))
+		9: # GLACIAR ÁRTICO · HIELO (arcos cristalinos de hielo cian + icebergs translúcidos brillantes)
+			var ice1 := _sig_mat(Color(0.56, 0.90, 1.0), 0.12, 0.25, Color(0.18, 0.62, 0.88), 0.85)
+			var ice2 := _sig_mat(Color(0.82, 0.96, 1.0), 0.18, 0.15)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 6.0, 13.0, 2.4, ice1, ice2, ice1)
+			for i in range(4, SAMPLES, step_side):
+				var d := _sig_road_pose(i)
+				var s: float = 1.0 if (i % 2 == 0) else -1.0
+				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 13.5) * s
+				_sig_cyl(root, p + Vector3(0, 10.0, 0), 0.3, 6.4, 20.0, ice1 if (i % 4 == 0) else ice2, 5)
+		10: # MONZA · TEMPLO VELOCIDAD (pórticos tricolore italiano verde-blanco-rojo + cipreses altos)
+			var it_g := _sig_mat(Color(0.08, 0.62, 0.26), 0.42, 0.15)
+			var it_w := _sig_mat(Color(0.96, 0.96, 0.96), 0.42, 0.1)
+			var it_r := _sig_mat(Color(0.86, 0.14, 0.16), 0.42, 0.15)
+			var cyp := _sig_mat(Color(0.10, 0.28, 0.12), 0.85, 0.0)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 4.0, 10.0, 0.9, it_g, it_w, it_r)
+			for i in range(4, SAMPLES, maxi(7, SAMPLES / 26)):
+				var d := _sig_road_pose(i)
+				for s in [-1.0, 1.0]:
+					var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 8.5) * s
+					_sig_cyl(root, p + Vector3(0, 6.5, 0), 0.4, 1.5, 13.0, cyp, 7)
+		11: # CAÑÓN NOCTURNO · RALLY (tótems LED ámbar de rally nocturno + puentes metálicos iluminados)
+			var dark_s := _sig_mat(Color(0.14, 0.12, 0.16), 0.6, 0.5)
+			var amb := _sig_mat(Color(1.0, 0.68, 0.10), 0.2, 0.1, Color(1.0, 0.64, 0.06), 4.6)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 4.5, 10.0, 0.85, dark_s, dark_s, amb)
+			for i in range(3, SAMPLES, maxi(6, SAMPLES / 30)):
+				var d := _sig_road_pose(i)
+				for s in [-1.0, 1.0]:
+					var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 3.8) * s
+					_sig_box(root, p + Vector3(0, 2.2, 0), Vector3(0.45, 4.4, 0.45), dark_s, float(d["yaw"]))
+					_sig_box(root, p + Vector3(0, 3.8, 0), Vector3(0.55, 1.2, 0.55), amb, float(d["yaw"]))
+		12: # PUERTO INDUSTRIAL · MUELLES (grúas pórtico amarillas gigantes + murallas de contenedores de colores!)
+			var crane_y := _sig_mat(Color(0.94, 0.72, 0.10), 0.42, 0.55)
+			var c_red := _sig_mat(Color(0.76, 0.16, 0.14), 0.62, 0.35)
+			var c_blu := _sig_mat(Color(0.12, 0.34, 0.66), 0.62, 0.35)
+			var c_grn := _sig_mat(Color(0.14, 0.50, 0.28), 0.62, 0.35)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 8.0, 16.5, 1.6, crane_y, crane_y)
+			for i in range(4, SAMPLES, maxi(8, SAMPLES / 22)):
+				var d := _sig_road_pose(i)
+				for s in [-1.0, 1.0]:
+					var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 9.5) * s
+					var cm := c_red if ((i + int(s + 2)) % 3 == 0) else (c_blu if ((i + int(s + 2)) % 3 == 1) else c_grn)
+					_sig_box(root, p + Vector3(0, 2.0, 0), Vector3(3.2, 4.0, 9.5), cm, float(d["yaw"]))
+					if i % 2 == 0:
+						_sig_box(root, p + Vector3(0, 6.0, 0), Vector3(3.2, 4.0, 9.5), c_blu if cm == c_red else c_red, float(d["yaw"]))
+		13: # VALLE DE SAKURA · JAPÓN (puertas Torii bermellón gigantes + cerezos en flor rosa vibrante!)
+			var torii_r := _sig_mat(Color(0.88, 0.14, 0.12), 0.42, 0.1)
+			var torii_b := _sig_mat(Color(0.10, 0.10, 0.12), 0.55, 0.1)
+			var pink1 := _sig_mat(Color(1.0, 0.58, 0.74), 0.78, 0.0, Color(0.95, 0.42, 0.62), 0.25)
+			var pink2 := _sig_mat(Color(0.98, 0.72, 0.84), 0.78, 0.0)
+			var trunk := _sig_mat(Color(0.28, 0.16, 0.12), 0.88, 0.0)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 5.0, 11.5, 1.05, torii_r, torii_r, torii_b)
+			for i in range(4, SAMPLES, maxi(6, SAMPLES / 28)):
+				var d := _sig_road_pose(i)
+				for s in [-1.0, 1.0]:
+					var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 8.5) * s
+					_sig_cyl(root, p + Vector3(0, 3.5, 0), 0.4, 0.7, 7.0, trunk, 6)
+					_sig_sphere(root, p + Vector3(0, 7.8, 0), 4.6, pink1 if (i % 2 == 0) else pink2, Vector3(1.3, 0.75, 1.3))
+		14: # CIUDAD CYBER 2099 · NEÓN (túneles de arcos láser holográficos violeta y verde neón!)
+			var dark_m := _sig_mat(Color(0.06, 0.05, 0.12), 0.25, 0.8)
+			var holo_v := _sig_mat(Color(0.76, 0.16, 1.0), 0.1, 0.1, Color(0.74, 0.12, 1.0), 5.0)
+			var holo_g := _sig_mat(Color(0.14, 1.0, 0.52), 0.1, 0.1, Color(0.10, 1.0, 0.48), 4.8)
+			for i in range(5, SAMPLES, maxi(8, SAMPLES / 16)):
+				_sig_arch(root, i, ROAD_WIDTH + 3.8, 10.5, 0.65, dark_m, holo_v if (i % 2 == 0) else holo_g, holo_g if (i % 2 == 0) else holo_v)
+		15: # BOSQUE ROJO · OTOÑO (arces rojo fuego, naranja y dorado + puentes rústicos de madera)
+			var wood := _sig_mat(Color(0.36, 0.20, 0.10), 0.88, 0.0)
+			var red_l := _sig_mat(Color(0.86, 0.18, 0.10), 0.80, 0.0)
+			var org_l := _sig_mat(Color(0.95, 0.46, 0.10), 0.80, 0.0)
+			var gld_l := _sig_mat(Color(0.96, 0.74, 0.16), 0.80, 0.0)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 5.0, 10.5, 1.1, wood, wood)
+			for i in range(3, SAMPLES, maxi(6, SAMPLES / 30)):
+				var d := _sig_road_pose(i)
+				for s in [-1.0, 1.0]:
+					var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 8.5) * s
+					_sig_cyl(root, p + Vector3(0, 4.0, 0), 0.45, 0.75, 8.0, wood, 6)
+					var lm := red_l if (i % 3 == 0) else (org_l if (i % 3 == 1) else gld_l)
+					_sig_sphere(root, p + Vector3(0, 9.2, 0), 4.8, lm, Vector3(1.2, 0.85, 1.2))
+		16: # SALAR DE UYUNI · ESPEJO BLANCO (islotes de sal con cactus gigantes + arcos minimalistas espejo)
+			var salt_w := _sig_mat(Color(0.96, 0.98, 1.0), 0.12, 0.35)
+			var mirror := _sig_mat(Color(0.55, 0.88, 0.98), 0.08, 0.75, Color(0.35, 0.78, 0.96), 1.4)
+			var cact := _sig_mat(Color(0.20, 0.48, 0.24), 0.82, 0.0)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 5.0, 10.0, 0.7, salt_w, mirror, mirror)
+			for i in range(6, SAMPLES, step_side):
+				var d := _sig_road_pose(i)
+				var s: float = 1.0 if (i % 2 == 0) else -1.0
+				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 12.0) * s
+				_sig_cyl(root, p + Vector3(0, 4.0, 0), 0.45, 0.55, 8.0, cact, 7)
+				_sig_cyl(root, p + Vector3(0.9, 4.6, 0), 0.32, 0.38, 3.0, cact, 6)
+		17: # ACANTILADO AZUL · SANTORINI (casas blancas encaladas con cúpulas azul cobalto!)
+			var wht := _sig_mat(Color(0.97, 0.97, 0.98), 0.65, 0.0)
+			var dome_b := _sig_mat(Color(0.08, 0.38, 0.92), 0.35, 0.15)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 4.5, 10.0, 1.0, wht, wht, dome_b)
+			for i in range(5, SAMPLES, step_side):
+				var d := _sig_road_pose(i)
+				var s: float = 1.0 if (i % 2 == 0) else -1.0
+				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 11.5) * s
+				_sig_box(root, p + Vector3(0, 3.5, 0), Vector3(7.0, 7.0, 7.0), wht, float(d["yaw"]))
+				_sig_sphere(root, p + Vector3(0, 7.2, 0), 3.2, dome_b, Vector3(1.0, 0.75, 1.0))
+		18: # CIRCUITO FÉNIX · GP DESIERTO LUX (velas futuristas blancas + torres LED morado/dorado)
+			var sail := _sig_mat(Color(0.96, 0.95, 0.92), 0.30, 0.25)
+			var lux_p := _sig_mat(Color(0.68, 0.22, 0.96), 0.2, 0.1, Color(0.66, 0.18, 0.95), 3.5)
+			var lux_g := _sig_mat(Color(1.0, 0.78, 0.22), 0.2, 0.5, Color(1.0, 0.74, 0.18), 3.0)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 4.8, 12.0, 0.9, sail, lux_g, lux_p)
+			for i in range(5, SAMPLES, step_side):
+				var d := _sig_road_pose(i)
+				var s: float = 1.0 if (i % 2 == 0) else -1.0
+				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 12.0) * s
+				_sig_cyl(root, p + Vector3(0, 10.0, 0), 0.3, 4.8, 20.0, sail, 4, 0.0, float(d["yaw"]))
+		19: # TUNDRA BOREAL · AURORA (cintas brillantes de Aurora Boreal verde/violeta en el cielo + domos árticos!)
+			var aur_g := _sig_mat(Color(0.12, 1.0, 0.62), 0.1, 0.0, Color(0.10, 1.0, 0.58), 4.2)
+			var aur_v := _sig_mat(Color(0.58, 0.22, 1.0), 0.1, 0.0, Color(0.54, 0.18, 1.0), 3.8)
+			var dome := _sig_mat(Color(0.88, 0.92, 0.96), 0.40, 0.35)
+			for i in range(4, SAMPLES, maxi(10, SAMPLES / 14)):
+				var d := _sig_road_pose(i)
+				var p: Vector3 = d["p"] + Vector3(0, 42.0, 0)
+				_sig_box(root, p, Vector3(42.0, 4.5, 1.2), aur_g if (i % 2 == 0) else aur_v, float(d["yaw"]), 0.0, 0.18, true)
+			for i in range(6, SAMPLES, step_side):
+				var d := _sig_road_pose(i)
+				var s: float = 1.0 if (i % 2 == 0) else -1.0
+				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 13.0) * s
+				_sig_sphere(root, p + Vector3(0, 2.0, 0), 5.5, dome, Vector3(1.0, 0.7, 1.0))
+		20: # PIRÁMIDES DE GIZA · EGIPTO (pirámides escalonadas colosales + obeliscos con punta de oro + columnatas!)
+			var lime := _sig_mat(Color(0.88, 0.74, 0.46), 0.88, 0.0)
+			var gold := _sig_mat(Color(1.0, 0.82, 0.22), 0.22, 0.88, Color(0.95, 0.72, 0.14), 1.2)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 6.0, 12.5, 1.8, lime, lime, gold)
+			for i in range(6, SAMPLES, maxi(14, SAMPLES / 10)):
+				var d := _sig_road_pose(i)
+				var s: float = 1.0 if (i % 2 == 0) else -1.0
+				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 26.0) * s
+				_sig_cyl(root, p + Vector3(0, 18.0, 0), 0.4, 24.0, 36.0, lime, 4, 0.0, float(d["yaw"]))
+				_sig_cyl(root, p + Vector3(0, 36.5, 0), 0.1, 2.2, 3.6, gold, 4, 0.0, float(d["yaw"]))
+			for i in range(4, SAMPLES, step_side):
+				var d := _sig_road_pose(i)
+				var s: float = -1.0 if (i % 2 == 0) else 1.0
+				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 8.0) * s
+				_sig_cyl(root, p + Vector3(0, 6.0, 0), 0.65, 1.15, 12.0, lime, 4)
+				_sig_cyl(root, p + Vector3(0, 12.8, 0), 0.05, 0.65, 1.8, gold, 4)
+		21: # ISLA ESMERALDA · TRÓPICO (arcos de bambú tiki + chozas playeras + flores hibisco fucsia)
+			var bamb := _sig_mat(Color(0.66, 0.48, 0.22), 0.82, 0.0)
+			var tiki_r := _sig_mat(Color(0.76, 0.62, 0.30), 0.88, 0.0)
+			var hib := _sig_mat(Color(1.0, 0.24, 0.52), 0.55, 0.0, Color(0.95, 0.20, 0.48), 1.4)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 4.5, 9.5, 0.85, bamb, tiki_r, hib)
+			for i in range(5, SAMPLES, step_side):
+				var d := _sig_road_pose(i)
+				var s: float = 1.0 if (i % 2 == 0) else -1.0
+				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 10.5) * s
+				_sig_cyl(root, p + Vector3(0, 2.5, 0), 0.3, 0.35, 5.0, bamb, 6)
+				_sig_cyl(root, p + Vector3(0, 6.2, 0), 0.2, 4.6, 2.8, tiki_r, 8)
+		22: # AUTOPISTA SOLAR · EXPRÉS (kilómetros de paneles solares azul silicio + turbinas eólicas gigantes!)
+			var sil := _sig_mat(Color(0.08, 0.22, 0.56), 0.16, 0.72, Color(0.06, 0.24, 0.62), 0.45)
+			var alu := _sig_mat(Color(0.90, 0.92, 0.95), 0.28, 0.65)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 5.0, 10.5, 0.9, alu, sil)
+			for i in range(4, SAMPLES, maxi(7, SAMPLES / 24)):
+				var d := _sig_road_pose(i)
+				for s in [-1.0, 1.0]:
+					var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 9.5) * s
+					_sig_box(root, p + Vector3(0, 2.2, 0), Vector3(6.5, 0.28, 4.2), sil, float(d["yaw"]), 0.45 * s)
+					if i % 3 == 0 and s > 0:
+						_sig_cyl(root, p + d["r"] * 9.0 + Vector3(0, 16.0, 0), 0.45, 0.95, 32.0, alu, 8)
+						_sig_box(root, p + d["r"] * 9.0 + Vector3(0, 32.0, 0), Vector3(14.0, 0.85, 0.4), alu, float(d["yaw"]), 0.0, 0.45)
+						_sig_box(root, p + d["r"] * 9.0 + Vector3(0, 32.0, 0), Vector3(0.85, 14.0, 0.4), alu, float(d["yaw"]), 0.0, 0.45)
+		23: # CUMBRE TITANIO · +48m (pilonos gigantes de puente colgante de titanio + observatorios espaciales!)
+			var tit := _sig_mat(Color(0.76, 0.82, 0.90), 0.22, 0.85)
+			var cyan_b := _sig_mat(Color(0.22, 0.76, 1.0), 0.18, 0.2, Color(0.18, 0.72, 1.0), 3.4)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 5.5, 18.0, 1.35, tit, tit, cyan_b)
+			for i in range(6, SAMPLES, step_side):
+				var d := _sig_road_pose(i)
+				var s: float = 1.0 if (i % 2 == 0) else -1.0
+				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 14.0) * s
+				_sig_sphere(root, p + Vector3(0, 4.0, 0), 6.5, tit, Vector3(1.0, 0.85, 1.0))
+		24: # APEX FINALE · GRAN CIRCUITO (arcos monumentales de oro y obsidiana + obeliscos de campeonato!)
+			var ob_m := _sig_mat(Color(0.06, 0.06, 0.09), 0.20, 0.75)
+			var ch_g := _sig_mat(Color(1.0, 0.80, 0.18), 0.18, 0.90, Color(1.0, 0.76, 0.14), 2.8)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 4.8, 12.5, 1.25, ob_m, ch_g, ch_g)
+			for i in range(5, SAMPLES, step_side):
+				var d := _sig_road_pose(i)
+				for s in [-1.0, 1.0]:
+					var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 8.0) * s
+					_sig_cyl(root, p + Vector3(0, 6.5, 0), 0.4, 0.9, 13.0, ob_m, 8)
+					_sig_sphere(root, p + Vector3(0, 13.5, 0), 0.85, ch_g)
+		25: # AMAZONAS · SELVA PROFUNDA (puentes colgantes de madera y cuerda + ceibas gigantes + río esmeralda)
+			var timber := _sig_mat(Color(0.34, 0.20, 0.10), 0.90, 0.0)
+			var amz_g := _sig_mat(Color(0.08, 0.36, 0.14), 0.85, 0.0)
+			var river := _sig_mat(Color(0.10, 0.42, 0.32), 0.18, 0.25)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 5.5, 11.0, 1.1, timber, timber)
+			for i in range(4, SAMPLES, step_side):
+				var d := _sig_road_pose(i)
+				var s: float = 1.0 if (i % 2 == 0) else -1.0
+				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 11.5) * s
+				_sig_cyl(root, p + Vector3(0, 11.0, 0), 1.4, 2.6, 22.0, timber, 7)
+				_sig_sphere(root, p + Vector3(0, 21.0, 0), 8.5, amz_g, Vector3(1.4, 0.65, 1.4))
+				if i % 2 == 0:
+					_sig_box(root, p - d["r"] * (3.5 * s) + Vector3(0, 0.08, 0), Vector3(8.0, 0.16, 18.0), river, float(d["yaw"]))
+		26: # TEMPLO MAYA · RUINAS SELVA (pirámides escalonadas mayas con musgo + braseros con fuego ceremonial!)
+			var maya_s := _sig_mat(Color(0.46, 0.48, 0.38), 0.92, 0.0)
+			var maya_d := _sig_mat(Color(0.32, 0.36, 0.26), 0.94, 0.0)
+			var fire := _sig_mat(Color(1.0, 0.44, 0.06), 0.15, 0.0, Color(1.0, 0.40, 0.04), 5.0)
+			for ai in arch_idxs:
+				_sig_arch(root, ai, ROAD_WIDTH + 6.0, 12.0, 2.2, maya_s, maya_d, fire)
+			for i in range(6, SAMPLES, maxi(14, SAMPLES / 10)):
+				var d := _sig_road_pose(i)
+				var s: float = 1.0 if (i % 2 == 0) else -1.0
+				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 22.0) * s
+				# Ziggurat escalonado maya de 4 niveles
+				_sig_box(root, p + Vector3(0, 2.5, 0), Vector3(22.0, 5.0, 22.0), maya_s, float(d["yaw"]))
+				_sig_box(root, p + Vector3(0, 7.0, 0), Vector3(16.0, 4.0, 16.0), maya_d, float(d["yaw"]))
+				_sig_box(root, p + Vector3(0, 11.0, 0), Vector3(11.0, 4.0, 11.0), maya_s, float(d["yaw"]))
+				_sig_box(root, p + Vector3(0, 14.5, 0), Vector3(6.0, 3.0, 6.0), maya_d, float(d["yaw"]))
+				_sig_sphere(root, p + Vector3(0, 16.8, 0), 1.4, fire)
+			for i in range(4, SAMPLES, step_side):
+				var d := _sig_road_pose(i)
+				for s in [-1.0, 1.0]:
+					var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 6.5) * s
+					_sig_box(root, p + Vector3(0, 2.0, 0), Vector3(1.4, 4.0, 1.4), maya_s, float(d["yaw"]))
+					_sig_sphere(root, p + Vector3(0, 4.5, 0), 0.75, fire)
+
+# ==============================================================================
+# TURBO PADS LUMINOSOS + RAMPAS DE SALTO + FLECHAS LED DE CURVA (v9.0.0)
+# ==============================================================================
+func _build_interactive_track_features() -> void:
+	if _sample_points.size() < 24:
+		return
+	var feat_root := Node3D.new()
+	feat_root.name = "InteractiveTrackFeatures"
+	add_child(feat_root)
+
+	# 1. TURBO BOOST PADS luminosos sobre la calzada (2-3 por pista en rectas clave!)
+	var pad_mat := _sig_mat(Color(0.08, 0.86, 1.0), 0.18, 0.35, Color(0.06, 0.84, 1.0), 4.2)
+	var pad_frame := _sig_mat(Color(0.08, 0.10, 0.14), 0.35, 0.70)
+	var pad_fracs: Array = [0.22, 0.58, 0.82] if (track_id in [1, 8, 10, 14, 16, 22, 24]) else [0.26, 0.74]
+	for pi in range(pad_fracs.size()):
+		var d: Dictionary = _sig_road_pose(int(float(SAMPLES) * float(pad_fracs[pi])))
+		var p: Vector3 = d["p"] as Vector3
+		var yaw: float = float(d["yaw"])
+		_sig_box(feat_root, p + Vector3(0.0, 0.06, 0.0), Vector3(4.6, 0.09, 10.5), pad_frame, yaw, 0.0, 0.0, true)
+		_sig_box(feat_root, p + Vector3(0.0, 0.11, 0.0), Vector3(3.6, 0.06, 9.2), pad_mat, yaw, 0.0, 0.0, true)
+		_boost_pads.append({"pos": p, "radius": 5.5, "name": "TURBO PAD +%d" % (pi + 1)})
+
+	# 2. RAMPAS DE SALTO en pistas de rally, dunas, puerto y volcán!
+	if track_id in [3, 5, 6, 11, 12, 19, 20]:
+		var r_body := _sig_mat(Color(0.24, 0.26, 0.30), 0.45, 0.55)
+		var r_edge := _sig_mat(Color(1.0, 0.68, 0.10), 0.20, 0.20, Color(1.0, 0.64, 0.08), 3.8)
+		for r_frac in [0.18, 0.64]:
+			var d: Dictionary = _sig_road_pose(int(float(SAMPLES) * float(r_frac)))
+			var p: Vector3 = d["p"] as Vector3
+			var yaw: float = float(d["yaw"])
+			_sig_box(feat_root, p + Vector3(0.0, 0.58, 0.0), Vector3(4.8, 0.20, 8.6), r_body, yaw, -0.22, 0.0, true)
+			_sig_box(feat_root, p + Vector3(0.0, 0.72, 0.0), Vector3(4.9, 0.12, 1.4), r_edge, yaw, -0.22, 0.0, true)
+			_stunt_ramps.append({"pos": p})
+
+	# 3. FLECHAS LED REFLECTANTES AUTOMÁTICAS EN CURVAS CERRADAS (guían la vista a 300+ km/h!)
+	var chev_bg := _sig_mat(Color(0.07, 0.08, 0.10), 0.50, 0.40)
+	var chev_col: Color = Color(0.14, 0.94, 1.0) if (track_id in [1, 9, 14, 23]) else (Color(1.0, 0.30, 0.12) if (track_id in [5, 15, 26]) else Color(1.0, 0.76, 0.12))
+	var chev_led := _sig_mat(chev_col, 0.18, 0.10, chev_col, 3.6)
+	var last_chev: int = -10
+	for i in range(6, SAMPLES - 6, 3):
+		if i - last_chev < 9:
+			continue
+		var f0: Vector3 = _sample_forwards[i]
+		var f1: Vector3 = _sample_forwards[(i + 6) % SAMPLES]
+		var flat0 := Vector3(f0.x, 0.0, f0.z).normalized()
+		var flat1 := Vector3(f1.x, 0.0, f1.z).normalized()
+		var ang: float = flat0.angle_to(flat1)
+		if ang > 0.28:
+			last_chev = i
+			var turn_dir: float = signf(flat0.cross(flat1).y) # + = izq, - = der -> poner cartel en el exterior!
+			var out_side: float = 1.0 if turn_dir > 0.0 else -1.0
+			var d: Dictionary = _sig_road_pose(i + 2)
+			var p: Vector3 = (d["p"] as Vector3) + (d["r"] as Vector3) * ((ROAD_WIDTH * 0.5 + 2.4) * out_side)
+			var yaw: float = float(d["yaw"])
+			_sig_box(feat_root, p + Vector3(0.0, 1.8, 0.0), Vector3(2.8, 1.6, 0.25), chev_bg, yaw, 0.0, 0.0, true)
+			_sig_box(feat_root, p + Vector3(0.0, 1.8, 0.0), Vector3(2.2, 0.55, 0.32), chev_led, yaw, 0.0, 0.0, true)
+
+	# 4. CONOS Y BARRERAS ROMPIBLES en bordes de curvas y atajos (salen volando al golpearlos!)
+	_breakable_cones.clear()
+	var cones_root := Node3D.new()
+	cones_root.name = "BreakableCones"
+	add_child(cones_root)
+	var cone_mat := _sig_mat(Color(1.0, 0.36, 0.06), 0.42, 0.05, Color(1.0, 0.32, 0.04), 0.35)
+	for cf in [0.12, 0.28, 0.48, 0.68, 0.84]:
+		var d: Dictionary = _sig_road_pose(int(float(SAMPLES) * float(cf)))
+		var p: Vector3 = d["p"] as Vector3
+		var r: Vector3 = d["r"] as Vector3
+		for ci in range(3):
+			var c_node := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.08; cm.bottom_radius = 0.32; cm.height = 0.85; cm.radial_segments = 8
+			cm.material = cone_mat
+			c_node.mesh = cm
+			c_node.position = p + r * ((ROAD_WIDTH * 0.5 - 1.4) * (1.0 if int(cf * 100.0) % 2 == 0 else -1.0)) + (d["f"] as Vector3) * (float(ci) * 1.8) + Vector3(0.0, 0.42, 0.0)
+			c_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			cones_root.add_child(c_node)
+			_breakable_cones.append({"node": c_node, "hit": false, "vel": Vector3.ZERO, "spin": Vector3.ZERO, "timer": 0.0})

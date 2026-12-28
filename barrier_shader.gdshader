@@ -47,11 +47,19 @@ void fragment() {
 
 	vec3 steel = vec3(0.32, 0.35, 0.39) * (0.80 + 0.30 * armco_rib);
 
+	// Grounded base AO where concrete barrier meets asphalt + subtle reflective highway markers every ~8m!
+	float base_ao = mix(0.52, 1.0, smoothstep(0.0, 0.22, h));
+	float refl_band = step(0.68, h) * step(h, 0.77) * step(0.92, fract(along * 0.42));
+	vec3 refl_col = mix(vec3(1.0, 0.68, 0.14), vec3(0.18, 0.92, 1.0), step(0.5, fract(along * 0.21)));
+
 	vec3 col = mix(concrete, steel, is_steel);
 	col = mix(col, stripe_col, is_stripe);
+	col *= base_ao;
+	col = mix(col, refl_col, refl_band);
 
 	ALBEDO = col;
-	METALLIC = mix(0.04, 0.78, is_steel);
-	ROUGHNESS = mix(0.84, 0.30, is_steel);
-	SPECULAR = mix(0.35, 0.75, is_steel);
+	EMISSION = refl_col * refl_band * 2.2;
+	METALLIC = mix(0.05, 0.86, is_steel);
+	ROUGHNESS = mix(0.82, 0.22, is_steel);
+	SPECULAR = mix(0.38, 0.88, is_steel);
 }

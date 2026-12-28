@@ -1,9 +1,9 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 
-// Photorealistic Urban Street Asphalt Shader with Real AmbientCG PBR Textures:
-// Real 1K/2K Asphalt Color + NormalGL + Roughness layered with wet reflective puddles,
-// double yellow street lines, zebra crosswalks, urban concrete curbs & checkered finish.
+// Universal Pro Motorsport Road Shader (v8.3.0) — ALL 27 Tracks:
+// Supports Urban Asphalt, FIA GP Circuits with Painted Kerbs, Rally Dirt/Sand with Tire Ruts,
+// Arctic Ice, Volcanic Basalt with Magma Veins, Salt Flat Mirror & Mayan Stone!
 
 uniform bool use_pbr_tex = false;
 uniform sampler2D tex_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -11,7 +11,12 @@ uniform sampler2D tex_normal : hint_normal, filter_linear_mipmap_anisotropic, re
 uniform sampler2D tex_roughness : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool use_sidewalk_tex = false;
 uniform sampler2D tex_sidewalk : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform float wetness = 0.62;
+uniform float wetness = 0.35;
+uniform vec3 surface_tint = vec3(1.0, 1.0, 1.0);
+uniform vec3 center_line_color = vec3(0.92, 0.70, 0.14);
+uniform vec3 kerb_col_a = vec3(0.86, 0.14, 0.14);
+uniform vec3 kerb_col_b = vec3(0.94, 0.95, 0.96);
+uniform float road_style = 0.0; // 0=City Avenue, 1=FIA GP Circuit (Painted Kerbs), 2=Rally Dirt/Ice/Natural
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -28,90 +33,113 @@ float noise(vec2 p) {
 	);
 }
 
-float asphalt_height(vec2 uv) {
-	float h = noise(vec2(uv.x * 24.0, uv.y * 2.5)) * 0.65;
-	h += noise(vec2(uv.x * 64.0, uv.y * 6.5)) * 0.35;
-	return h;
-}
-
 void fragment() {
 	float u = UV.x;
 	float v = UV.y;
 
 	float macro = noise(vec2(u * 9.0, v * 0.16));
-
-	// Declare sidewalk mask FIRST so all asphalt layers can cleanly exclude sidewalks!
 	float is_sidewalk = clamp(step(u, 0.105) + step(0.895, u), 0.0, 1.0);
 
-	// Rich, deep charcoal-black motorsport tarmac (zero white glare, crisp contrast for lane markings & LED lights!)
+	// Base PBR surface tinted per biome (0% flat grey!)
 	vec2 tex_uv = vec2(u * 4.5, v * 0.30);
-	vec3 tarmac = vec3(0.20, 0.21, 0.23);
+	vec3 tarmac = vec3(0.22, 0.23, 0.25) * surface_tint;
 	float pbr_rough = 0.72;
 	if (use_pbr_tex) {
-		tarmac = texture(tex_albedo, tex_uv).rgb * mix(0.86, 0.68, wetness);
-		pbr_rough = clamp(texture(tex_roughness, tex_uv).r, 0.48, 0.86);
+		tarmac = texture(tex_albedo, tex_uv).rgb * surface_tint * mix(0.92, 0.70, wetness);
+		pbr_rough = clamp(texture(tex_roughness, tex_uv).r, 0.44, 0.88);
 	} else {
 		tarmac *= mix(1.0, 0.78, wetness);
 	}
-	// Realistic subtle dark tire-wear tracks along left & right driving lanes
-	float track_l = smoothstep(0.12, 0.02, abs(u - 0.31));
-	float track_r = smoothstep(0.12, 0.02, abs(u - 0.69));
+
+	// Darkened rubber racing groove / tire ruts along left & right wheel tracks
+	float track_l = smoothstep(0.13, 0.02, abs(u - 0.31));
+	float track_r = smoothstep(0.13, 0.02, abs(u - 0.69));
 	float tire_wear = clamp(track_l + track_r, 0.0, 1.0) * (1.0 - is_sidewalk);
-	tarmac *= (1.0 - tire_wear * 0.18);
+	tarmac *= (1.0 - tire_wear * (road_style > 1.5 ? 0.24 : 0.18));
 
-	// Smooth wet sheen variation across asphalt lanes
-	float wet_band = smoothstep(0.32, 0.74, macro) * wetness;
+	// Road markings adapted per style (City / GP / Rally)
+	float dash_seg = step(0.42, fract(v * 0.068));
+	float yellow_l = smoothstep(0.0055, 0.002, abs(u - 0.486));
+	float yellow_r = smoothstep(0.0055, 0.002, abs(u - 0.514));
+	float center_mask = clamp(yellow_l + yellow_r, 0.0, 1.0) * (1.0 - is_sidewalk);
+	if (road_style > 0.5 && road_style < 1.5) {
+		// GP Circuit: clean dashed racing center guide
+		center_mask = smoothstep(0.005, 0.002, abs(u - 0.50)) * dash_seg * (1.0 - is_sidewalk) * 0.75;
+	} else if (road_style >= 1.5) {
+		// Rally / Ice / Natural: subtle center track ridge instead of painted double yellow
+		center_mask = smoothstep(0.035, 0.005, abs(u - 0.50)) * (1.0 - is_sidewalk) * 0.22;
+	}
 
-	// Authentic 2-Lane American Street Markings (razor-sharp, zero noisy pixel dots!)
-	float yellow_center = smoothstep(0.006, 0.002, abs(u - 0.50)) * step(0.45, fract(v * 0.075));
-	float white_curb_line = smoothstep(0.007, 0.002, abs(u - 0.11)) + smoothstep(0.007, 0.002, abs(u - 0.89));
+	float lane_dash_l = smoothstep(0.0045, 0.0018, abs(u - 0.305)) * dash_seg * (road_style < 0.5 ? 1.0 : 0.0);
+	float lane_dash_r = smoothstep(0.0045, 0.0018, abs(u - 0.695)) * dash_seg * (road_style < 0.5 ? 1.0 : 0.0);
+	float edge_line = smoothstep(0.0075, 0.002, abs(u - 0.114)) + smoothstep(0.0075, 0.002, abs(u - 0.886));
+	float white_curb_line = edge_line * (road_style >= 1.5 ? 0.45 : 0.92) + lane_dash_l + lane_dash_r;
 
-	// Realistic cast-iron street manhole covers & roadside storm drains
+	// City-only crosswalks & storm drains
+	float is_city = step(road_style, 0.5);
 	float mh_v = fract(v * 0.028) - 0.5;
-	float mh_d = length(vec2((u - 0.34) * 19.0, mh_v * 35.0));
-	float is_manhole = smoothstep(0.55, 0.48, mh_d);
-	float drain_v = fract(v * 0.055);
-	float is_drain = step(0.115, u) * step(u, 0.145) * step(0.45, drain_v) * step(drain_v, 0.54);
-
-	// American residential intersection Zebra Crosswalks + Solid White Stop Bars!
+	float is_manhole = smoothstep(0.55, 0.48, length(vec2((u - 0.34) * 19.0, mh_v * 35.0))) * is_city;
 	float cw_v = mod(v + 24.0, 120.0);
-	float is_crosswalk = smoothstep(0.0, 0.25, cw_v) * smoothstep(3.8, 3.55, cw_v) * step(0.12, u) * step(u, 0.88);
-	float cw_bar = step(0.45, fract(u * 9.0));
-	float crosswalk_mask = is_crosswalk * cw_bar;
-	float stop_bar = smoothstep(4.9, 5.05, cw_v) * smoothstep(5.65, 5.50, cw_v) * step(0.51, u) * step(u, 0.88);
+	float is_crosswalk = smoothstep(0.0, 0.25, cw_v) * smoothstep(3.8, 3.55, cw_v) * step(0.12, u) * step(u, 0.88) * is_city;
+	float crosswalk_mask = is_crosswalk * step(0.45, fract(u * 9.0));
 
-	// Classic US Residential Concrete Sidewalk with Real Photographed Concrete PBR + Slab Joints!
-	float sw_joint = smoothstep(0.93, 0.99, fract(v * 0.45));
-	vec3 sw_base = use_sidewalk_tex ? (texture(tex_sidewalk, vec2(u * 6.0, v * 0.35)).rgb * 0.82) : vec3(0.46, 0.46, 0.44);
-	vec3 sw_col = mix(sw_base, sw_base * 0.58, sw_joint);
+	// Shoulder / Sidewalk / Painted FIA Kerbs!
+	vec3 sw_col;
+	if (road_style > 0.5 && road_style < 1.5) {
+		// Authentic FIA Painted Racing Kerbs (alternating kerb_col_a / kerb_col_b!)
+		float k_alt = step(0.5, fract(v * 0.22));
+		sw_col = mix(kerb_col_a, kerb_col_b, k_alt);
+	} else if (road_style >= 1.5) {
+		// Natural Rally / Ice / Volcanic Shoulder with darker gravel/rock border
+		float r_alt = step(0.5, fract(v * 0.18));
+		sw_col = mix(kerb_col_a, kerb_col_b, r_alt * 0.55) * (0.82 + macro * 0.28);
+	} else {
+		float sw_joint = smoothstep(0.93, 0.99, fract(v * 0.45));
+		vec3 sw_base = use_sidewalk_tex ? (texture(tex_sidewalk, vec2(u * 6.0, v * 0.35)).rgb * 0.82) : vec3(0.46, 0.46, 0.44);
+		sw_col = mix(sw_base, sw_base * 0.58, sw_joint);
+	}
 
 	vec3 col = tarmac;
-	col = mix(col, vec3(0.22, 0.23, 0.25), clamp(is_manhole + is_drain * 0.85, 0.0, 1.0));
-	col = mix(col, vec3(0.92, 0.70, 0.14), clamp(yellow_center * 0.92, 0.0, 1.0));
-	col = mix(col, vec3(0.92, 0.93, 0.94), clamp(max(white_curb_line * 0.55, max(crosswalk_mask * 0.88, stop_bar * 0.90)), 0.0, 1.0));
+	col = mix(col, vec3(0.22, 0.23, 0.25), clamp(is_manhole, 0.0, 1.0));
+	col = mix(col, center_line_color, clamp(center_mask * 0.92, 0.0, 1.0));
+	col = mix(col, vec3(0.94, 0.95, 0.96), clamp(max(white_curb_line * 0.72, crosswalk_mask * 0.88), 0.0, 1.0));
 	col = mix(col, sw_col, clamp(is_sidewalk, 0.0, 1.0));
 
-	// Start/Finish checkered line
-	float sf_mask = smoothstep(0.0, 0.25, v) * smoothstep(4.2, 3.95, v) * step(0.088, u) * step(u, 0.912);
+	// Start/Finish checkered line on ALL 27 tracks!
+	float sf_mask = smoothstep(0.0, 0.25, v) * smoothstep(4.2, 3.95, v) * step(0.09, u) * step(u, 0.91);
 	if (sf_mask > 0.01) {
 		float check = mod(floor(u * 22.0) + floor(v * 1.5), 2.0);
 		col = mix(col, vec3(check * 0.90 + 0.06), sf_mask);
 	}
 
+	// Organic wet puddles & damp sheen
+	float puddle_n1 = noise(vec2(u * 4.2, v * 0.085));
+	float puddle_n2 = noise(vec2(u * 11.5, v * 0.24));
+	float puddle_field = puddle_n1 * 0.65 + puddle_n2 * 0.35;
+	float puddle = smoothstep(0.47, 0.56, puddle_field) * wetness * (1.0 - is_sidewalk);
+	float damp_rim = smoothstep(0.36, 0.52, puddle_field) * wetness * (1.0 - is_sidewalk);
+
 	if (use_pbr_tex) {
 		NORMAL_MAP = texture(tex_normal, tex_uv).rgb;
-		NORMAL_MAP_DEPTH = 0.28;
+		NORMAL_MAP_DEPTH = mix(0.95, 0.08, puddle);
 	}
 
-	// Subtle, grounded satin-wet Fresnel sky sheen (keeps tarmac rich dark charcoal with zero white washout!)
-	float ndotv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-	float fresnel = pow(1.0 - ndotv, 4.5) * (1.0 - is_sidewalk);
-	float refl_strength = clamp(wetness * 0.55 + wet_band * 0.20, 0.0, 0.75) * fresnel;
-	vec3 sky_tint = vec3(0.18, 0.24, 0.36);
+	// Curb-edge contact ambient occlusion
+	float curb_ao = 1.0 - (smoothstep(0.14, 0.105, u) + smoothstep(0.86, 0.895, u)) * (1.0 - is_sidewalk) * 0.34;
+	col *= curb_ao * (1.0 - damp_rim * 0.20);
 
-	ALBEDO = mix(col, sky_tint, clamp(refl_strength * 0.24, 0.0, 0.20));
-	METALLIC = clamp(0.04 + wetness * 0.08 * (1.0 - is_sidewalk) + is_manhole * 0.45, 0.0, 0.48);
-	float wet_rough = mix(pbr_rough, 0.28, clamp(wetness * 0.55 + wet_band * 0.25 + tire_wear * 0.12, 0.0, 0.82));
-	ROUGHNESS = mix(wet_rough, 0.86, is_sidewalk);
-	SPECULAR = mix(mix(0.45, 0.68, wetness), 0.32, is_sidewalk);
+	// Analytical reflections on wet/icy/mirror roads
+	float ndotv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	float fresnel = pow(1.0 - ndotv, 2.6) * (1.0 - is_sidewalk);
+	float refl_strength = clamp(wetness * 0.42 + puddle * 0.78, 0.0, 0.98) * fresnel;
+	float street_wave = sin(v * 0.16) * 0.5 + 0.5;
+	float lamp_pool = smoothstep(0.55, 0.94, street_wave);
+	vec3 sodium_tint = mix(vec3(0.18, 0.24, 0.36), center_line_color, lamp_pool * 0.85);
+	vec3 sky_tint = mix(vec3(0.16, 0.22, 0.34), sodium_tint, clamp(puddle * 0.95 + fresnel * 0.55, 0.0, 1.0));
+
+	ALBEDO = mix(col, sky_tint, clamp(refl_strength * 0.60, 0.0, 0.56));
+	METALLIC = clamp(0.06 + wetness * 0.14 * (1.0 - is_sidewalk) + puddle * 0.42 + is_manhole * 0.52, 0.0, 0.74);
+	float wet_rough = mix(pbr_rough, 0.04, clamp(wetness * 0.38 + puddle * 0.82 + tire_wear * 0.14, 0.0, 0.96));
+	ROUGHNESS = mix(wet_rough, 0.82, is_sidewalk);
+	SPECULAR = mix(mix(0.58, 0.98, clamp(wetness * 0.6 + puddle * 0.7, 0.0, 1.0)), 0.36, is_sidewalk);
 }
