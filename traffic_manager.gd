@@ -36,7 +36,7 @@ func _spawn_traffic() -> void:
 		Color(0.18, 0.24, 0.20),
 		Color(0.45, 0.42, 0.36),
 	]
-	var traffic_count: int = 3 if OS.has_feature("web") else 5
+	var traffic_count: int = 3 if (OS.has_feature("web") or OS.has_feature("android")) else 5
 	for i in range(traffic_count):
 		var built: Dictionary = _build_civilian_sedan(colors[i % colors.size()], i % 3)
 		var car: Node3D = built["root"] as Node3D
@@ -143,7 +143,7 @@ func _place_traffic_car(entry: Dictionary) -> void:
 func _process(delta: float) -> void:
 	if not active or not track_ref or not player_ref:
 		return
-	if OS.has_feature("web"):
+	if OS.has_feature("web") or OS.has_feature("android"):
 		var t_acc: float = float(get_meta("_web_tr_acc", 0.0)) + delta
 		if t_acc < 0.033:
 			set_meta("_web_tr_acc", t_acc)

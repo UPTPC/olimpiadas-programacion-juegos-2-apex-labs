@@ -1,7 +1,10 @@
-[gd_scene format=3 uid="uid://cqfjhq67i6yby"]
+[gd_scene load_steps=10 format=3 uid="uid://cqfjhq67i6yby"]
 
 [ext_resource type="Script" path="res://race_main.gd" id="1_race_main"]
 [ext_resource type="Shader" path="res://racing_sky.gdshader" id="2_racing_sky"]
+[ext_resource type="Script" path="res://scripts/race_manager.gd" id="3_race_mgr"]
+[ext_resource type="Shader" path="res://shaders/nitro_effect.gdshader" id="4_nitro_shader"]
+[ext_resource type="PackedScene" path="res://scenes/racing_hud.tscn" id="5_nfs_hud"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_racing_sky"]
 shader = ExtResource("2_racing_sky")
@@ -18,21 +21,21 @@ ambient_light_color = Color(0.26, 0.36, 0.54, 1)
 ambient_light_sky_contribution = 0.65
 ambient_light_energy = 0.58
 reflected_light_source = 2
-tonemap_mode = 3
-tonemap_exposure = 0.88
+tonemap_mode = 4
+tonemap_exposure = 0.92
 tonemap_white = 5.5
 ssr_enabled = false
 ssao_enabled = false
 ssil_enabled = false
-glow_enabled = false
+glow_enabled = true
 glow_normalized = true
-glow_levels/2 = 0.22
-glow_levels/3 = 0.28
-glow_levels/4 = 0.12
-glow_intensity = 0.34
-glow_bloom = 0.02
+glow_levels/2 = 0.25
+glow_levels/3 = 0.32
+glow_levels/4 = 0.14
+glow_intensity = 0.45
+glow_bloom = 0.06
 glow_blend_mode = 1
-glow_hdr_threshold = 1.45
+glow_hdr_threshold = 1.0
 fog_enabled = true
 fog_light_color = Color(0.62, 0.70, 0.82, 1)
 fog_sun_scatter = 0.28
@@ -40,9 +43,16 @@ fog_density = 0.00020
 fog_aerial_perspective = 0.38
 fog_sky_affect = 0.15
 adjustment_enabled = true
-adjustment_brightness = 0.98
+adjustment_brightness = 1.0
 adjustment_contrast = 1.10
-adjustment_saturation = 1.12
+adjustment_saturation = 1.10
+
+[sub_resource type="Curve3D" id="Curve3D_racepath"]
+closed = true
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_nitro_fx"]
+shader = ExtResource("4_nitro_shader")
+shader_parameter/intensity = 0.0
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_race_main")
@@ -62,3 +72,25 @@ shadow_blur = 0.8
 directional_shadow_mode = 0
 directional_shadow_blend_splits = false
 directional_shadow_max_distance = 58.0
+
+[node name="RacePath" type="Path3D" parent="."]
+curve = SubResource("Curve3D_racepath")
+
+[node name="Checkpoints" type="Node3D" parent="."]
+
+[node name="RaceManager" type="Node" parent="."]
+script = ExtResource("3_race_mgr")
+
+[node name="NitroFXLayer" type="CanvasLayer" parent="."]
+layer = 1
+
+[node name="NitroFXRect" type="ColorRect" parent="NitroFXLayer"]
+material = SubResource("ShaderMaterial_nitro_fx")
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="NFSRacingHUD" parent="." instance=ExtResource("5_nfs_hud")]

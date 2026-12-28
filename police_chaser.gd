@@ -110,7 +110,7 @@ func _build_police_visual() -> void:
 		add_child(gr_b)
 
 	# Alternating High-Energy Red/Blue Strobe OmniLight (skipped on WebGL2 to prevent shader compile freezes!)
-	if not OS.has_feature("web"):
+	if not (OS.has_feature("web") or OS.has_feature("android")):
 		_strobe_light = OmniLight3D.new()
 		_strobe_light.position = Vector3(0.0, 1.65, 0.12)
 		_strobe_light.light_color = Color(1.0, 0.12, 0.12)
@@ -307,7 +307,7 @@ func _spawn_roadblock(rb_d: float) -> void:
 		barr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_rb_root.add_child(barr)
 
-	if not OS.has_feature("web"):
+	if not (OS.has_feature("web") or OS.has_feature("android")):
 		var rb_light := OmniLight3D.new()
 		rb_light.position = Vector3(0.0, 2.4, 1.5)
 		rb_light.light_color = Color(1.0, 0.16, 0.18)

@@ -103,52 +103,61 @@ static func build_real_supercar(parent: Node3D, paint_col: Color, style_idx: int
 		pivot.name = "GLBCarPivot"
 		root.add_child(pivot)
 		inst.reparent(pivot, false)
-		inst.scale = Vector3(sc, sc, sc)
-		var cx: float = (aabb.position.x + aabb.size.x * 0.5) * sc
-		var cz: float = (aabb.position.z + aabb.size.z * 0.5) * sc
-		var min_y: float = aabb.position.y * sc
-		inst.position = Vector3(-cx, -min_y + 0.01, -cz)
+		# Fase 3: Postura GT3 real más ancha y baja sobre el asfalto
+		inst.scale = Vector3(sc * 1.05, sc * 0.94, sc * 1.02)
+		var cx: float = (aabb.position.x + aabb.size.x * 0.5) * sc * 1.05
+		var cz: float = (aabb.position.z + aabb.size.z * 0.5) * sc * 1.02
+		var min_y: float = aabb.position.y * sc * 0.94
+		inst.position = Vector3(-cx, -min_y + 0.008, -cz)
 		# Style 0 (APEX GT3) faces +Z -> 180 deg; Styles 1 (Valkyrie) & 2 (Stradale) face -X -> -90 deg!
 		if idx == 0:
 			pivot.rotation_degrees.y = 90.0 if aabb.size.x > aabb.size.z * 1.15 else 180.0
 		else:
 			pivot.rotation_degrees.y = -90.0
 
-	# 3. High-Craft Automotive PBR Materials (True-Color Gloss Clearcoat Paint + Real Cerámicos GT Calipers + LEDs + Smoked Glass)
+	# 3. Ultra-Photorealistic Showroom Automotive PBR Materials (0 extra FPS cost!)
 	var paint_mat := StandardMaterial3D.new()
 	paint_mat.albedo_color = paint_col
-	paint_mat.metallic = 0.28
-	paint_mat.roughness = 0.22
+	paint_mat.metallic = 0.86
+	paint_mat.roughness = 0.14
 	paint_mat.clearcoat_enabled = true
-	paint_mat.clearcoat = 0.72
-	paint_mat.clearcoat_roughness = 0.12
+	paint_mat.clearcoat = 1.0
+	paint_mat.clearcoat_roughness = 0.03
+	paint_mat.rim_enabled = true
+	paint_mat.rim = 0.24
+	paint_mat.rim_tint = 0.35
 
 	var caliper_mat := StandardMaterial3D.new()
 	caliper_mat.albedo_color = caliper_col
-	caliper_mat.metallic = 0.65
-	caliper_mat.roughness = 0.22
+	caliper_mat.metallic = 0.82
+	caliper_mat.roughness = 0.14
 	caliper_mat.clearcoat_enabled = true
-	caliper_mat.clearcoat = 0.9
+	caliper_mat.clearcoat = 1.0
+	caliper_mat.clearcoat_roughness = 0.03
 
 	var tail_mat := StandardMaterial3D.new()
-	tail_mat.albedo_color = Color(1.0, 0.08, 0.04)
+	tail_mat.albedo_color = Color(1.0, 0.04, 0.06)
 	tail_mat.emission_enabled = true
-	tail_mat.emission = Color(1.0, 0.08, 0.04)
-	tail_mat.emission_energy_multiplier = 3.4
+	tail_mat.emission = Color(1.0, 0.05, 0.07)
+	tail_mat.emission_energy_multiplier = 6.2
 
 	var head_mat := StandardMaterial3D.new()
-	head_mat.albedo_color = Color(0.96, 0.98, 1.0)
+	head_mat.albedo_color = Color(0.94, 0.98, 1.0)
 	head_mat.emission_enabled = true
-	head_mat.emission = Color(0.95, 0.98, 1.0)
-	head_mat.emission_energy_multiplier = 3.6
+	head_mat.emission = Color(0.88, 0.96, 1.0)
+	head_mat.emission_energy_multiplier = 6.5
 
 	var glass_mat := StandardMaterial3D.new()
-	glass_mat.albedo_color = Color(0.03, 0.05, 0.08, 0.44 if is_player else 0.78)
+	glass_mat.albedo_color = Color(0.02, 0.04, 0.07, 0.56 if is_player else 0.82)
 	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass_mat.metallic = 0.20
-	glass_mat.roughness = 0.05
+	glass_mat.metallic = 0.45
+	glass_mat.roughness = 0.02
 	glass_mat.clearcoat_enabled = true
-	glass_mat.clearcoat = 0.90
+	glass_mat.clearcoat = 1.0
+	glass_mat.clearcoat_roughness = 0.01
+	glass_mat.rim_enabled = true
+	glass_mat.rim = 0.55
+	glass_mat.rim_tint = 0.35
 
 	var ghost_mat: StandardMaterial3D = null
 	if ghost_hologram:

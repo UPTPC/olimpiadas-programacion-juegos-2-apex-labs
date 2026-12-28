@@ -4,18 +4,12 @@ extends Node3D
 ## 3-2-1-GO Countdown, Smart Overtaking AI Rivals, Best-Lap Ghost Car Replay,
 ## Photo Mode [P], Live Daytime Weather [F3], Lap/Position Telemetry & Podium.
 
-const TrackScript = preload("res://race_track.gd")
-const CarScript = preload("res://race_car.gd")
-const AIScript = preload("res://ai_racer.gd")
-const HUDScript = preload("res://racing_hud.gd")
-const SupercarBuilder = preload("res://supercar_mesh.gd")
-const RealCarMaker = preload("res://real_car_factory.gd")
-const PoliceScript = preload("res://police_chaser.gd")
-const TrafficScript = preload("res://traffic_manager.gd")
-const MusicScript = preload("res://music_synth.gd")
-const SirenScript = preload("res://siren_synth.gd")
-const OnlineScript = preload("res://multiplayer_mgr.gd")
+# Scripts cargados dinámicamente (sin preload fijo) para que las actualizaciones OTA en línea
+# reemplacen botones, música, física y HUD al instante sin tener que cerrar la app.
 const REAL_HDRI_PATH: String = "res://assets_pro/sky_dusk_2k.hdr"
+
+static func _load_script(path: String) -> GDScript:
+	return load(path) as GDScript
 
 var total_laps: int = 3
 var _in_pause: bool = false
@@ -98,6 +92,7 @@ var _saved_race_cfg: Array = []
 var _radio_cooldown: float = 6.0
 var _finish_cam: Camera3D = null
 var _rain_particles: GPUParticles3D = null
+var _biome_particles: CPUParticles3D = null
 var _sky_mat: ShaderMaterial = null
 var _sun: DirectionalLight3D = null
 var _env: Environment = null
@@ -154,10 +149,41 @@ var _t_0_200: float = 0.0
 var _t_0_300: float = 0.0
 var _whoosh_cd: float = 0.0
 
+# Event-driven Web HUD bridge state (zero per-frame JavaScriptBridge calls!)
+var _web_hud_state: String = ""
+var _web_hud_lap: int = -1
+var _web_hud_pos: int = -1
+var _web_cb_pause: Variant = null
+var _web_cb_mute: Variant = null
+
+# AAA Need for Speed Modular Systems (v5.0.0)
+var _race_path: Path3D = null
+var _checkpoints_root: Node3D = null
+var _race_mgr: Node = null
+var _nitro_fx_mat: ShaderMaterial = null
+var _nitro_fx_intensity: float = 0.0
+var _nfs_hud: CanvasLayer = null
+var _nfs_rivals: Array[Node3D] = []
+var _use_nfs_mode: bool = false
+var _slipstream_toast_cd: float = 0.0
+var _nfs_ghost_samples: Array = []
+var _nfs_best_ghost: Array = []
+var _nfs_ghost_accum: float = 0.0
+var _nfs_ghost_lap_t: float = 0.0
+var _nfs_ghost_prev_lap: int = 1
+var _nfs_ghost_mi: MeshInstance3D = null
+
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	_is_mobile_web = OS.has_feature("web") and (OS.has_feature("web_android") or OS.has_feature("web_ios") or DisplayServer.is_touchscreen_available())
-	if _is_mobile_web:
+	var is_ultra: bool = OS.has_feature("ultra_edition") or (not OS.has_feature("web") and not OS.has_feature("android"))
+	_is_mobile_web = (OS.has_feature("android") and not is_ultra) or (OS.has_feature("web") and (OS.has_feature("web_android") or OS.has_feature("web_ios") or DisplayServer.is_touchscreen_available()))
+	if is_ultra:
+		_web_auto_enabled = false
+		call_deferred("_apply_ultra_photoreal_pipeline")
+	elif OS.has_feature("android"):
+		_web_auto_tier = 1
+		call_deferred("_apply_web_auto_tier", 1)
+	elif _is_mobile_web:
 		_web_auto_tier = 0
 
 	var we := get_node_or_null("WorldEnvironment") as WorldEnvironment
@@ -167,29 +193,46 @@ func _ready() -> void:
 			_sky_mat = _env.sky.sky_material as ShaderMaterial
 	_sun = get_node_or_null("SunLight") as DirectionalLight3D
 
-	# Load real photographic 2K Dusk Sky HDRI on Desktop/PC Web (skip on Mobile Web to save VRAM & boot time!)
-	if not _is_mobile_web and ResourceLoader.exists(REAL_HDRI_PATH):
+	# Cargar cielo fotográfico HDRI 2K real en TODAS las plataformas para reflejos reales en la carrocería!
+	if ResourceLoader.exists(REAL_HDRI_PATH):
 		var hdr_tex := load(REAL_HDRI_PATH) as Texture2D
 		if hdr_tex:
 			_hdri_sky_mat = PanoramaSkyMaterial.new()
 			_hdri_sky_mat.panorama = hdr_tex
-			_hdri_sky_mat.energy_multiplier = 0.72
+			_hdri_sky_mat.energy_multiplier = 0.78
 
 	# Load .glb supercars on-demand (avoids loading all 42MB of 3 models upfront -> faster boot & less RAM!)
 
-	# 1. Build Default Circuit (Track 0 = Costa Dorada · Avenida)
-	_build_track_and_grid(0)
+	# 1. Build Selected Circuit ONCE (avoids double-building Track 0 + Track N when coming from 3D Garage!)
+	var gc_init := get_node_or_null("/root/GameConfig")
+	var init_track_idx: int = 0
+	if gc_init and bool(gc_init.get("launched_from_3d_menu")):
+		init_track_idx = clampi(int(gc_init.get("selected_track_index")), 0, 26)
+	_build_track_and_grid(init_track_idx)
 
 	# 4. Orbiting 3D Showroom Camera
 	_showroom_cam = Camera3D.new()
 	_showroom_cam.name = "ShowroomCamera"
 	_showroom_cam.fov = 50.0
-	_showroom_cam.far = 420.0 if OS.has_feature("web") else 1200.0
+	_showroom_cam.far = 1800.0
+	_showroom_cam.cull_mask &= ~(1 << 19)
 	add_child(_showroom_cam)
 	_showroom_cam.current = true
 
+	# Wire AAA Modular Nodes from main.tscn
+	_race_path = get_node_or_null("RacePath") as Path3D
+	_checkpoints_root = get_node_or_null("Checkpoints") as Node3D
+	_race_mgr = get_node_or_null("RaceManager")
+	var nfx_rect := get_node_or_null("NitroFXLayer/NitroFXRect") as ColorRect
+	if nfx_rect and nfx_rect.material is ShaderMaterial:
+		_nitro_fx_mat = nfx_rect.material as ShaderMaterial
+	_nfs_hud = get_node_or_null("NFSRacingHUD") as CanvasLayer
+	if _nfs_hud and _nfs_hud.has_method("set_race_hud_visible"):
+		_nfs_hud.call("set_race_hud_visible", false)
+	_sync_race_path_from_track()
+
 	# 5. Build Racing HUD & Garage Login
-	hud = HUDScript.new()
+	hud = _load_script("res://racing_hud.gd").new()
 	hud.name = "RacingHUD"
 	add_child(hud)
 	hud.set_minimap_track(track.get_minimap_points(), str(track.track_display_name), track.get_shortcut_minimap_paths())
@@ -293,13 +336,13 @@ func _ready() -> void:
 	hud.touch_pause_requested.connect(_toggle_pause)
 
 	_build_rain_emitter()
-	_music = MusicScript.new()
+	_music = _load_script("res://music_synth.gd").new()
 	_music.name = "DynamicMusic"
 	add_child(_music)
-	_siren = SirenScript.new()
+	_siren = _load_script("res://siren_synth.gd").new()
 	_siren.name = "PoliceSiren"
 	add_child(_siren)
-	_online_mgr = OnlineScript.new()
+	_online_mgr = _load_script("res://multiplayer_mgr.gd").new()
 	_online_mgr.name = "OnlineMultiplayer"
 	_online_mgr.remote_root = self
 	_online_mgr.local_car_ref = player_car
@@ -323,29 +366,385 @@ func _ready() -> void:
 	)
 	_apply_weather(0)
 	_apply_graphics_quality(0)
+	_apply_desktop_aaa_environment()
+	if OS.has_feature("web"):
+		_init_web_hud_bridge()
+		_warmup_web_shaders()
+	var gc := get_node_or_null("/root/GameConfig")
+	if gc:
+		if bool(gc.get("launched_from_3d_menu")):
+			call_deferred("_launch_from_3d_garage")
+		elif not bool(gc.get("opened_full_garage")) and ResourceLoader.exists("res://scenes/main_menu.tscn"):
+			# Si una APK anterior arrancó en main.tscn tras actualizar por OTA a v5.0.0, abrir directo el nuevo Garaje 3D!
+			get_tree().call_deferred("change_scene_to_file", "res://scenes/main_menu.tscn")
+	elif ResourceLoader.exists("res://scenes/main_menu.tscn"):
+		get_tree().call_deferred("change_scene_to_file", "res://scenes/main_menu.tscn")
 
-func _build_track_and_grid(t_idx: int) -> void:
-	if track and is_instance_valid(track):
-		track.queue_free()
-		track = null
-	for ai in rivals:
-		if is_instance_valid(ai):
-			ai.queue_free()
+func _apply_desktop_aaa_environment() -> void:
+	if not _env:
+		return
+	_env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	_env.adjustment_enabled = true
+	_env.adjustment_contrast = 1.10
+	_env.adjustment_saturation = 1.10
+	if not OS.has_feature("web") and not OS.has_feature("android"):
+		_env.glow_enabled = true
+		_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+		_env.glow_hdr_threshold = 1.0
+		_env.ssr_enabled = true
+		_env.ssao_enabled = true
+		_env.volumetric_fog_enabled = true
+		_env.volumetric_fog_density = 0.0035
+		_env.volumetric_fog_albedo = Color(0.75, 0.84, 0.96)
+
+func _sync_race_path_from_track() -> void:
+	if not _race_path or not track:
+		return
+	if "curve" in track and track.curve is Curve3D:
+		_race_path.curve = (track.curve as Curve3D).duplicate()
+
+func _spawn_nfs_ai_rivals() -> void:
+	for r in _nfs_rivals:
+		if is_instance_valid(r):
+			r.queue_free()
+	_nfs_rivals.clear()
+	var ai_scene := load("res://scenes/ai_car.tscn") as PackedScene
+	if not ai_scene or not _race_path or not track:
+		return
+	var specs: Array = [
+		{"color": Color(0.10, 0.45, 0.98), "lane": -2.5, "speed": 74.0, "style": 1, "dist_off": 18.0},
+		{"color": Color(0.98, 0.72, 0.10), "lane": 0.0, "speed": 78.0, "style": 2, "dist_off": 26.0},
+		{"color": Color(0.12, 0.88, 0.42), "lane": 2.5, "speed": 70.0, "style": 5, "dist_off": 34.0},
+	]
+	var t_len: float = float(track.track_length)
+	for i in range(specs.size()):
+		var sp: Dictionary = specs[i]
+		var ai_car := ai_scene.instantiate() as Node3D
+		ai_car.name = "NFSRival_%d" % (i + 1)
+		ai_car.set("car_color", sp["color"])
+		ai_car.set("car_style", int(sp["style"]))
+		ai_car.set("race_path", _race_path)
+		ai_car.set("max_speed", float(sp["speed"]))
+		ai_car.set("lane_offset", float(sp["lane"]))
+		ai_car.set("can_drive", false)
+		add_child(ai_car)
+		_place_car_on_grid(ai_car, fposmod(t_len - float(sp["dist_off"]), t_len), float(sp["lane"]))
+		_nfs_rivals.append(ai_car)
+
+func _launch_from_3d_garage() -> void:
+	var gc := get_node_or_null("/root/GameConfig")
+	if not gc:
+		return
+	_use_nfs_mode = true
+	_in_garage = false
+	_race_running = true
+	_race_finished = false
+	var t_idx: int = clampi(int(gc.get("selected_track_index")), 0, 26)
+	if track and int(track.track_id) != t_idx:
+		_on_track_changed(t_idx)
+	_sync_race_path_from_track()
+	_apply_track_biome_atmosphere(t_idx)
+	_apply_desktop_aaa_environment()
+
+	# Liberar rivales legacy, policía y tráfico cuando se juega desde el Garaje 3D (ahorra ~30% CPU/GPU para 60 FPS!)
+	for old_r in rivals:
+		if is_instance_valid(old_r):
+			old_r.queue_free()
 	rivals.clear()
 	if police_car and is_instance_valid(police_car):
 		police_car.queue_free()
 		police_car = null
-	if traffic_mgr and is_instance_valid(traffic_mgr):
+	var gmode: String = str(gc.get("game_mode")) if gc else "Carrera"
+	var wmode: String = str(gc.get("weather_mode")) if gc else "Atardecer"
+	var w_idx: int = 0 if wmode == "Día" else (2 if wmode == "Noche" else (3 if wmode == "Lluvia" else 1))
+	_apply_weather(w_idx)
+
+	# Tráfico civil ligero en pistas urbanas y autopistas (Miami, Neo Distrito, Puerto, Cyber 2099, Autopista Solar)
+	var cur_tid: int = int(track.track_id) if track else 0
+	var want_traffic: bool = (gmode != "Contrarreloj") and (cur_tid in [0, 1, 12, 14, 22])
+	if want_traffic and traffic_mgr and is_instance_valid(traffic_mgr):
+		traffic_mgr.active = true
+	elif traffic_mgr and is_instance_valid(traffic_mgr):
 		traffic_mgr.queue_free()
 		traffic_mgr = null
+	_setup_biome_ambient_particles(cur_tid)
 
-	track = TrackScript.new()
+	if gmode != "Contrarreloj":
+		_spawn_nfs_ai_rivals()
+
+	# Configurar vehículo del jugador con estadísticas mejoradas del Taller (Tuning Nv. 1-5)!
+	var car_d: Dictionary = gc.call("get_tuned_car_stats") as Dictionary if gc.has_method("get_tuned_car_stats") else (gc.call("get_selected_car") as Dictionary)
+	var col: Color = gc.get("selected_car_color") as Color
+	var desired_style: int = int(car_d.get("car_style", 0))
+	if player_car:
+		if player_car.car_style != desired_style and player_car.has_method("set_car_style"):
+			player_car.set_car_style(desired_style)
+		if player_car.has_method("set_paint_color"):
+			player_car.set_paint_color(col)
+		player_car.max_speed = float(car_d.get("max_speed", 92.0))
+		player_car.acceleration = float(car_d.get("acceleration", 23.0))
+		player_car.nitro_max_speed = player_car.max_speed + float(car_d.get("nitro_power", 30.0))
+		player_car.brake_force = float(car_d.get("brake_force", 38.0))
+		player_car.turn_speed = float(car_d.get("turn_speed", 1.24))
+		player_car.nitro = 100.0
+		_place_car_on_grid(player_car, float(track.track_length) - 10.0, 2.5)
+		player_car.controls_enabled = true
+		player_car.can_drive = false
+
+	# Modo Persecución Policial (Most Wanted): activar patrulla interceptora y helicóptero!
+	if gmode == "Persecución" and player_car:
+		police_car = _load_script("res://police_chaser.gd").new()
+		police_car.name = "PoliceInterceptor"
+		add_child(police_car)
+		if police_car.has_method("setup"):
+			police_car.call("setup", track, player_car)
+		if track and "pursuit_target" in track:
+			track.set("pursuit_target", player_car)
+	elif track and "pursuit_target" in track:
+		track.set("pursuit_target", null)
+
+	# HUD Unificado v8.0.0: ocultar completamente el HUD legacy (0 sobrecarga!) y conectar controles táctiles nativos de _nfs_hud!
+	if hud:
+		hud.visible = false
+	if _showroom_cam and is_instance_valid(_showroom_cam):
+		_showroom_cam.current = false
+	if player_car and player_car.camera:
+		player_car.camera.current = true
+	if _nfs_hud:
+		if player_car and not player_car.is_connected("boost_pad_hit", Callable(self, "_on_nfs_boost_pad")):
+			player_car.connect("boost_pad_hit", Callable(self, "_on_nfs_boost_pad"))
+		if player_car and not player_car.is_connected("jump_landed", Callable(self, "_on_nfs_jump_landed")):
+			player_car.connect("jump_landed", Callable(self, "_on_nfs_jump_landed"))
+		if track and track.has_method("get_surface_profile") and _nfs_hud.has_method("show_event_toast"):
+			var sp_n: String = str((track.call("get_surface_profile") as Dictionary).get("name", "ASFALTO"))
+			_nfs_hud.call("show_event_toast", "SUPERFICIE: " + sp_n, Color(0.86, 0.94, 1.0))
+		if not _nfs_hud.is_connected("touch_input_changed", Callable(self, "_on_unified_touch_input")):
+			_nfs_hud.connect("touch_input_changed", Callable(self, "_on_unified_touch_input"))
+		if not _nfs_hud.is_connected("touch_cam_requested", Callable(self, "_on_unified_touch_cam")):
+			_nfs_hud.connect("touch_cam_requested", Callable(self, "_on_unified_touch_cam"))
+		if not _nfs_hud.is_connected("touch_reset_requested", Callable(self, "_on_unified_touch_reset")):
+			_nfs_hud.connect("touch_reset_requested", Callable(self, "_on_unified_touch_reset"))
+		if _nfs_hud.has_method("set_minimap_target"):
+			_nfs_hud.call("set_minimap_target", player_car)
+		if _nfs_hud.has_method("set_race_hud_visible"):
+			_nfs_hud.call("set_race_hud_visible", true)
+		if _nfs_hud.has_method("update_mode_status"):
+			if gmode == "Persecución":
+				_nfs_hud.call("update_mode_status", "🚨 PERSECUCIÓN POLICIAL · ESCAPA A TODA VELOCIDAD", Color(1.0, 0.28, 0.28))
+			elif gmode == "Contrarreloj":
+				_nfs_hud.call("update_mode_status", "⏱ CONTRARRELOJ · SUPERA EL RÉCORD DEL CIRCUITO", Color(0.88, 0.92, 1.0))
+			elif gmode == "Drift":
+				_nfs_hud.call("update_mode_status", "🔥 MODO DRIFT · PUNTOS: 0", Color(0.98, 0.78, 0.22))
+			elif gmode == "Campeonato":
+				var rnd: int = maxi(1, int(gc.get("championship_round")))
+				gc.set("championship_round", rnd)
+				_nfs_hud.call("update_mode_status", "🏆 CAMPEONATO · RONDA %d / 3 · %d PTS" % [rnd, int(gc.get("championship_pts"))], Color(0.98, 0.84, 0.30))
+			else:
+				_nfs_hud.call("update_mode_status", "%s · %s" % [gmode.to_upper(), wmode.to_upper()], Color(0.76, 0.80, 0.86))
+	if _race_mgr and _race_mgr.has_method("setup_race"):
+		if not _race_mgr.is_connected("race_finished", Callable(self, "_on_nfs_race_finished_db")):
+			_race_mgr.connect("race_finished", Callable(self, "_on_nfs_race_finished_db"))
+		var laps_n: int = 2 if gmode == "Contrarreloj" else 3
+		_race_mgr.call("setup_race", player_car, _race_path, _nfs_hud, _checkpoints_root, laps_n)
+		_race_mgr.call("start_countdown_sequence")
+
+func _on_unified_touch_input(tl: bool, tr: bool, tg: bool, tb: bool, tn: bool, td: bool, steer_ana: float, auto_g: bool) -> void:
+	if player_car and is_instance_valid(player_car):
+		player_car.touch_left = tl
+		player_car.touch_right = tr
+		player_car.touch_gas = tg
+		player_car.touch_brake = tb
+		player_car.touch_nitro = tn
+		player_car.touch_handbrake = td
+		player_car.touch_steer_analog = steer_ana
+		player_car.touch_auto_gas = auto_g
+
+func _on_unified_touch_cam() -> void:
+	if player_car and is_instance_valid(player_car) and player_car.camera:
+		player_car.cam_mode = (player_car.cam_mode + 1) % 5
+		player_car.camera.top_level = (player_car.cam_mode == 0 or player_car.cam_mode == 3)
+		player_car._cam_initialized = false
+
+func _on_unified_touch_reset() -> void:
+	if player_car and is_instance_valid(player_car) and player_car.has_method("reset_onto_track"):
+		player_car.reset_onto_track()
+
+func _on_nfs_boost_pad(_pad_name: String) -> void:
+	if _nfs_hud and _nfs_hud.has_method("show_event_toast"):
+		_nfs_hud.call("show_event_toast", "⚡ TURBO PAD  +30% NITRO!", Color(0.14, 0.96, 1.0))
+
+func _on_nfs_jump_landed(air_m: int, _bonus: int) -> void:
+	if _nfs_hud and _nfs_hud.has_method("show_event_toast"):
+		_nfs_hud.call("show_event_toast", "🚀 GRAN SALTO  %dm  +35%% NITRO!" % air_m, Color(1.0, 0.80, 0.20))
+
+func _update_nfs_ghost_and_alerts(delta: float) -> void:
+	if not _use_nfs_mode or not player_car or not is_instance_valid(player_car):
+		return
+	# 1. Alertas de rival cerca (◀ RIVAL / RIVAL ▶) + aviso de Rebufo
+	var l_near: bool = false
+	var r_near: bool = false
+	var pf: Vector3 = -player_car.global_transform.basis.z; pf.y = 0.0
+	if pf.length_squared() > 0.001:
+		pf = pf.normalized()
+	var pr: Vector3 = pf.cross(Vector3.UP).normalized()
+	for rv in _nfs_rivals:
+		if not is_instance_valid(rv) or not rv.visible:
+			continue
+		var rel: Vector3 = rv.global_position - player_car.global_position
+		var d_sq: float = rel.x * rel.x + rel.z * rel.z
+		if d_sq < 210.0:
+			var f_proj: float = rel.dot(pf)
+			if f_proj > -14.0 and f_proj < 4.0:
+				if rel.dot(pr) < 0.0:
+					l_near = true
+				else:
+					r_near = true
+	if _nfs_hud and _nfs_hud.has_method("update_rival_alerts"):
+		_nfs_hud.call("update_rival_alerts", l_near, r_near)
+	_slipstream_toast_cd = maxf(0.0, _slipstream_toast_cd - delta)
+	if player_car.is_slipstreaming and _slipstream_toast_cd <= 0.0 and _nfs_hud and _nfs_hud.has_method("show_event_toast"):
+		_slipstream_toast_cd = 3.2
+		_nfs_hud.call("show_event_toast", "💨 REBUFO  +14% VELOCIDAD!", Color(0.28, 0.96, 0.72))
+
+	# 2. Auto Fantasma (Ghost Car) de tu mejor vuelta en tiempo real!
+	if not player_car.can_drive:
+		return
+	_nfs_ghost_lap_t += delta
+	_nfs_ghost_accum += delta
+	if _nfs_ghost_accum >= 0.10:
+		_nfs_ghost_accum = 0.0
+		_nfs_ghost_samples.append([_nfs_ghost_lap_t, player_car.global_position, player_car.rotation.y])
+	var cur_lap: int = int(player_car.current_lap)
+	if cur_lap > _nfs_ghost_prev_lap:
+		_nfs_ghost_prev_lap = cur_lap
+		if _nfs_ghost_samples.size() > 15 and (_nfs_best_ghost.is_empty() or _nfs_ghost_samples.size() < _nfs_best_ghost.size()):
+			_nfs_best_ghost = _nfs_ghost_samples.duplicate()
+		_nfs_ghost_samples.clear()
+		_nfs_ghost_lap_t = 0.0
+	if not _nfs_best_ghost.is_empty():
+		if _nfs_ghost_mi == null or not is_instance_valid(_nfs_ghost_mi):
+			_nfs_ghost_mi = MeshInstance3D.new()
+			_nfs_ghost_mi.name = "BestLapGhostCar"
+			var bm := BoxMesh.new(); bm.size = Vector3(1.98, 0.95, 4.45)
+			var gm := StandardMaterial3D.new()
+			gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			gm.albedo_color = Color(0.16, 0.92, 1.0, 0.34)
+			gm.emission_enabled = true; gm.emission = Color(0.12, 0.88, 1.0); gm.emission_energy_multiplier = 1.4
+			bm.material = gm
+			_nfs_ghost_mi.mesh = bm
+			_nfs_ghost_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(_nfs_ghost_mi)
+		var g_idx: int = clampi(int(_nfs_ghost_lap_t / 0.10), 0, _nfs_best_ghost.size() - 1)
+		var sample: Array = _nfs_best_ghost[g_idx] as Array
+		_nfs_ghost_mi.global_position = (sample[1] as Vector3) + Vector3(0.0, 0.52, 0.0)
+		_nfs_ghost_mi.rotation.y = float(sample[2])
+		_nfs_ghost_mi.visible = true
+
+func _on_nfs_race_finished_db(_final_pos: int, total_time: float, _reward: int) -> void:
+	var db := get_node_or_null("/root/TursoDB")
+	var gc := get_node_or_null("/root/GameConfig")
+	if not db or not gc:
+		return
+	var p_name: String = str(gc.get("pilot_name"))
+	var t_idx: int = int(gc.get("selected_track_index"))
+	var car_nm: String = str((gc.call("get_selected_car") as Dictionary).get("name", "APEX GT3"))
+	if db.has_method("submit_record"):
+		db.call("submit_record", p_name, car_nm, total_time, t_idx)
+	if db.has_method("fetch_leaderboard"):
+		if not db.is_connected("leaderboard_loaded", Callable(self, "_on_finish_lb_loaded")):
+			db.connect("leaderboard_loaded", Callable(self, "_on_finish_lb_loaded"))
+		db.call("fetch_leaderboard", t_idx)
+
+func _on_finish_lb_loaded(rows: Array) -> void:
+	if _nfs_hud and _nfs_hud.has_method("update_finish_leaderboard"):
+		_nfs_hud.call("update_finish_leaderboard", rows)
+
+func _init_web_hud_bridge() -> void:
+	if not OS.has_feature("web"):
+		return
+	var win = JavaScriptBridge.get_interface("window")
+	if win and win.ApexWebHUD:
+		_web_cb_pause = JavaScriptBridge.create_callback(func(_args):
+			if _race_running and not _race_finished:
+				_toggle_pause()
+		)
+		_web_cb_mute = JavaScriptBridge.create_callback(func(args):
+			var muted: bool = (args.size() > 0 and int(args[0]) == 1)
+			AudioServer.set_bus_mute(0, muted)
+		)
+		win.ApexWebHUD.registerHandlers(_web_cb_pause, _web_cb_mute)
+	_push_web_hud_event("GARAGE", 1, total_laps, 1, 4)
+
+func _push_web_hud_event(state: String, lap: int, tot_laps: int, pos: int, tot_cars: int) -> void:
+	if not OS.has_feature("web"):
+		return
+	if state == _web_hud_state and lap == _web_hud_lap and pos == _web_hud_pos:
+		return
+	_web_hud_state = state
+	_web_hud_lap = lap
+	_web_hud_pos = pos
+	var win = JavaScriptBridge.get_interface("window")
+	if win and win.ApexWebHUD:
+		win.ApexWebHUD.update(state, lap, tot_laps, pos, tot_cars)
+
+func _warmup_web_shaders() -> void:
+	# Pre-compila shaders WebGL2 en 1 frame oculto durante el garaje para evitar tirones en la vuelta 1
+	var shader_paths: Array[String] = [
+		"res://car_paint.gdshader",
+		"res://asphalt_shader.gdshader",
+		"res://building_facade_shader.gdshader",
+		"res://barrier_shader.gdshader",
+		"res://ocean_water_shader.gdshader",
+		"res://terrain_grass_shader.gdshader",
+	]
+	var warm_root := Node3D.new()
+	warm_root.name = "WebShaderWarmup"
+	add_child(warm_root)
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.02, 0.02)
+	for i in range(shader_paths.size()):
+		if ResourceLoader.exists(shader_paths[i]):
+			var sh := load(shader_paths[i]) as Shader
+			if sh:
+				var mi := MeshInstance3D.new()
+				mi.mesh = quad
+				var sm := ShaderMaterial.new()
+				sm.shader = sh
+				mi.material_override = sm
+				mi.position = Vector3(float(i) * 0.03, -20.0, 0.0)
+				warm_root.add_child(mi)
+	get_tree().create_timer(0.45).timeout.connect(func():
+		if is_instance_valid(warm_root):
+			warm_root.queue_free()
+	)
+
+func _build_track_and_grid(t_idx: int) -> void:
+	if track and is_instance_valid(track):
+		remove_child(track)
+		track.free()
+		track = null
+	for ai in rivals:
+		if is_instance_valid(ai):
+			remove_child(ai)
+			ai.free()
+	rivals.clear()
+	if police_car and is_instance_valid(police_car):
+		remove_child(police_car)
+		police_car.free()
+		police_car = null
+	if traffic_mgr and is_instance_valid(traffic_mgr):
+		remove_child(traffic_mgr)
+		traffic_mgr.free()
+		traffic_mgr = null
+
+	track = _load_script("res://race_track.gd").new()
 	track.name = "RaceTrack"
 	track.track_id = t_idx
 	add_child(track)
 
 	if not player_car or not is_instance_valid(player_car):
-		player_car = CarScript.new()
+		player_car = _load_script("res://race_car.gd").new()
 		player_car.name = "PlayerCar"
 		add_child(player_car)
 		player_car.boost_pad_hit.connect(func(_pad_name: String):
@@ -424,9 +823,10 @@ func _build_track_and_grid(t_idx: int) -> void:
 		["NITRO-X",  Color(0.06, 0.74, 0.96), -26.0,  3.2, 78.0, 2],
 		["VALKYRIE", Color(0.98, 0.38, 0.06), -34.0, -3.2, 82.0, 0],
 	]
+	var ai_scr := _load_script("res://ai_racer.gd")
 	for ri_s in range(rival_specs.size()):
 		var spec: Array = rival_specs[ri_s]
-		var ai: Node3D = AIScript.new()
+		var ai: Node3D = ai_scr.new()
 		add_child(ai)
 		var start_d: float = float(track.track_length) + float(spec[2])
 		ai.setup(str(spec[0]), spec[1] as Color, start_d, float(spec[3]), float(spec[4]), track, player_car, int(spec[5]))
@@ -435,7 +835,7 @@ func _build_track_and_grid(t_idx: int) -> void:
 		rivals.append(ai)
 
 	# Spawn Apex Velocity Police Interceptor & Urban Traffic + Speed Traps!
-	police_car = PoliceScript.new()
+	police_car = _load_script("res://police_chaser.gd").new()
 	police_car.name = "PoliceInterceptor"
 	add_child(police_car)
 	police_car.setup(track, player_car, float(track.track_length) * 0.22)
@@ -473,7 +873,7 @@ func _build_track_and_grid(t_idx: int) -> void:
 		if hud: hud.show_event_banner("RETÉN DESTROZADO  ·  +$%d SP" % sm_b, Color(1.0, 0.78, 0.18))
 	)
 
-	traffic_mgr = TrafficScript.new()
+	traffic_mgr = _load_script("res://traffic_manager.gd").new()
 	traffic_mgr.name = "UrbanTraffic"
 	add_child(traffic_mgr)
 	traffic_mgr.setup(track, player_car)
@@ -527,8 +927,59 @@ func _award_combo_cash(base_cash: int) -> int:
 
 func _on_track_changed(t_idx: int) -> void:
 	_build_track_and_grid(t_idx)
+	_apply_track_biome_atmosphere(t_idx)
 	if hud and track:
 		hud.set_minimap_track(track.get_minimap_points(), str(track.track_display_name), track.get_shortcut_minimap_paths())
+
+func _apply_track_biome_atmosphere(t_idx: int) -> void:
+	# 27 Atmósferas Cinematográficas ÚNICAS (1 perfil de cielo, sol, niebla y luz por cada pista!)
+	# Formato: [weather_idx, amb_col, amb_e, fog_col, fog_d, sun_col, sun_e, night_glow]
+	var profiles: Array = [
+		[2, Color(0.96, 0.84, 0.72), 0.90, Color(0.84, 0.90, 0.94), 0.00018, Color(1.00, 0.90, 0.76), 1.50, 0.95], # 0 Costa Dorada Miami (sol turquesa/dorado)
+		[3, Color(0.16, 0.24, 0.54), 0.62, Color(0.06, 0.10, 0.28), 0.00042, Color(0.42, 0.72, 1.00), 0.62, 1.80], # 1 Neo Distrito Tokyo (noche cian eléctrico)
+		[1, Color(0.98, 0.82, 0.66), 0.88, Color(0.92, 0.76, 0.62), 0.00024, Color(1.00, 0.84, 0.60), 1.48, 0.80], # 2 Riviera GP Mónaco (atardecer mediterráneo)
+		[1, Color(0.96, 0.62, 0.36), 0.90, Color(0.86, 0.48, 0.26), 0.00038, Color(1.00, 0.72, 0.40), 1.56, 0.60], # 3 Canyon Rally (terracota rojizo)
+		[2, Color(0.76, 0.88, 1.00), 0.94, Color(0.82, 0.90, 0.98), 0.00034, Color(0.96, 0.98, 1.00), 1.42, 0.55], # 4 Monte Apex Alpes (aire alpino cristalino)
+		[1, Color(0.98, 0.34, 0.14), 0.88, Color(0.66, 0.18, 0.08), 0.00050, Color(1.00, 0.48, 0.18), 1.54, 1.65], # 5 Volcán Inferno (bruma magmática carmesí)
+		[1, Color(1.00, 0.80, 0.42), 0.92, Color(0.94, 0.74, 0.38), 0.00036, Color(1.00, 0.86, 0.46), 1.58, 0.50], # 6 Sahara Dunas (oro cálido abrasador)
+		[2, Color(0.58, 0.92, 0.68), 0.92, Color(0.44, 0.76, 0.56), 0.00036, Color(0.96, 0.96, 0.74), 1.46, 0.70], # 7 Selva Esmeralda (neblina verde esmeralda)
+		[2, Color(0.86, 0.90, 0.98), 0.94, Color(0.78, 0.84, 0.94), 0.00016, Color(1.00, 0.98, 0.92), 1.54, 0.85], # 8 Hyper Oval (estadio mediodía cristalino)
+		[2, Color(0.62, 0.90, 1.00), 0.92, Color(0.68, 0.92, 1.00), 0.00040, Color(0.84, 0.96, 1.00), 1.36, 1.15], # 9 Glaciar Ártico (azul glacial translúcido)
+		[2, Color(0.92, 0.90, 0.82), 0.90, Color(0.84, 0.84, 0.78), 0.00020, Color(1.00, 0.94, 0.80), 1.52, 0.65], # 10 Monza Italia (sol clásico europeo)
+		[3, Color(0.28, 0.18, 0.34), 0.58, Color(0.14, 0.10, 0.22), 0.00044, Color(0.94, 0.66, 0.32), 0.70, 1.70], # 11 Cañón Nocturno (índigo estrellado + ámbar)
+		[0, Color(0.64, 0.72, 0.80), 0.84, Color(0.56, 0.64, 0.72), 0.00034, Color(0.88, 0.92, 0.96), 1.24, 1.10], # 12 Puerto Industrial (bruma marítima metálica)
+		[1, Color(1.00, 0.78, 0.86), 0.90, Color(0.96, 0.74, 0.82), 0.00028, Color(1.00, 0.86, 0.88), 1.44, 0.85], # 13 Valle de Sakura (luz rosada cerezo)
+		[3, Color(0.32, 0.12, 0.48), 0.64, Color(0.14, 0.06, 0.26), 0.00044, Color(0.74, 0.36, 1.00), 0.68, 1.95], # 14 Ciudad Cyber 2099 (noche violeta/neón)
+		[1, Color(0.96, 0.58, 0.30), 0.88, Color(0.84, 0.46, 0.22), 0.00036, Color(1.00, 0.66, 0.30), 1.48, 0.70], # 15 Bosque Rojo Otoño (ámbar otoñal)
+		[2, Color(0.92, 0.96, 1.00), 0.98, Color(0.86, 0.94, 1.00), 0.00020, Color(1.00, 1.00, 1.00), 1.56, 0.75], # 16 Salar de Uyuni (espejo blanco radiante)
+		[2, Color(0.76, 0.88, 1.00), 0.92, Color(0.68, 0.84, 0.98), 0.00020, Color(1.00, 0.96, 0.86), 1.54, 0.70], # 17 Acantilado Azul Santorini (azul egeo)
+		[1, Color(0.86, 0.62, 0.76), 0.84, Color(0.68, 0.44, 0.62), 0.00032, Color(1.00, 0.74, 0.48), 1.38, 1.35], # 18 Circuito Fénix GP (crepúsculo violeta/oro)
+		[3, Color(0.18, 0.44, 0.42), 0.68, Color(0.10, 0.26, 0.28), 0.00040, Color(0.36, 0.92, 0.74), 0.78, 1.75], # 19 Tundra Boreal (noche aurora verde)
+		[1, Color(1.00, 0.84, 0.52), 0.92, Color(0.96, 0.78, 0.46), 0.00030, Color(1.00, 0.86, 0.48), 1.58, 0.65], # 20 Pirámides Giza (sol egipcio dorado)
+		[2, Color(0.68, 0.96, 0.86), 0.94, Color(0.56, 0.88, 0.82), 0.00024, Color(1.00, 0.96, 0.78), 1.52, 0.75], # 21 Isla Esmeralda (laguna turquesa tropical)
+		[2, Color(0.88, 0.94, 1.00), 0.94, Color(0.76, 0.86, 0.98), 0.00016, Color(1.00, 0.98, 0.88), 1.60, 0.85], # 22 Autopista Solar (azul cielo fotovoltaico)
+		[2, Color(0.66, 0.78, 0.98), 0.92, Color(0.70, 0.82, 0.98), 0.00026, Color(0.96, 0.98, 1.00), 1.48, 0.95], # 23 Cumbre Titanio (estratosfera zafiro)
+		[1, Color(0.96, 0.82, 0.46), 0.90, Color(0.84, 0.68, 0.34), 0.00024, Color(1.00, 0.86, 0.42), 1.56, 1.45], # 24 Apex Finale (oro de campeonato)
+		[0, Color(0.46, 0.78, 0.54), 0.88, Color(0.34, 0.62, 0.44), 0.00044, Color(0.88, 0.94, 0.72), 1.32, 0.80], # 25 Amazonas (selva húmeda profunda)
+		[1, Color(0.74, 0.82, 0.48), 0.88, Color(0.58, 0.66, 0.36), 0.00038, Color(1.00, 0.82, 0.44), 1.46, 1.25], # 26 Templo Maya (oro ancestral selvático)
+	]
+	var pf: Array = profiles[clampi(t_idx, 0, profiles.size() - 1)] as Array
+	_apply_weather(int(pf[0]))
+	if _env:
+		_env.ambient_light_color = pf[1] as Color
+		_env.ambient_light_energy = float(pf[2])
+		_env.fog_light_color = pf[3] as Color
+		_env.fog_density = float(pf[4])
+		_env.tonemap_mode = Environment.TONE_MAPPER_ACES
+		_env.adjustment_enabled = true
+		_env.adjustment_brightness = 1.04
+		_env.adjustment_contrast = 1.16
+		_env.adjustment_saturation = 1.24
+	if _sun:
+		_sun.light_color = pf[5] as Color
+		_sun.light_energy = float(pf[6])
+	if track and track.has_method("set_night_glow_factor"):
+		track.set_night_glow_factor(float(pf[7]))
 
 func _place_car_on_grid(car: Node3D, dist: float, lane_x: float) -> void:
 	var p: Vector3 = track.get_point_at(dist)
@@ -567,6 +1018,54 @@ func _build_rain_emitter() -> void:
 	qm.material = qmat
 	_rain_particles.draw_pass_1 = qm
 	add_child(_rain_particles)
+
+func _setup_biome_ambient_particles(t_idx: int) -> void:
+	# Partículas ambientales 3D por bioma con CPUParticles3D (0% stall en WebGL2/Android, 60 FPS!)
+	if _biome_particles and is_instance_valid(_biome_particles):
+		_biome_particles.queue_free()
+		_biome_particles = null
+	var p_col := Color.TRANSPARENT
+	var grav := Vector3(0.0, -2.5, 0.0)
+	var p_sz := Vector2(0.24, 0.24)
+	if t_idx == 13: # Valle de Sakura: pétalos rosas cayendo
+		p_col = Color(1.0, 0.64, 0.82, 0.88); grav = Vector3(1.2, -1.8, 0.6); p_sz = Vector2(0.26, 0.16)
+	elif t_idx in [4, 9, 19, 23]: # Alpes / Glaciar / Tundra / Cumbre: nieve cayendo
+		p_col = Color(0.95, 0.98, 1.0, 0.82); grav = Vector3(0.8, -2.6, 0.4); p_sz = Vector2(0.20, 0.20)
+	elif t_idx == 5: # Volcán Inferno: brasas incandescentes subiendo
+		p_col = Color(1.0, 0.36, 0.06, 0.92); grav = Vector3(0.4, 2.8, 0.2); p_sz = Vector2(0.22, 0.22)
+	elif t_idx == 15: # Bosque Rojo: hojas otoñales cayendo
+		p_col = Color(0.96, 0.42, 0.10, 0.86); grav = Vector3(1.4, -2.2, 0.5); p_sz = Vector2(0.30, 0.18)
+	elif t_idx in [3, 6, 11, 20]: # Desiertos / Cañones / Giza: polvo dorado arrastrado por el viento
+		p_col = Color(0.96, 0.78, 0.44, 0.46); grav = Vector3(4.5, -0.4, 1.2); p_sz = Vector2(0.36, 0.18)
+	elif t_idx in [7, 21, 25, 26]: # Selvas / Amazonas / Templo Maya: luciérnagas esmeralda/doradas flotando
+		p_col = Color(0.66, 1.0, 0.34, 0.88); grav = Vector3(0.2, 0.5, 0.2); p_sz = Vector2(0.20, 0.20)
+	else:
+		return
+
+	_biome_particles = CPUParticles3D.new()
+	_biome_particles.name = "BiomeAmbientParticles"
+	_biome_particles.amount = 65 if (OS.has_feature("web") or OS.has_feature("android")) else 130
+	_biome_particles.lifetime = 2.6
+	_biome_particles.preprocess = 1.5
+	_biome_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_biome_particles.emission_box_extents = Vector3(26.0, 9.0, 32.0)
+	_biome_particles.gravity = grav
+	_biome_particles.initial_velocity_min = 0.6
+	_biome_particles.initial_velocity_max = 2.2
+	var qm := QuadMesh.new()
+	qm.size = p_sz
+	var mat := StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.albedo_color = p_col
+	if t_idx in [5, 7, 21, 25, 26]:
+		mat.emission_enabled = true
+		mat.emission = Color(p_col.r, p_col.g, p_col.b)
+		mat.emission_energy_multiplier = 2.4
+	qm.material = mat
+	_biome_particles.mesh = qm
+	add_child(_biome_particles)
 
 func _apply_weather(idx: int) -> void:
 	_weather_idx = idx % 5
@@ -702,6 +1201,7 @@ func _on_race_started(_driver: String, paint_col: Color, caliper_col: Color, wea
 	_in_garage = false
 	_race_finished = false
 	_race_time = 0.0
+	_push_web_hud_event("RACE", 1, laps_count, 4, 4)
 	_drift_gold_awarded = false
 	_sp_at_risk = 0
 	_sp_mult = 1
@@ -741,7 +1241,8 @@ func _on_race_started(_driver: String, paint_col: Color, caliper_col: Color, wea
 	player_car.current_lap = 1
 	player_car.total_progress = 0.0
 	player_car.drift_points = 0
-	player_car.chassis_hp = 100.0
+	var saved_dmg: float = float(hud.get_selected_car_damage()) if (hud and hud.has_method("get_selected_car_damage")) else 0.0
+	player_car.chassis_hp = clampf(100.0 - saved_dmg, 25.0, 100.0)
 	player_car.nitro = 100.0
 	player_car.wall_hit_count = 0
 	_challenge_idx = int(hud.selected_challenge) if (hud and "selected_challenge" in hud) else 0
@@ -800,7 +1301,10 @@ func _on_race_started(_driver: String, paint_col: Color, caliper_col: Color, wea
 		player_car.apply_tuning(int(hud.lvl_engine), int(hud.lvl_nitro), int(hud.lvl_grip))
 	if player_car and player_car.has_method("apply_engineering_setup") and hud:
 		player_car.apply_engineering_setup(float(hud.setup_gears), float(hud.setup_susp), float(hud.setup_aero))
-	_apply_weather(weather_idx)
+	if weather_idx == 0:
+		_apply_track_biome_atmosphere(use_track)
+	else:
+		_apply_weather(weather_idx)
 
 	if _showroom_cam and is_instance_valid(_showroom_cam):
 		_showroom_cam.current = false
@@ -833,6 +1337,7 @@ func _toggle_pause() -> void:
 	_in_pause = not _in_pause
 	hud.set_pause_visible(_in_pause)
 	player_car.controls_enabled = not _in_pause
+	_push_web_hud_event("PAUSED" if _in_pause else "RACE", maxi(1, _web_hud_lap), total_laps, maxi(1, _web_hud_pos), 4)
 	if player2_car and is_instance_valid(player2_car):
 		player2_car.controls_enabled = not _in_pause
 	for ai in rivals:
@@ -1034,7 +1539,7 @@ func _setup_split_screen(p1_style: int, p1_paint: Color) -> void:
 	if _gfx_quality <= 1:
 		_apply_graphics_quality(2)
 
-	player2_car = CarScript.new()
+	player2_car = _load_script("res://race_car.gd").new()
 	player2_car.name = "Player2Car"
 	player2_car.control_scheme = 2
 	add_child(player2_car)
@@ -1250,6 +1755,63 @@ func _update_ghost_replay(lap_elapsed: float) -> void:
 	_ghost_node.global_position = (s0[1] as Vector3).lerp(s1[1] as Vector3, t)
 	_ghost_node.global_transform.basis = (s0[2] as Basis).slerp(s1[2] as Basis, t)
 
+func _apply_ultra_photoreal_pipeline() -> void:
+	# Edición ULTRA (PC Forward+ / Android Gama Alta): Iluminación fotográfica real, sombras 4K, reflejos SSR, SSAO, SDFGI y HDRI 2K!
+	var vp := get_viewport()
+	var is_pc_ultra: bool = not OS.has_feature("android") and not OS.has_feature("web")
+	if vp:
+		vp.scaling_3d_scale = 1.0 if is_pc_ultra else 0.85
+		vp.msaa_3d = Viewport.MSAA_2X if is_pc_ultra else Viewport.MSAA_DISABLED
+		vp.use_taa = is_pc_ultra
+		vp.use_debanding = is_pc_ultra
+	if _sun:
+		_sun.shadow_enabled = is_pc_ultra
+		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if is_pc_ultra else DirectionalLight3D.SHADOW_ORTHOGONAL
+		_sun.directional_shadow_max_distance = 125.0 if is_pc_ultra else 85.0
+		_sun.shadow_blur = 1.25
+		_sun.shadow_bias = 0.04
+	if _env:
+		if _hdri_sky_mat and _env.sky:
+			_env.sky.sky_material = _hdri_sky_mat
+		_env.tonemap_mode = Environment.TONE_MAPPER_AGX if is_pc_ultra else Environment.TONE_MAPPER_ACES
+		_env.tonemap_exposure = 1.04
+		_env.adjustment_enabled = true
+		_env.adjustment_contrast = 1.10
+		_env.adjustment_saturation = 0.98
+		_env.fog_enabled = true
+		_env.fog_light_color = Color(0.20, 0.24, 0.32)
+		_env.fog_density = 0.0011
+		_env.fog_sky_affect = 0.30
+		_env.glow_enabled = is_pc_ultra
+		_env.glow_hdr_threshold = 1.02
+		_env.glow_intensity = 0.62 if is_pc_ultra else 0.0
+		_env.glow_bloom = 0.16 if is_pc_ultra else 0.0
+		if is_pc_ultra:
+			# v7.1.1 High-FPS UE5 Forward+ Pipeline: SDFGI (3 cascades) + SSR (32-step) + SSAO + Volumetric Fog (sin doble GI!)
+			_env.ssr_enabled = true
+			_env.ssr_max_steps = 32
+			_env.ssr_fade_in = 0.14
+			_env.ssr_fade_out = 1.8
+			_env.ssao_enabled = true
+			_env.ssao_radius = 1.5
+			_env.ssao_intensity = 1.85
+			_env.ssao_power = 1.4
+			_env.ssil_enabled = false
+			_env.sdfgi_enabled = true
+			_env.sdfgi_use_occlusion = true
+			_env.sdfgi_bounce_feedback = 0.60
+			_env.sdfgi_cascades = 3
+			_env.volumetric_fog_enabled = true
+			_env.volumetric_fog_density = 0.0045
+			_env.volumetric_fog_anisotropy = 0.62
+			_env.volumetric_fog_gi_inject = 1.0
+			_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+			_env.glow_bloom = 0.20
+	if _showroom_cam and is_instance_valid(_showroom_cam):
+		_showroom_cam.far = 1100.0
+	if player_car and is_instance_valid(player_car) and player_car.camera:
+		player_car.camera.far = 1100.0
+
 func _apply_web_auto_tier(tier: int) -> void:
 	# Web tiers capped at 2: real-time shadows + MSAA on WebGL2 trigger shader recompiles (big stutters)
 	# and keep weak GPUs stuck at 35-45 FPS, which feels "slow". We favour silky 60 FPS over extra sharpness.
@@ -1257,26 +1819,26 @@ func _apply_web_auto_tier(tier: int) -> void:
 	var vp := get_viewport()
 	var dpr: float = maxf(DisplayServer.screen_get_scale(), 1.0)
 	var sc: float = clampf(0.95 / dpr, 0.42, 0.78)
-	var far_d: float = 250.0
+	var far_d: float = 1800.0
 	var use_msaa: bool = false
 	var use_glow: bool = false
 	var use_shadow: bool = false
 	if _web_auto_tier == 2 and not _is_mobile_web:
-		# AUTO ALTO WEB (PC): nitidez máxima sin bloom borroso ni tirones al acelerar
+		# AUTO ALTO WEB (PC): mundo completo + montañas 3D + horizonte sin pop-in
 		sc = clampf(1.0 / dpr, 0.85, 1.0)
-		far_d = 420.0
+		far_d = 1800.0
 		use_msaa = false
 		use_glow = false
 		use_shadow = false
 	elif _web_auto_tier >= 1:
-		# AUTO MEDIO WEB: nítido y rápido sin bajar a escala borrosa
-		sc = clampf(1.0 / dpr, 0.78, 0.92) if _is_mobile_web else clampf(0.92 / dpr, 0.78, 0.92)
-		far_d = 300.0 if _is_mobile_web else 360.0
+		# AUTO MEDIO WEB/ANDROID: mundo completo sin pop-in y 60 FPS constantes
+		sc = clampf(1.0 / dpr, 0.78, 0.90) if _is_mobile_web else clampf(0.90 / dpr, 0.78, 0.90)
+		far_d = 1800.0
 		use_glow = false
 	else:
-		# AUTO LIGERO WEB (solo si baja mucho el FPS): conserva nitidez mínima 0.72 sin borrosidad
-		sc = clampf(0.95 / dpr, 0.72, 0.85) if _is_mobile_web else clampf(0.82 / dpr, 0.72, 0.82)
-		far_d = 240.0 if _is_mobile_web else 300.0
+		# AUTO LIGERO WEB/ANDROID: mundo 100% visible sin pop-in y 60 FPS
+		sc = clampf(0.90 / dpr, 0.72, 0.84) if _is_mobile_web else clampf(0.82 / dpr, 0.72, 0.82)
+		far_d = 1800.0
 		use_glow = false
 
 	if vp:
@@ -1307,7 +1869,7 @@ func _apply_web_auto_tier(tier: int) -> void:
 		player_car.camera.far = far_d
 
 func _update_web_adaptive_quality(delta: float) -> void:
-	if not OS.has_feature("web") or not _web_auto_enabled or delta <= 0.0001 or delta > 0.5:
+	if (not OS.has_feature("web") and not OS.has_feature("android")) or not _web_auto_enabled or delta <= 0.0001 or delta > 0.5:
 		return
 	if _web_cooldown > 0.0:
 		_web_cooldown -= delta
@@ -1346,18 +1908,20 @@ func _apply_graphics_quality(q_idx: int) -> void:
 	_gfx_quality = q_idx % 4
 	var vp := get_viewport()
 	var is_web: bool = OS.has_feature("web")
+	var is_android: bool = OS.has_feature("android")
 	if is_web and _web_auto_enabled and q_idx == 0:
 		_apply_web_auto_tier(_web_auto_tier)
 		return
 	if _gfx_quality == 0:
-		# ALTO OPTIMIZADO (Máxima fluidez 60 FPS en GPU Integrada: 78% escala + Compatibility sin tirones!)
+		# ALTO OPTIMIZADO (Máxima fluidez 60 FPS en PC / Android HD 100% sin renderizado doble!)
 		if vp:
+			var dpr_a: float = clampf(DisplayServer.screen_get_scale(), 1.0, 3.0) if is_android else 1.0
 			vp.msaa_3d = Viewport.MSAA_2X if is_web else Viewport.MSAA_DISABLED
-			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if is_web else Viewport.SCREEN_SPACE_AA_FXAA
+			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if (is_web or is_android) else Viewport.SCREEN_SPACE_AA_FXAA
 			vp.use_taa = false
 			vp.use_debanding = false
 			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-			vp.scaling_3d_scale = 0.95 if is_web else 0.90
+			vp.scaling_3d_scale = (0.95 if is_web else (clampf(1.25 / dpr_a, 0.72, 0.90) if is_android else 0.90))
 		if _sun:
 			_sun.shadow_enabled = false
 		if _env:
@@ -1365,7 +1929,9 @@ func _apply_graphics_quality(q_idx: int) -> void:
 			_env.ssr_enabled = false
 			_env.ssao_enabled = false
 		if player_car and is_instance_valid(player_car) and player_car.camera:
-			player_car.camera.far = 380.0 if is_web else 420.0
+			player_car.camera.far = 1800.0
+		if _showroom_cam and is_instance_valid(_showroom_cam):
+			_showroom_cam.far = 1800.0
 		if hud and _race_running: hud.show_event_banner("GRÁFICOS: ALTO OPTIMIZADO iGPU  [F2]", Color(0.92, 0.95, 0.98))
 	elif _gfx_quality == 1:
 		# ULTRA CINEMATOGRÁFICO (GPU Dedicada: SSR Reflejos Espejo + SSAO + Sombras HD 4-Split!)
@@ -1437,6 +2003,40 @@ func _input(event: InputEvent) -> void:
 			_showroom_pitch = clampf(_showroom_pitch + mm.relative.y * 0.008, 0.95, 3.45)
 
 func _process(delta: float) -> void:
+	# 1. Post-procesado Realista de Alta Velocidad (Radial Motion Blur progresivo >210 km/h + Nitro!)
+	if _nitro_fx_mat and player_car:
+		var spd_kmh_fx: float = absf(player_car.current_speed) * 3.6
+		var speed_blur: float = clampf((spd_kmh_fx - 210.0) / 145.0, 0.0, 0.58)
+		var nitro_on: bool = player_car.is_nitro_active and absf(player_car.current_speed) > 6.0 and player_car.nitro > 1.0
+		var target_i: float = 1.0 if nitro_on else speed_blur
+		var rate: float = 6.0 if nitro_on else 3.5
+		_nitro_fx_intensity = lerpf(_nitro_fx_intensity, target_i, clampf(delta * rate, 0.0, 1.0))
+		if _nitro_fx_intensity < 0.002 and not nitro_on:
+			_nitro_fx_intensity = 0.0
+		_nitro_fx_mat.set_shader_parameter("intensity", _nitro_fx_intensity)
+
+	# 2. Actualizar HUD Modular Need for Speed (Velocímetro, Marcha, RPM, Barra Nitro + Logro 300 KM/H + Modo Drift)
+	if _nfs_hud and _nfs_hud.visible and player_car and _nfs_hud.has_method("update_hud"):
+		var live_kmh: float = absf(player_car.current_speed) * 3.6
+		_nfs_hud.call(
+			"update_hud",
+			live_kmh,
+			player_car.get_rpm_ratio(),
+			player_car.get_gear_label(),
+			player_car.nitro / 100.0,
+			player_car.is_nitro_active
+		)
+		var gc_live := get_node_or_null("/root/GameConfig")
+		if gc_live:
+			if live_kmh >= 300.0 and not bool((gc_live.get("achievements") as Dictionary).get("speed_300", false)):
+				var a300: Dictionary = gc_live.call("unlock_achievement", "speed_300") as Dictionary
+				if not a300.is_empty() and _nfs_hud.has_method("show_achievement_banner"):
+					_nfs_hud.call("show_achievement_banner", str(a300["title"]), int(a300["reward"]))
+			if str(gc_live.get("game_mode")) == "Drift" and _nfs_hud.has_method("update_mode_status"):
+				var mult: int = mini(5, 1 + int(player_car.current_drift_chain / 1.8)) if player_car.is_drifting else 1
+				_nfs_hud.call("update_mode_status", "🔥 MODO DRIFT · %d PTS  (x%d)" % [player_car.drift_points, mult], Color(0.98, 0.78, 0.22))
+		_update_nfs_ghost_and_alerts(delta)
+
 	# GP Quick Olympiad Controls Guide toggle!
 	var f1: bool = Input.is_physical_key_pressed(KEY_F1)
 	if f1 and not _f1_prev and hud and hud.has_method("toggle_help_guide"):
@@ -1595,13 +2195,15 @@ func _process(delta: float) -> void:
 	# Keep 3D Rain emitter centered above the player's supercar
 	if _rain_particles and _rain_particles.emitting and player_car:
 		_rain_particles.global_position = player_car.global_position + Vector3(0.0, 14.0, 0.0)
+	if _biome_particles and is_instance_valid(_biome_particles) and player_car:
+		_biome_particles.global_position = player_car.global_position + Vector3(0.0, 6.5, 0.0)
 
-	# ESC exits TV Replay or toggles Pause Menu during race
+	# ESC exits TV Replay or toggles legacy Pause Menu (bypassed when NFSRacingHUD handles PauseMenu!)
 	var esc_down: bool = Input.is_physical_key_pressed(KEY_ESCAPE) or Input.is_joy_button_pressed(0, JOY_BUTTON_START)
 	if esc_down and not _esc_prev:
 		if _in_replay:
 			_stop_tv_replay()
-		elif _race_running and not _race_finished:
+		elif _race_running and not _race_finished and not _use_nfs_mode:
 			_toggle_pause()
 	_esc_prev = esc_down
 
@@ -1618,10 +2220,13 @@ func _process(delta: float) -> void:
 	if _in_garage and _showroom_cam and is_instance_valid(_showroom_cam) and player_car:
 		if not _showroom_dragging:
 			_showroom_angle += delta * 0.30
-		var center: Vector3 = player_car.global_position + Vector3(0.0, 0.78, 0.0)
-		var cam_pos: Vector3 = center + Vector3(cos(_showroom_angle) * 5.8, _showroom_pitch, sin(_showroom_angle) * 5.8)
+		var vp_sz: Vector2 = get_viewport().get_visible_rect().size
+		var is_port: bool = vp_sz.y > vp_sz.x
+		var center: Vector3 = player_car.global_position + Vector3(0.0, 0.82 if not is_port else -0.65, 0.0)
+		var cam_dist: float = 6.4 if not is_port else 7.4
+		var cam_pos: Vector3 = center + Vector3(cos(_showroom_angle) * cam_dist, _showroom_pitch + (0.30 if not is_port else 1.20), sin(_showroom_angle) * cam_dist)
 		_showroom_cam.global_position = cam_pos
-		var right_offset: Vector3 = _showroom_cam.global_transform.basis.x * -1.25
+		var right_offset: Vector3 = _showroom_cam.global_transform.basis.x * (-1.55 if not is_port else 0.0)
 		_showroom_cam.look_at(center + right_offset, Vector3.UP)
 		# Olympiad Stand Attract Mode: after 25s idle in Garage (offline), launch automatic TV Drone showcase!
 		if not _in_attract_mode and (not _online_mgr or not _online_mgr.is_online):
@@ -1730,7 +2335,7 @@ func _process(delta: float) -> void:
 	var lap_elapsed: float = _race_time - _current_lap_start
 
 	# Record current lap trajectory for Ghost Car & 15s TV Replay (skip on Web to eliminate GC stutter when accelerating!)
-	if not OS.has_feature("web"):
+	if not (OS.has_feature("web") or OS.has_feature("android")):
 		_ghost_sample_accum += delta
 		if _ghost_sample_accum >= 0.08:
 			_ghost_sample_accum = 0.0
@@ -1930,7 +2535,7 @@ func _process(delta: float) -> void:
 
 	# Throttle 15+ HUD string/layout/canvas redraw updates (20 Hz Web / 30 Hz Desktop — cuts UI CPU in half!)
 	var now_hud_ms: int = Time.get_ticks_msec()
-	var hud_interval_ms: int = 50 if OS.has_feature("web") else 33
+	var hud_interval_ms: int = 50 if (OS.has_feature("web") or OS.has_feature("android")) else 33
 	if now_hud_ms - int(get_meta("_web_hud_ms", 0)) < hud_interval_ms:
 		return
 	set_meta("_web_hud_ms", now_hud_ms)
@@ -1969,6 +2574,7 @@ func _process(delta: float) -> void:
 
 	if hud and hud.has_method("update_micro_bars"):
 		hud.update_micro_bars(_sb_charge, float(player_car.chassis_hp))
+	_push_web_hud_event("RACE", mini(cur_lap, total_laps), total_laps, rank, 4)
 	if hud and hud.has_method("update_pursuit_bar"):
 		var chase_on: bool = (police_car != null and bool(police_car.in_pursuit))
 		var p_heat: int = int(police_car.heat_level) if chase_on else 0
@@ -2087,4 +2693,5 @@ func _process(delta: float) -> void:
 		if hud and hud.has_method("add_bank_cash"):
 			hud.add_bank_cash(finish_cash)
 		var tele_str: String = ("TELEMETRÍA DE VUELTAS:  " + "  |  ".join(_lap_splits)) if not _lap_splits.is_empty() else ""
+		_push_web_hud_event("FINISH", total_laps, total_laps, rank, 4)
 		hud.show_finish(rank, _race_time, _best_lap_time, _top_speed_kmh, int(player_car.drift_points) * 5, float(player_car.chassis_hp), cup_txt, has_next_cup, tele_str)
