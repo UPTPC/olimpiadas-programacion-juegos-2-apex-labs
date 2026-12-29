@@ -1300,25 +1300,25 @@ func _process(raw_delta: float) -> void:
 	if want_nitro:
 		throttle = 1.0
 
-	# Progressive, Realistic Supercar Pedal & Steering Simulation (zero twitchy digital snapping!)
+	# Crisp, Agile Supercar Pedal & Steering Simulation (instant Need for Speed responsiveness!)
 	var target_thr: float = maxf(throttle, 0.0)
-	var thr_rate: float = 2.6 if target_thr > _throttle_phys else 5.5
+	var thr_rate: float = 8.5 if target_thr > _throttle_phys else 10.0
 	_throttle_phys = move_toward(_throttle_phys, target_thr, delta * thr_rate)
 
 	var target_brk: float = 1.0 if (throttle < -0.05 or handbrake) else 0.0
-	var brk_rate: float = 3.6 if target_brk > _brake_phys else 6.8
+	var brk_rate: float = 7.5 if target_brk > _brake_phys else 10.0
 	_brake_phys = move_toward(_brake_phys, target_brk, delta * brk_rate)
 
 	_impact_audio_cd = maxf(0.0, _impact_audio_cd - delta)
 	_impact_shake = move_toward(_impact_shake, 0.0, delta * 3.8)
 
-	# Crisp responsive steering ramp scaled by user Sensitivity Slider (50% - 150%)!
+	# Razor-sharp agile steering ramp scaled by user Sensitivity Slider (50% - 150%)!
 	var sens_clamped: float = clampf(steer_sensitivity, 0.5, 1.5)
-	var steer_rate: float = 3.85 * lerpf(0.76, 1.26, (sens_clamped - 0.5))
+	var steer_rate: float = 6.8 * lerpf(0.80, 1.25, (sens_clamped - 0.5))
 	if absf(steer) < 0.05:
-		steer_rate = 6.6 # Crisp natural caster self-centering on release
+		steer_rate = 10.0 # Instant natural caster self-centering on release
 	elif signf(steer) != signf(_steer_phys) and absf(_steer_phys) > 0.08:
-		steer_rate = 6.2 # Fast counter-steer when changing direction in chicanes
+		steer_rate = 9.5 # Lightning counter-steer in chicanes
 	_steer_phys = move_toward(_steer_phys, steer, delta * steer_rate)
 
 	# Expose smooth live driver control telemetry for the HUD steering wheel & pedals
@@ -1345,17 +1345,17 @@ func _process(raw_delta: float) -> void:
 	var surf_wind: float = float(surf.get("wind", 0.0))
 	var surf_bank_deg: float = float(surf.get("bank", 0.0))
 
-	# Progressive Supercar Acceleration & Braking Curve (100% full engine power always!)
+	# Agile High-Punch Supercar Acceleration & Braking Curve (explosive launch + brisk top-end pull!)
 	var slip_bonus: float = 1.14 if is_slipstreaming else 1.0
 	var top_spd: float = (nitro_max_speed if is_nitro_active else max_speed) * slip_bonus
 	var spd_frac: float = clampf(absf(current_speed) / maxf(max_speed, 1.0), 0.0, 1.2)
-	var launch_curve: float = lerpf(0.62, 1.0, clampf(absf(current_speed) / 16.0, 0.0, 1.0))
-	var aero_taper: float = clampf(1.0 - spd_frac * 0.44, 0.46, 1.0)
-	var eff_accel: float = acceleration * launch_curve * aero_taper * (1.05 if manual_transmission else 1.0)
+	var launch_curve: float = lerpf(1.30, 1.0, clampf(absf(current_speed) / 28.0, 0.0, 1.0))
+	var aero_taper: float = clampf(1.0 - spd_frac * 0.24, 0.68, 1.0)
+	var eff_accel: float = acceleration * 1.26 * launch_curve * aero_taper * (1.06 if manual_transmission else 1.0)
 
 	if is_nitro_active:
-		nitro = maxf(0.0, nitro - delta * 22.0)
-		var nitro_accel: float = eff_accel + 16.0
+		nitro = maxf(0.0, nitro - delta * 20.0)
+		var nitro_accel: float = eff_accel + 28.0
 		current_speed = move_toward(current_speed, top_spd, nitro_accel * delta)
 	elif _throttle_phys > 0.02:
 		var acc_mult: float = 1.16 if is_slipstreaming else 1.0
@@ -1380,13 +1380,13 @@ func _process(raw_delta: float) -> void:
 	if is_drifting:
 		current_speed = move_toward(current_speed, current_speed * 0.92, 5.5 * delta)
 
-	# Responsive High-Speed Precision Curve Steering (no understeer into walls in fast corners!)
-	var low_spd_ramp: float = clampf(absf(current_speed) / 8.0, 0.0, 1.0)
-	var high_spd_weight: float = lerpf(1.0, 0.56, clampf((absf(current_speed) - 18.0) / maxf(max_speed - 18.0, 1.0), 0.0, 1.0))
-	var steer_curved: float = signf(_steer_phys) * pow(absf(_steer_phys), 1.18)
+	# Nimble High-Speed Precision Steering (snappy turn-in & agile chicanes!)
+	var low_spd_ramp: float = clampf(absf(current_speed) / 5.0, 0.0, 1.0)
+	var high_spd_weight: float = lerpf(1.0, 0.72, clampf((absf(current_speed) - 18.0) / maxf(max_speed - 18.0, 1.0), 0.0, 1.0))
+	var steer_curved: float = signf(_steer_phys) * pow(absf(_steer_phys), 1.05)
 	var dir_sign: float = 1.0 if current_speed >= -0.1 else -1.0
-	var drift_mult: float = 1.26 if is_drifting else 1.0
-	rotate_y(steer_curved * (turn_speed * sens_clamped) * high_spd_weight * drift_mult * low_spd_ramp * dir_sign * delta)
+	var drift_mult: float = 1.32 if is_drifting else 1.0
+	rotate_y(steer_curved * (turn_speed * 1.16 * sens_clamped) * high_spd_weight * drift_mult * low_spd_ramp * dir_sign * delta)
 
 	# Subtle Straight-Line Stability Assist when coasting/driving straight (keeps car planted on highways!)
 	if stability_assist and absf(steer) < 0.05 and not is_drifting and current_speed > 18.0 and track_ref and track_ref.has_method("get_flat_forward_at"):

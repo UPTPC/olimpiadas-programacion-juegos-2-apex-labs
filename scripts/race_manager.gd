@@ -250,32 +250,39 @@ func _get_player_position() -> int:
 			return i + 1
 	return 1
 
+var _rank_accum: float = 0.12
+var _cached_pos: int = 1
+var _cached_lap: int = 1
+
 func _process(delta: float) -> void:
 	if not race_started or is_finished or not race_path or not race_path.curve:
 		return
 	race_time += delta
 	lap_time += delta
 
-	var curve: Curve3D = race_path.curve
-	var c_len: float = maxf(curve.get_baked_length(), 1.0)
-	for entry in _participants:
-		var n: Node3D = entry["node"] as Node3D
-		if not is_instance_valid(n):
-			continue
-		var off: float = curve.get_closest_offset(race_path.to_local(n.global_position))
-		entry["total_progress"] = float(int(entry["current_lap"]) - 1) * c_len + off
+	_rank_accum += delta
+	if _rank_accum >= 0.10:
+		_rank_accum = 0.0
+		var curve: Curve3D = race_path.curve
+		var c_len: float = maxf(curve.get_baked_length(), 1.0)
+		for entry in _participants:
+			var n: Node3D = entry["node"] as Node3D
+			if not is_instance_valid(n):
+				continue
+			var off: float = curve.get_closest_offset(race_path.to_local(n.global_position))
+			entry["total_progress"] = float(int(entry["current_lap"]) - 1) * c_len + off
 
-	_participants.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return float(a["total_progress"]) > float(b["total_progress"])
-	)
+		_participants.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return float(a["total_progress"]) > float(b["total_progress"])
+		)
 
-	var p_pos: int = 1
-	var p_lap: int = 1
-	for i in range(_participants.size()):
-		if bool(_participants[i]["is_player"]):
-			p_pos = i + 1
-			p_lap = mini(int(_participants[i]["current_lap"]), total_laps)
-			break
+		_cached_pos = 1
+		_cached_lap = 1
+		for i in range(_participants.size()):
+			if bool(_participants[i]["is_player"]):
+				_cached_pos = i + 1
+				_cached_lap = mini(int(_participants[i]["current_lap"]), total_laps)
+				break
 
 	if hud and hud.has_method("update_race_info"):
-		hud.call("update_race_info", p_pos, maxi(1, _participants.size()), p_lap, total_laps, race_time)
+		hud.call("update_race_info", _cached_pos, maxi(1, _participants.size()), _cached_lap, total_laps, race_time)
