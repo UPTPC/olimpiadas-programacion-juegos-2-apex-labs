@@ -3024,7 +3024,7 @@ func _build_trackside_scenery() -> void:
 			var side_f: float = float(s)
 			# Placed cleanly beside the street sidewalk with ZERO overlap check!
 			var h_pos: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 10.6) * side_f
-			h_pos.y = p_u.y
+			h_pos.y = -0.50
 			if _is_near_shortcut(h_pos, 13.5):
 				continue
 			var c_d: float = curve.get_closest_offset(h_pos)
@@ -3032,42 +3032,42 @@ func _build_trackside_scenery() -> void:
 				var face_road_yaw: float = atan2(-r_u.x * side_f, -r_u.z * side_f)
 				var lot_k: int = absi(i + int(s + 2)) % 5
 				if track_id in [3, 5, 6, 11, 16, 18, 20]:
-					# Desiertos, Volcán, Cañones, Salar, Giza: Mesetas y rocas naturales (CERO edificios!)
+					# Desiertos, Volcán, Cañones, Salar, Giza: Mesetas y rocas naturales ancladas al suelo!
 					var m_pos: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 16.0) * side_f
-					m_pos.y = p_u.y
+					m_pos.y = -0.50
 					if not _has_structure_overlap(m_pos, 12.0) and curve.sample_baked(curve.get_closest_offset(m_pos)).distance_to(m_pos) > ROAD_WIDTH * 0.5 + 10.0:
 						_register_structure(m_pos, 12.0)
 						_add_canyon_mesa(m_pos, Vector3(randf_range(14.0, 24.0), randf_range(10.0, 28.0), randf_range(14.0, 24.0)))
 				elif track_id in [4, 9, 13, 17, 19, 23]:
-					# Montañas, Glaciar, Sakura, Acantilado, Tundra, Cumbre: Picos naturales (CERO edificios!)
+					# Montañas, Glaciar, Sakura, Acantilado, Tundra, Cumbre: Picos naturales anclados al suelo!
 					var pk_pos: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 18.0) * side_f
-					pk_pos.y = p_u.y
+					pk_pos.y = -0.50
 					if not _has_structure_overlap(pk_pos, 13.0) and curve.sample_baked(curve.get_closest_offset(pk_pos)).distance_to(pk_pos) > ROAD_WIDTH * 0.5 + 11.0:
 						_register_structure(pk_pos, 13.0)
 						_add_alpine_peak(pk_pos, randf_range(12.0, 20.0), randf_range(22.0, 48.0))
 				elif track_id in [7, 15, 21, 25, 26]:
-					# Selvas (7, 21, 25 Amazonas, 26 Templo Maya) y Bosque Rojo (15): Vegetación densa tropical (CERO edificios!)
+					# Selvas (7, 21, 25 Amazonas, 26 Templo Maya) y Bosque Rojo (15): Vegetación anclada al suelo!
 					var tr_pos: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 12.0) * side_f
-					tr_pos.y = p_u.y
+					tr_pos.y = -0.50
 					if not _has_structure_overlap(tr_pos, 7.5):
 						_register_structure(tr_pos, 7.5)
 						_add_urban_leafy_tree(tr_pos)
 						if track_id in [25, 26]:
 							var tr_pos2: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 22.0) * side_f
-							tr_pos2.y = p_u.y
+							tr_pos2.y = -0.50
 							_add_urban_leafy_tree(tr_pos2)
 				elif track_id in [8, 10, 22, 24]:
-					# Circuitos de Estadio / GP / Autopista: Gradas deportivas
+					# Circuitos de Estadio / GP / Autopista: Gradas deportivas ancladas al suelo
 					if i % 22 == 6:
 						var gr_pos: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 22.0) * side_f
-						gr_pos.y = p_u.y
+						gr_pos.y = -0.50
 						if not _has_structure_overlap(gr_pos, 16.0) and _is_clear_of_road(gr_pos, ROAD_WIDTH * 0.5 + 14.0):
 							_register_structure(gr_pos, 16.0)
 							_add_grandstand(gr_pos, face_road_yaw)
 				elif track_id in [0, 1, 2]:
-					# Solo Miami (0), Tokyo (1) y Mónaco (2) usan torres urbanas — cada una con su propia altura/paleta y verificación estricta XZ!
+					# Solo Miami (0), Tokyo (1) y Mónaco (2) usan torres urbanas ancladas al suelo!
 					var b_pos_t: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 17.5) * side_f
-					b_pos_t.y = p_u.y
+					b_pos_t.y = -0.50
 					if not _has_structure_overlap(b_pos_t, 13.5) and _is_clear_of_road(b_pos_t, ROAD_WIDTH * 0.5 + 14.5):
 						_register_structure(b_pos_t, 13.5)
 						var pal_t: Array = urban_palettes[(i + int(s + 2)) % urban_palettes.size()]
@@ -3101,7 +3101,7 @@ func _build_trackside_scenery() -> void:
 						_add_neighborhood_house(h_pos, face_road_yaw, i + int(s + 2))
 				else:
 					var b_pos: Vector3 = p_u + r_u * (ROAD_WIDTH * 0.5 + 16.8) * side_f
-					b_pos.y = p_u.y
+					b_pos.y = -0.50
 					if not _is_near_shortcut(b_pos, 17.0) and not _has_structure_overlap(b_pos, 12.2) and curve.sample_baked(curve.get_closest_offset(b_pos)).distance_to(b_pos) > ROAD_WIDTH * 0.5 + 12.0:
 						var pal: Array = urban_palettes[(i + int(s + 2)) % urban_palettes.size()]
 						_add_downtown_block(b_pos, Vector3(randf_range(16.0, 20.0), randf_range(28.0, 64.0), randf_range(16.0, 20.0)), pal[0] as Color, pal[1] as Color, "", Color.WHITE, Vector3.RIGHT, face_road_yaw)
@@ -3363,6 +3363,10 @@ func _add_city_neon_sign(pos: Vector3, yaw: float, txt: String, col: Color, vert
 	var rim := StandardMaterial3D.new()
 	rim.albedo_color = col; rim.emission_enabled = true; rim.emission = col; rim.emission_energy_multiplier = 4.2
 	_night_emissive_mats.append(rim)
+	# Poste metálico de soporte hasta el suelo (-0.65m) para que ningún letrero flote en el aire!
+	var bot_off: float = -2.75 if vertical else -0.68
+	var pole_h: float = maxf(1.5, (pos.y + bot_off) + 0.65)
+	_h_box(sn, Vector3(0.0, bot_off - pole_h * 0.5, -0.08), Vector3(0.26, pole_h, 0.26), bg)
 	if vertical:
 		_h_box(sn, Vector3(0.0, 0.0, 0.0), Vector3(1.5, 5.4, 0.24), bg)
 		_h_box(sn, Vector3(0.0, 2.75, 0.02), Vector3(1.6, 0.14, 0.28), rim)
@@ -4633,18 +4637,27 @@ func _sig_road_pose(idx: int) -> Dictionary:
 	var yaw: float = atan2(ff.x, ff.z)
 	return {"p": p, "f": ff, "r": r, "yaw": yaw}
 
+func _sig_ground_pose(idx: int) -> Dictionary:
+	var d: Dictionary = _sig_road_pose(idx)
+	var p: Vector3 = d["p"] as Vector3
+	d["p"] = Vector3(p.x, -0.50, p.z)
+	return d
+
 func _sig_arch(root: Node3D, idx: int, span: float, h: float, thick: float, col_mat: Material, top_mat: Material, neon_mat: Material = null) -> void:
 	var d: Dictionary = _sig_road_pose(idx)
 	var p: Vector3 = d["p"] as Vector3
 	var r: Vector3 = d["r"] as Vector3
 	var yaw: float = float(d["yaw"])
 	var half_s: float = span * 0.5
-	var p_left: Vector3 = p - r * half_s + Vector3(0.0, h * 0.5, 0.0)
-	var p_right: Vector3 = p + r * half_s + Vector3(0.0, h * 0.5, 0.0)
+	var top_y: float = p.y + h
+	var leg_h: float = maxf(h, top_y + 0.65)
+	var leg_cy: float = top_y - leg_h * 0.5
+	var p_left: Vector3 = Vector3(p.x - r.x * half_s, leg_cy, p.z - r.z * half_s)
+	var p_right: Vector3 = Vector3(p.x + r.x * half_s, leg_cy, p.z + r.z * half_s)
 	if not _is_clear_of_road(p_left, ROAD_WIDTH * 0.5 + 0.6) or not _is_clear_of_road(p_right, ROAD_WIDTH * 0.5 + 0.6):
 		return
-	_sig_box(root, p_left, Vector3(thick, h, thick), col_mat, yaw, 0.0, 0.0, true)
-	_sig_box(root, p_right, Vector3(thick, h, thick), col_mat, yaw, 0.0, 0.0, true)
+	_sig_box(root, p_left, Vector3(thick, leg_h, thick), col_mat, yaw, 0.0, 0.0, true)
+	_sig_box(root, p_right, Vector3(thick, leg_h, thick), col_mat, yaw, 0.0, 0.0, true)
 	_sig_box(root, p + Vector3(0.0, h, 0.0), Vector3(span + thick * 1.4, thick * 1.1, thick * 1.1), top_mat, yaw, 0.0, 0.0, true)
 	if neon_mat:
 		_sig_box(root, p + Vector3(0.0, h - thick * 0.55, 0.0), Vector3(span - thick, 0.35, 0.35), neon_mat, yaw, 0.0, 0.0, true)
@@ -4667,7 +4680,7 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 4.0, 10.5, 0.85, deco_w, neon_tq, neon_pk)
 			for i in range(4, SAMPLES, step_side):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 6.5) * (1.0 if (i % 2 == 0) else -1.0)
 				_sig_cyl(root, p + Vector3(0, 1.8, 0), 0.12, 0.12, 3.6, deco_w, 6)
 				_sig_cyl(root, p + Vector3(0, 3.7, 0), 0.2, 2.8, 0.9, neon_pk if (i % 4 == 0) else neon_tq, 8)
@@ -4678,7 +4691,7 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 5.0, 12.0, 1.2, steel, steel, n_cy)
 			for i in range(6, SAMPLES, step_side):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				for s in [-1.0, 1.0]:
 					var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 7.5) * s
 					_sig_box(root, p + Vector3(0, 9.0, 0), Vector3(0.9, 18.0, 0.9), steel, float(d["yaw"]))
@@ -4690,7 +4703,7 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 3.6, 9.5, 0.8, m_wht, m_red, m_gld)
 			for i in range(5, SAMPLES, step_side):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 14.0) * (1.0 if (i % 2 == 0) else -1.0)
 				_sig_cyl(root, p + Vector3(0, 8.0, 0), 0.12, 0.28, 16.0, m_wht, 8)
 				_sig_box(root, p + Vector3(0, 11.0, 0), Vector3(0.14, 7.5, 3.6), m_wht, float(d["yaw"]))
@@ -4700,7 +4713,7 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 8.0, 13.5, 3.6, rock1, rock2)
 			for i in range(3, SAMPLES, step_side):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				var s: float = 1.0 if (i % 2 == 0) else -1.0
 				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 13.0) * s
 				_sig_cyl(root, p + Vector3(0, 9.0, 0), 3.4, 6.2, 18.0, rock1 if (i % 4 == 0) else rock2, 7)
@@ -4711,7 +4724,7 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 6.0, 14.0, 0.9, red_p, wood)
 			for i in range(6, SAMPLES, step_side):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				var s: float = 1.0 if (i % 2 == 0) else -1.0
 				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 11.5) * s
 				_sig_box(root, p + Vector3(0, 3.0, 0), Vector3(7.0, 6.0, 6.5), wood, float(d["yaw"]))
@@ -4722,7 +4735,7 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 6.5, 13.0, 2.6, obs, obs, lava)
 			for i in range(4, SAMPLES, maxi(6, SAMPLES / 28)):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				for s in [-1.0, 1.0]:
 					var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 8.5) * s
 					_sig_box(root, p + Vector3(0, 0.12, 0), Vector3(5.0, 0.24, 14.0), lava, float(d["yaw"]))
@@ -4735,7 +4748,7 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 5.0, 9.5, 0.7, tent_r, tent_w)
 			for i in range(5, SAMPLES, step_side):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				var s: float = 1.0 if (i % 2 == 0) else -1.0
 				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 11.0) * s
 				_sig_cyl(root, p + Vector3(0, 3.0, 0), 0.4, 5.2, 6.0, tent_r if (i % 4 == 0) else tent_w, 6)
@@ -4747,7 +4760,7 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 6.0, 12.0, 2.2, stone, moss)
 			for i in range(4, SAMPLES, step_side):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				for s in [-1.0, 1.0]:
 					var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 10.5) * s
 					_sig_cyl(root, p + Vector3(0, 8.0, 0), 0.9, 1.6, 16.0, bark, 7)
@@ -4759,7 +4772,7 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 4.5, 11.5, 1.0, st_wht, st_blue, flood)
 			for i in range(4, SAMPLES, maxi(8, SAMPLES / 22)):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 11.0)
 				_sig_cyl(root, p + Vector3(0, 12.0, 0), 0.35, 0.65, 24.0, st_wht, 8)
 				_sig_box(root, p + Vector3(0, 24.0, 0), Vector3(5.5, 2.2, 0.8), flood, float(d["yaw"]))
@@ -4769,7 +4782,7 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 6.0, 13.0, 2.4, ice1, ice2, ice1)
 			for i in range(4, SAMPLES, step_side):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				var s: float = 1.0 if (i % 2 == 0) else -1.0
 				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 13.5) * s
 				_sig_cyl(root, p + Vector3(0, 10.0, 0), 0.3, 6.4, 20.0, ice1 if (i % 4 == 0) else ice2, 5)
@@ -4781,7 +4794,7 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 4.0, 10.0, 0.9, it_g, it_w, it_r)
 			for i in range(4, SAMPLES, maxi(7, SAMPLES / 26)):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				for s in [-1.0, 1.0]:
 					var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 8.5) * s
 					_sig_cyl(root, p + Vector3(0, 6.5, 0), 0.4, 1.5, 13.0, cyp, 7)
@@ -4791,7 +4804,7 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 4.5, 10.0, 0.85, dark_s, dark_s, amb)
 			for i in range(3, SAMPLES, maxi(6, SAMPLES / 30)):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				for s in [-1.0, 1.0]:
 					var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 3.8) * s
 					_sig_box(root, p + Vector3(0, 2.2, 0), Vector3(0.45, 4.4, 0.45), dark_s, float(d["yaw"]))
@@ -4804,7 +4817,7 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 8.0, 16.5, 1.6, crane_y, crane_y)
 			for i in range(4, SAMPLES, maxi(8, SAMPLES / 22)):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				for s in [-1.0, 1.0]:
 					var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 9.5) * s
 					var cm := c_red if ((i + int(s + 2)) % 3 == 0) else (c_blu if ((i + int(s + 2)) % 3 == 1) else c_grn)
@@ -4820,7 +4833,7 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 5.0, 11.5, 1.05, torii_r, torii_r, torii_b)
 			for i in range(4, SAMPLES, maxi(6, SAMPLES / 28)):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				for s in [-1.0, 1.0]:
 					var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 8.5) * s
 					_sig_cyl(root, p + Vector3(0, 3.5, 0), 0.4, 0.7, 7.0, trunk, 6)
@@ -4839,7 +4852,7 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 5.0, 10.5, 1.1, wood, wood)
 			for i in range(3, SAMPLES, maxi(6, SAMPLES / 30)):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				for s in [-1.0, 1.0]:
 					var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 8.5) * s
 					_sig_cyl(root, p + Vector3(0, 4.0, 0), 0.45, 0.75, 8.0, wood, 6)
@@ -4852,7 +4865,7 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 5.0, 10.0, 0.7, salt_w, mirror, mirror)
 			for i in range(6, SAMPLES, step_side):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				var s: float = 1.0 if (i % 2 == 0) else -1.0
 				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 12.0) * s
 				_sig_cyl(root, p + Vector3(0, 4.0, 0), 0.45, 0.55, 8.0, cact, 7)
@@ -4863,7 +4876,7 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 4.5, 10.0, 1.0, wht, wht, dome_b)
 			for i in range(5, SAMPLES, step_side):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				var s: float = 1.0 if (i % 2 == 0) else -1.0
 				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 11.5) * s
 				_sig_box(root, p + Vector3(0, 3.5, 0), Vector3(7.0, 7.0, 7.0), wht, float(d["yaw"]))
@@ -4875,7 +4888,7 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 4.8, 12.0, 0.9, sail, lux_g, lux_p)
 			for i in range(5, SAMPLES, step_side):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				var s: float = 1.0 if (i % 2 == 0) else -1.0
 				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 12.0) * s
 				_sig_cyl(root, p + Vector3(0, 10.0, 0), 0.3, 4.8, 20.0, sail, 4, 0.0, float(d["yaw"]))
@@ -4884,11 +4897,11 @@ func _build_unique_track_signature() -> void:
 			var aur_v := _sig_mat(Color(0.58, 0.22, 1.0), 0.1, 0.0, Color(0.54, 0.18, 1.0), 3.8)
 			var dome := _sig_mat(Color(0.88, 0.92, 0.96), 0.40, 0.35)
 			for i in range(4, SAMPLES, maxi(10, SAMPLES / 14)):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				var p: Vector3 = d["p"] + Vector3(0, 42.0, 0)
 				_sig_box(root, p, Vector3(42.0, 4.5, 1.2), aur_g if (i % 2 == 0) else aur_v, float(d["yaw"]), 0.0, 0.18, true)
 			for i in range(6, SAMPLES, step_side):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				var s: float = 1.0 if (i % 2 == 0) else -1.0
 				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 13.0) * s
 				_sig_sphere(root, p + Vector3(0, 2.0, 0), 5.5, dome, Vector3(1.0, 0.7, 1.0))
@@ -4898,13 +4911,13 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 6.0, 12.5, 1.8, lime, lime, gold)
 			for i in range(6, SAMPLES, maxi(14, SAMPLES / 10)):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				var s: float = 1.0 if (i % 2 == 0) else -1.0
 				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 26.0) * s
 				_sig_cyl(root, p + Vector3(0, 18.0, 0), 0.4, 24.0, 36.0, lime, 4, 0.0, float(d["yaw"]))
 				_sig_cyl(root, p + Vector3(0, 36.5, 0), 0.1, 2.2, 3.6, gold, 4, 0.0, float(d["yaw"]))
 			for i in range(4, SAMPLES, step_side):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				var s: float = -1.0 if (i % 2 == 0) else 1.0
 				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 8.0) * s
 				_sig_cyl(root, p + Vector3(0, 6.0, 0), 0.65, 1.15, 12.0, lime, 4)
@@ -4916,7 +4929,7 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 4.5, 9.5, 0.85, bamb, tiki_r, hib)
 			for i in range(5, SAMPLES, step_side):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				var s: float = 1.0 if (i % 2 == 0) else -1.0
 				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 10.5) * s
 				_sig_cyl(root, p + Vector3(0, 2.5, 0), 0.3, 0.35, 5.0, bamb, 6)
@@ -4927,7 +4940,7 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 5.0, 10.5, 0.9, alu, sil)
 			for i in range(4, SAMPLES, maxi(7, SAMPLES / 24)):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				for s in [-1.0, 1.0]:
 					var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 9.5) * s
 					_sig_box(root, p + Vector3(0, 2.2, 0), Vector3(6.5, 0.28, 4.2), sil, float(d["yaw"]), 0.45 * s)
@@ -4941,7 +4954,7 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 5.5, 18.0, 1.35, tit, tit, cyan_b)
 			for i in range(6, SAMPLES, step_side):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				var s: float = 1.0 if (i % 2 == 0) else -1.0
 				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 14.0) * s
 				_sig_sphere(root, p + Vector3(0, 4.0, 0), 6.5, tit, Vector3(1.0, 0.85, 1.0))
@@ -4951,7 +4964,7 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 4.8, 12.5, 1.25, ob_m, ch_g, ch_g)
 			for i in range(5, SAMPLES, step_side):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				for s in [-1.0, 1.0]:
 					var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 8.0) * s
 					_sig_cyl(root, p + Vector3(0, 6.5, 0), 0.4, 0.9, 13.0, ob_m, 8)
@@ -4963,7 +4976,7 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 5.5, 11.0, 1.1, timber, timber)
 			for i in range(4, SAMPLES, step_side):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				var s: float = 1.0 if (i % 2 == 0) else -1.0
 				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 11.5) * s
 				_sig_cyl(root, p + Vector3(0, 11.0, 0), 1.4, 2.6, 22.0, timber, 7)
@@ -4977,7 +4990,7 @@ func _build_unique_track_signature() -> void:
 			for ai in arch_idxs:
 				_sig_arch(root, ai, ROAD_WIDTH + 6.0, 12.0, 2.2, maya_s, maya_d, fire)
 			for i in range(6, SAMPLES, maxi(14, SAMPLES / 10)):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				var s: float = 1.0 if (i % 2 == 0) else -1.0
 				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 22.0) * s
 				# Ziggurat escalonado maya de 4 niveles
@@ -4987,7 +5000,7 @@ func _build_unique_track_signature() -> void:
 				_sig_box(root, p + Vector3(0, 14.5, 0), Vector3(6.0, 3.0, 6.0), maya_d, float(d["yaw"]))
 				_sig_sphere(root, p + Vector3(0, 16.8, 0), 1.4, fire)
 			for i in range(4, SAMPLES, step_side):
-				var d := _sig_road_pose(i)
+				var d := _sig_ground_pose(i)
 				for s in [-1.0, 1.0]:
 					var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 6.5) * s
 					_sig_box(root, p + Vector3(0, 2.0, 0), Vector3(1.4, 4.0, 1.4), maya_s, float(d["yaw"]))
@@ -5035,9 +5048,10 @@ func _build_interactive_track_features() -> void:
 			var yaw: float = float(d["yaw"])
 			_sig_box(feat_root, p + Vector3(0.0, 0.58, 0.0), Vector3(4.8, 0.20, 8.6), r_body, yaw, -0.22, 0.0, true)
 			_sig_box(feat_root, p + Vector3(0.0, 0.72, 0.0), Vector3(4.9, 0.12, 1.4), r_edge, yaw, -0.22, 0.0, true)
+			_sig_box(feat_root, p + (d["f"] as Vector3) * 2.2 + Vector3(0.0, 0.32, 0.0), Vector3(4.6, 0.85, 3.6), r_body, yaw, 0.0, 0.0, true)
 			_stunt_ramps.append({"pos": p})
 
-	# 3. FLECHAS LED REFLECTANTES AUTOMÁTICAS EN CURVAS CERRADAS (guían la vista a 300+ km/h!)
+	# 3. FLECHAS LED REFLECTANTES AUTOMÁTICAS EN CURVAS CERRADAS (con postes reales anclados al suelo!)
 	var chev_bg := _sig_mat(Color(0.07, 0.08, 0.10), 0.50, 0.40)
 	var chev_col: Color = Color(0.14, 0.94, 1.0) if (track_id in [1, 9, 14, 23]) else (Color(1.0, 0.30, 0.12) if (track_id in [5, 15, 26]) else Color(1.0, 0.76, 0.12))
 	var chev_led := _sig_mat(chev_col, 0.18, 0.10, chev_col, 3.6)
@@ -5057,6 +5071,12 @@ func _build_interactive_track_features() -> void:
 			var d: Dictionary = _sig_road_pose(i + 2)
 			var p: Vector3 = (d["p"] as Vector3) + (d["r"] as Vector3) * ((ROAD_WIDTH * 0.5 + 2.4) * out_side)
 			var yaw: float = float(d["yaw"])
+			var post_top: float = p.y + 1.1
+			var post_h: float = maxf(1.6, post_top + 0.65)
+			var post_cy: float = post_top - post_h * 0.5
+			var pr: Vector3 = d["r"] as Vector3
+			_sig_box(feat_root, Vector3(p.x - pr.x * 0.9, post_cy, p.z - pr.z * 0.9), Vector3(0.18, post_h, 0.18), chev_bg, yaw, 0.0, 0.0, true)
+			_sig_box(feat_root, Vector3(p.x + pr.x * 0.9, post_cy, p.z + pr.z * 0.9), Vector3(0.18, post_h, 0.18), chev_bg, yaw, 0.0, 0.0, true)
 			_sig_box(feat_root, p + Vector3(0.0, 1.8, 0.0), Vector3(2.8, 1.6, 0.25), chev_bg, yaw, 0.0, 0.0, true)
 			_sig_box(feat_root, p + Vector3(0.0, 1.8, 0.0), Vector3(2.2, 0.55, 0.32), chev_led, yaw, 0.0, 0.0, true)
 
@@ -5150,17 +5170,18 @@ func _build_roadside_details_and_life() -> void:
 				var kp: Vector3 = (kd["p"] as Vector3) + (kd["r"] as Vector3) * ((ROAD_WIDTH * 0.5 - 0.55) * in_side)
 				_sig_box(det_root, kp + Vector3(0.0, 0.14, 0.0), Vector3(1.1, 0.24, 3.8), kerb_a_mat if (ki % 2 == 0) else kerb_b_mat, float(kd["yaw"]), 0.0, 0.0, true)
 
-			# C) Escapatoria lateral (trampa de grava / banco de nieve / arcén) + Muro de llantas en el exterior
+			# C) Escapatoria lateral sólida hasta el suelo (-0.65m) + Muro de llantas en el exterior (CERO alfombras flotantes!)
 			var od: Dictionary = _sig_road_pose(i + 2)
 			var op: Vector3 = (od["p"] as Vector3) + (od["r"] as Vector3) * ((ROAD_WIDTH * 0.5 + 3.4) * out_side)
 			var oyaw: float = float(od["yaw"])
-			_sig_box(det_root, op + Vector3(0.0, 0.04, 0.0), Vector3(5.6, 0.12, 16.0), gravel_mat, oyaw, 0.0, 0.0, true)
+			var run_h: float = maxf(0.28, op.y + 0.65)
+			_sig_box(det_root, Vector3(op.x, op.y + 0.04 - run_h * 0.5, op.z), Vector3(5.6, run_h, 16.0), gravel_mat, oyaw, 0.0, 0.0, true)
 			if is_gp or is_urban:
 				for ti in range(-2, 3):
 					var tp: Vector3 = op + (od["r"] as Vector3) * (2.6 * out_side) + (od["f"] as Vector3) * (float(ti) * 1.35)
 					_sig_cyl(det_root, tp + Vector3(0.0, 0.55, 0.0), 0.55, 0.55, 1.1, tire_mat, 8, 0.0, 0.0, 0.0, true)
 
-	# 2. MOBILIARIO REALISTA A PIE DE PISTA + PANTALLAS LED DEPORTIVAS + CAMIONES DE PADDOCK
+	# 2. MOBILIARIO REALISTA A PIE DE PISTA + PANTALLAS LED DEPORTIVAS + CAMIONES DE PADDOCK (100% anclados al suelo!)
 	var mob_step: int = maxi(14, SAMPLES / 14)
 	for i in range(10, SAMPLES - 8, mob_step):
 		var d: Dictionary = _sig_road_pose(i)
@@ -5169,37 +5190,44 @@ func _build_roadside_details_and_life() -> void:
 		var yaw: float = float(d["yaw"])
 		var s: float = 1.0 if ((i / mob_step) % 2 == 0) else -1.0
 		var pos_side: Vector3 = p + r * ((ROAD_WIDTH * 0.5 + 5.2) * s)
+		var ped_h: float = maxf(0.0, pos_side.y + 0.60)
 
 		if is_gp:
-			# Caseta de comisarios (Marshal) + Torre de cámara TV o Pantalla LED de sector
+			# Caseta de comisarios (Marshal) + Torre de cámara TV o Pantalla LED de sector con base al suelo
 			if (i / mob_step) % 2 == 0:
+				if ped_h > 0.15:
+					_sig_box(det_root, Vector3(pos_side.x, pos_side.y - ped_h * 0.5, pos_side.z), Vector3(2.6, ped_h, 2.6), steel_mat, yaw)
 				_sig_box(det_root, pos_side + Vector3(0.0, 1.4, 0.0), Vector3(2.4, 2.8, 2.4), wht_mat, yaw)
 				_sig_box(det_root, pos_side + Vector3(0.0, 2.95, 0.0), Vector3(2.8, 0.28, 2.8), kerb_a_mat, yaw)
 			else:
-				_sig_box(det_root, pos_side + Vector3(0.0, 2.8, 0.0), Vector3(0.5, 5.6, 0.5), steel_mat, yaw)
+				var st_h: float = 5.6 + ped_h
+				_sig_box(det_root, Vector3(pos_side.x, pos_side.y + 5.6 - st_h * 0.5, pos_side.z), Vector3(0.5, st_h, 0.5), steel_mat, yaw)
 				_sig_box(det_root, pos_side + Vector3(0.0, 5.4, 0.0), Vector3(6.8, 2.4, 0.45), steel_mat, yaw)
 				_sig_box(det_root, pos_side + Vector3(0.0, 5.4, 0.0), Vector3(6.2, 1.9, 0.52), led_mat, yaw)
 		elif is_urban:
-			# Pantalla LED urbana + barreras Jersey reflectantes
-			_sig_box(det_root, pos_side + Vector3(0.0, 3.2, 0.0), Vector3(0.45, 6.4, 0.45), steel_mat, yaw)
+			# Pantalla LED urbana anclada al suelo
+			var u_h: float = 6.4 + ped_h
+			_sig_box(det_root, Vector3(pos_side.x, pos_side.y + 6.4 - u_h * 0.5, pos_side.z), Vector3(0.45, u_h, 0.45), steel_mat, yaw)
 			_sig_box(det_root, pos_side + Vector3(0.0, 5.6, 0.0), Vector3(5.8, 2.2, 0.40), led_mat, yaw)
 		else:
-			# Postes de madera con cinta reflectante de Rally + rocas/arbustos bajos variados!
+			# Postes de madera de Rally anclados al suelo!
 			var stake_m := _sig_mat(Color(0.42, 0.26, 0.14), 0.88, 0.0)
-			_sig_cyl(det_root, pos_side + Vector3(0.0, 0.9, 0.0), 0.12, 0.14, 1.8, stake_m, 6)
+			var sk_h: float = 1.8 + ped_h
+			_sig_cyl(det_root, Vector3(pos_side.x, pos_side.y + 1.8 - sk_h * 0.5, pos_side.z), 0.12, 0.14, sk_h, stake_m, 6)
 			_sig_box(det_root, pos_side + Vector3(0.0, 1.5, 0.0), Vector3(0.32, 0.28, 0.32), led_mat, yaw)
 
-	# Camiones de escudería en el Paddock (junto a la recta de salida en pistas GP!)
+	# Camiones de escudería en el Paddock (anclados al suelo -0.50m!)
 	if is_gp:
 		var pd: Dictionary = _sig_road_pose(3)
 		var truck_cols: Array[Color] = [Color(0.86, 0.12, 0.14), Color(0.10, 0.38, 0.88), Color(0.96, 0.76, 0.14)]
 		for ti in range(3):
 			var tp: Vector3 = (pd["p"] as Vector3) - (pd["r"] as Vector3) * (ROAD_WIDTH * 0.5 + 14.5) + (pd["f"] as Vector3) * (float(ti - 1) * 14.5)
+			tp.y = -0.50
 			var tm := _sig_mat(truck_cols[ti], 0.36, 0.45)
-			_sig_box(det_root, tp + Vector3(0.0, 2.1, 0.0), Vector3(2.8, 3.8, 10.5), tm, float(pd["yaw"]))
-			_sig_box(det_root, tp + (pd["f"] as Vector3) * 6.4 + Vector3(0.0, 1.7, 0.0), Vector3(2.6, 3.0, 2.6), wht_mat, float(pd["yaw"]))
+			_sig_box(det_root, tp + Vector3(0.0, 2.0, 0.0), Vector3(2.8, 3.8, 10.5), tm, float(pd["yaw"]))
+			_sig_box(det_root, tp + (pd["f"] as Vector3) * 6.4 + Vector3(0.0, 1.6, 0.0), Vector3(2.6, 3.0, 2.6), wht_mat, float(pd["yaw"]))
 
-	# 3. VEGETACIÓN LATERAL VARIADA Y ROCAS DE BORDE (3 tamaños e inclinaciones, cero hileras repetidas!)
+	# 3. VEGETACIÓN LATERAL VARIADA Y ROCAS DE BORDE (ancladas al suelo -0.50m!)
 	var rock_mat := _sig_mat(Color(0.46, 0.46, 0.48) if is_snow else (Color(0.68, 0.36, 0.20) if is_desert else Color(0.36, 0.38, 0.34)), 0.92, 0.0)
 	var bush_col: Color = Color(0.88, 0.36, 0.12) if track_id == 15 else (Color(0.96, 0.58, 0.74) if track_id == 13 else (Color(0.24, 0.52, 0.24) if is_desert else Color(0.14, 0.44, 0.18)))
 	var bush_mat := _sig_mat(bush_col, 0.86, 0.0)
@@ -5209,20 +5237,22 @@ func _build_roadside_details_and_life() -> void:
 		for s in [-1.0, 1.0]:
 			var lat_r: float = ROAD_WIDTH * 0.5 + 5.0 + float((i * 7 + int(s + 2)) % 6) * 1.4
 			var vp: Vector3 = (d["p"] as Vector3) + (d["r"] as Vector3) * (lat_r * s)
+			vp.y = -0.50
 			if not _is_clear_of_road(vp, ROAD_WIDTH * 0.5 + 3.2):
 				continue
 			var sc_v: float = 0.75 + float((i * 11) % 5) * 0.28
 			if is_desert or is_snow or track_id == 5:
-				_sig_sphere(det_root, vp + Vector3(0.0, 0.7 * sc_v, 0.0), 1.4 * sc_v, rock_mat, Vector3(1.3, 0.72, 1.1))
+				_sig_sphere(det_root, vp + Vector3(0.0, 0.55 * sc_v, 0.0), 1.4 * sc_v, rock_mat, Vector3(1.3, 0.72, 1.1))
 			else:
-				_sig_sphere(det_root, vp + Vector3(0.0, 0.85 * sc_v, 0.0), 1.5 * sc_v, bush_mat, Vector3(1.25, 0.78, 1.15))
+				_sig_sphere(det_root, vp + Vector3(0.0, 0.65 * sc_v, 0.0), 1.5 * sc_v, bush_mat, Vector3(1.25, 0.78, 1.15))
 
 	# 4. VIDA EN MOVIMIENTO A LOS LADOS DE LA PISTA (Turbinas, Dirigibles, Aves, Monorriel, Fuego!)
-	# A) Turbinas eólicas con aspas girando realmente (Autopista Solar 22 y Cumbre Titanio 23)
+	# A) Turbinas eólicas con aspas girando realmente (ancladas al suelo -0.50m!)
 	if track_id in [22, 23]:
 		for tf in [0.16, 0.38, 0.62, 0.84]:
 			var d: Dictionary = _sig_road_pose(int(float(SAMPLES) * float(tf)))
 			var tp: Vector3 = (d["p"] as Vector3) + (d["r"] as Vector3) * (ROAD_WIDTH * 0.5 + 22.0)
+			tp.y = -0.50
 			if not _is_clear_of_road(tp, ROAD_WIDTH * 0.5 + 10.0):
 				continue
 			_sig_cyl(live_root, tp + Vector3(0.0, 18.0, 0.0), 0.45, 0.95, 36.0, wht_mat, 8, 0.0, 0.0, 0.0, true)
