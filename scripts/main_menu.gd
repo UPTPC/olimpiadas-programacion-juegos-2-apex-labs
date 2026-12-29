@@ -1935,7 +1935,7 @@ func _on_start_or_unlock_pressed() -> void:
 	if _music_player:
 		_music_player.stop()
 	if _start_btn:
-		_start_btn.text = "CARGANDO..."
+		_start_btn.text = "CARGANDO CIRCUITO..."
 		_start_btn.disabled = true
 	gc.set("launched_from_3d_menu", true)
 	gc.set("opened_full_garage", false)
@@ -1944,7 +1944,23 @@ func _on_start_or_unlock_pressed() -> void:
 	var r_path: String = str(gc.get("race_scene_path"))
 	if r_path.is_empty():
 		r_path = "res://main.tscn"
-	get_tree().call_deferred("change_scene_to_file", r_path)
+	# Mostrar overlay inmediato y ceder 2 frames al navegador para evitar sensación de congelamiento
+	var ld := ColorRect.new()
+	ld.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ld.color = Color(0.03, 0.035, 0.05, 0.82)
+	var cc := CenterContainer.new()
+	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ld.add_child(cc)
+	var lb := Label.new()
+	lb.text = "CARGANDO CIRCUITO 3D..."
+	lb.add_theme_font_size_override("font_size", 32)
+	lb.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0))
+	cc.add_child(lb)
+	if _ui_layer:
+		_ui_layer.add_child(ld)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	get_tree().change_scene_to_file(r_path)
 
 func _on_open_full_garage() -> void:
 	if _is_loading_scene:

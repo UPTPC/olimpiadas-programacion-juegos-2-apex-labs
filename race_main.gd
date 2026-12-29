@@ -343,40 +343,47 @@ func _ready() -> void:
 		hud.touch_pause_requested.connect(_toggle_pause)
 
 	_build_rain_emitter()
-	_music = _load_script("res://music_synth.gd").new()
-	_music.name = "DynamicMusic"
-	add_child(_music)
-	_siren = _load_script("res://siren_synth.gd").new()
-	_siren.name = "PoliceSiren"
-	add_child(_siren)
-	_online_mgr = _load_script("res://multiplayer_mgr.gd").new()
-	_online_mgr.name = "OnlineMultiplayer"
-	_online_mgr.remote_root = self
-	_online_mgr.local_car_ref = player_car
-	add_child(_online_mgr)
-	_online_mgr.status_changed.connect(func(msg: String, ok: bool):
-		if hud and hud.has_method("set_online_status"):
-			hud.set_online_status(msg, ok)
-		if hud and _race_running:
-			hud.show_event_banner(msg, Color(0.28, 0.96, 0.56) if ok else Color(1.0, 0.36, 0.30))
-	)
-	_online_mgr.remote_race_start_received.connect(func(r_track: int, r_weather: int, r_laps: int):
-		if hud:
-			hud.force_enter_race_hud()
-			hud.show_event_banner("SALA ONLINE SINCRONIZADA  ·  INICIANDO CARRERA", Color(0.28, 0.96, 0.56))
-			_skip_rpc_broadcast = true
-			_on_race_started(
-				str(hud.driver_name), hud.selected_paint, hud.selected_underglow,
-				r_weather, int(hud.selected_car), int(hud.selected_difficulty), r_laps, r_track
-			)
-			_skip_rpc_broadcast = false
-	)
+	if not from_3d_menu:
+		_music = _load_script("res://music_synth.gd").new()
+		_music.name = "DynamicMusic"
+		add_child(_music)
+		_siren = _load_script("res://siren_synth.gd").new()
+		_siren.name = "PoliceSiren"
+		add_child(_siren)
+		_online_mgr = _load_script("res://multiplayer_mgr.gd").new()
+		_online_mgr.name = "OnlineMultiplayer"
+		_online_mgr.remote_root = self
+		_online_mgr.local_car_ref = player_car
+		add_child(_online_mgr)
+		_online_mgr.status_changed.connect(func(msg: String, ok: bool):
+			if hud and hud.has_method("set_online_status"):
+				hud.set_online_status(msg, ok)
+			if hud and _race_running:
+				hud.show_event_banner(msg, Color(0.28, 0.96, 0.56) if ok else Color(1.0, 0.36, 0.30))
+		)
+		_online_mgr.remote_race_start_received.connect(func(r_track: int, r_weather: int, r_laps: int):
+			if hud:
+				hud.force_enter_race_hud()
+				hud.show_event_banner("SALA ONLINE SINCRONIZADA  ·  INICIANDO CARRERA", Color(0.28, 0.96, 0.56))
+				_skip_rpc_broadcast = true
+				_on_race_started(
+					str(hud.driver_name), hud.selected_paint, hud.selected_underglow,
+					r_weather, int(hud.selected_car), int(hud.selected_difficulty), r_laps, r_track
+				)
+				_skip_rpc_broadcast = false
+		)
+	else:
+		if gc_init and str(gc_init.get("game_mode")) == "Persecución":
+			_siren = _load_script("res://siren_synth.gd").new()
+			_siren.name = "PoliceSiren"
+			add_child(_siren)
 	_apply_weather(0)
 	_apply_graphics_quality(0)
 	_apply_desktop_aaa_environment()
 	if OS.has_feature("web"):
 		_init_web_hud_bridge()
-		_warmup_web_shaders()
+		if not from_3d_menu:
+			_warmup_web_shaders()
 	var gc := get_node_or_null("/root/GameConfig")
 	if gc:
 		if bool(gc.get("launched_from_3d_menu")):
@@ -911,28 +918,30 @@ func _build_track_and_grid(t_idx: int) -> void:
 			if hud: hud.show_event_banner("RETÉN DESTROZADO  ·  +$%d SP" % sm_b, Color(1.0, 0.78, 0.18))
 		)
 
-	traffic_mgr = _load_script("res://traffic_manager.gd").new()
-	traffic_mgr.name = "UrbanTraffic"
-	add_child(traffic_mgr)
-	traffic_mgr.setup(track, player_car)
-	traffic_mgr.near_miss_triggered.connect(func(cash: int, _n: float):
-		var bonus: int = _award_combo_cash(cash)
-		_add_sp_risk(bonus)
-		if player_car and player_car._engine_synth and player_car._engine_synth.has_method("trigger_whoosh"):
-			player_car._engine_synth.trigger_whoosh(0.92)
-		var sm := get_node_or_null("/root/SoundManager")
-		if sm and sm.has_method("play_ui_select"): sm.play_ui_select()
-		if hud: hud.show_event_banner("CASI CHOQUE  ·  +$%d SP  ·  +20%% N2O  ·  x%d" % [bonus, _combo_mult], Color(0.96, 0.86, 0.28))
-	)
-	traffic_mgr.speed_trap_triggered.connect(func(kmh: int, cash: int):
-		var bonus: int = _award_combo_cash(cash)
-		_add_sp_risk(bonus)
-		var sm := get_node_or_null("/root/SoundManager")
-		if sm and sm.has_method("play_ui_deploy"): sm.play_ui_deploy()
-		if hud:
-			hud.trigger_camera_flash()
-			hud.show_event_banner("RADAR: %d KM/H  ·  +$%d SP  ·  x%d" % [kmh, bonus, _combo_mult], Color(0.30, 0.92, 1.0))
-	)
+	var spawn_traffic_now: bool = (not skip_legacy_ai) or ((int(track.track_id) in [0, 1, 12, 14, 22]) and str(gc_grid.get("game_mode")) != "Contrarreloj")
+	if spawn_traffic_now:
+		traffic_mgr = _load_script("res://traffic_manager.gd").new()
+		traffic_mgr.name = "UrbanTraffic"
+		add_child(traffic_mgr)
+		traffic_mgr.setup(track, player_car)
+		traffic_mgr.near_miss_triggered.connect(func(cash: int, _n: float):
+			var bonus: int = _award_combo_cash(cash)
+			_add_sp_risk(bonus)
+			if player_car and player_car._engine_synth and player_car._engine_synth.has_method("trigger_whoosh"):
+				player_car._engine_synth.trigger_whoosh(0.92)
+			var sm := get_node_or_null("/root/SoundManager")
+			if sm and sm.has_method("play_ui_select"): sm.play_ui_select()
+			if hud: hud.show_event_banner("CASI CHOQUE  ·  +$%d SP  ·  +20%% N2O  ·  x%d" % [bonus, _combo_mult], Color(0.96, 0.86, 0.28))
+		)
+		traffic_mgr.speed_trap_triggered.connect(func(kmh: int, cash: int):
+			var bonus: int = _award_combo_cash(cash)
+			_add_sp_risk(bonus)
+			var sm := get_node_or_null("/root/SoundManager")
+			if sm and sm.has_method("play_ui_deploy"): sm.play_ui_deploy()
+			if hud:
+				hud.trigger_camera_flash()
+				hud.show_event_banner("RADAR: %d KM/H  ·  +$%d SP  ·  x%d" % [kmh, bonus, _combo_mult], Color(0.30, 0.92, 1.0))
+		)
 
 func _add_sp_risk(amount: int) -> void:
 	_sp_mult = clampi(maxi(_sp_mult, _combo_mult + (int(police_car.heat_level) if (police_car and police_car.in_pursuit) else 0)), 1, 10)
