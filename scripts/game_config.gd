@@ -4,7 +4,7 @@ extends Node
 
 const SAVE_PATH := "user://save_data.cfg"
 const SAVE_ENC_KEY := "ApexVel_GP_2026_Secret_v11!"
-const FULL_STORE_URL := "https://oviedodeivis194-debug.itch.io/apex-velocity-grand-prix"
+const FULL_STORE_URL := "https://apex-labs.itch.io/apex-velocity-grand-prix"
 const FULL_PRICE_LABEL := "$3.99 USD"
 const DEMO_MAX_TRACKS := 4
 const DEMO_MAX_CARS := 3
