@@ -372,6 +372,12 @@ func _build_graffiti_street_backdrop() -> void:
 	key_l.spot_range = 18.0
 	key_l.spot_angle = 48.0
 	key_l.shadow_enabled = not OS.has_feature("web")
+	if OS.has_feature("web"):
+		var wvp := get_viewport()
+		if wvp:
+			wvp.msaa_3d = Viewport.MSAA_DISABLED
+			wvp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+			wvp.scaling_3d_scale = 0.85
 	add_child(key_l)
 	key_l.look_at(Vector3(0.0, 0.65, 0.0), Vector3.UP)
 

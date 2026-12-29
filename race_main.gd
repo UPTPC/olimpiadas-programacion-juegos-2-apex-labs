@@ -160,6 +160,7 @@ var _web_cb_mute: Variant = null
 var _race_path: Path3D = null
 var _checkpoints_root: Node3D = null
 var _race_mgr: Node = null
+var _nitro_fx_rect: ColorRect = null
 var _nitro_fx_mat: ShaderMaterial = null
 var _nitro_fx_intensity: float = 0.0
 var _nfs_hud: CanvasLayer = null
@@ -228,7 +229,9 @@ func _ready() -> void:
 	_race_mgr = get_node_or_null("RaceManager")
 	var nfx_rect := get_node_or_null("NitroFXLayer/NitroFXRect") as ColorRect
 	if nfx_rect and nfx_rect.material is ShaderMaterial:
+		_nitro_fx_rect = nfx_rect
 		_nitro_fx_mat = nfx_rect.material as ShaderMaterial
+		_nitro_fx_rect.visible = false
 	_nfs_hud = get_node_or_null("NFSRacingHUD") as CanvasLayer
 	if _nfs_hud and _nfs_hud.has_method("set_race_hud_visible"):
 		_nfs_hud.call("set_race_hud_visible", false)
@@ -1950,12 +1953,12 @@ func _apply_graphics_quality(q_idx: int) -> void:
 		# ALTO OPTIMIZADO (Máxima fluidez 60 FPS en PC / Android HD 100% sin renderizado doble!)
 		if vp:
 			var dpr_a: float = clampf(DisplayServer.screen_get_scale(), 1.0, 3.0) if is_android else 1.0
-			vp.msaa_3d = Viewport.MSAA_2X if is_web else Viewport.MSAA_DISABLED
+			vp.msaa_3d = Viewport.MSAA_DISABLED
 			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if (is_web or is_android) else Viewport.SCREEN_SPACE_AA_FXAA
 			vp.use_taa = false
 			vp.use_debanding = false
 			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-			vp.scaling_3d_scale = (0.95 if is_web else (clampf(1.25 / dpr_a, 0.72, 0.90) if is_android else 0.90))
+			vp.scaling_3d_scale = (0.72 if _is_mobile_web else (0.85 if is_web else (clampf(1.25 / dpr_a, 0.72, 0.90) if is_android else 0.90)))
 		if _sun:
 			_sun.shadow_enabled = false
 		if _env:
@@ -2047,7 +2050,10 @@ func _process(delta: float) -> void:
 		_nitro_fx_intensity = lerpf(_nitro_fx_intensity, target_i, clampf(delta * rate, 0.0, 1.0))
 		if _nitro_fx_intensity < 0.002 and not nitro_on:
 			_nitro_fx_intensity = 0.0
-		_nitro_fx_mat.set_shader_parameter("intensity", _nitro_fx_intensity)
+		if _nitro_fx_rect:
+			_nitro_fx_rect.visible = (_nitro_fx_intensity > 0.01)
+		if _nitro_fx_intensity > 0.01:
+			_nitro_fx_mat.set_shader_parameter("intensity", _nitro_fx_intensity)
 
 	# 2. Actualizar HUD Modular Need for Speed (Velocímetro, Marcha, RPM, Barra Nitro + Logro 300 KM/H + Modo Drift)
 	if _nfs_hud and _nfs_hud.visible and player_car and _nfs_hud.has_method("update_hud"):
