@@ -648,6 +648,10 @@ func _build_menu_ui() -> void:
 	if is_demo_hdr:
 		var buy_btn := _make_top_util_btn("⭐ FULL / ULTRA ($3.99)", Color(0.98, 0.78, 0.22), _open_buy_full_modal, 210.0)
 		hdr_hb.add_child(buy_btn)
+		var lm_hdr := get_node_or_null("/root/LicenseManager")
+		if not OS.has_feature("web") and lm_hdr and lm_hdr.has_method("is_enforcement_active") and bool(lm_hdr.call("is_enforcement_active")):
+			var act_btn := _make_top_util_btn("🔑 ACTIVAR LICENCIA", Color(0.28, 0.94, 0.62), _open_license_modal, 195.0)
+			hdr_hb.add_child(act_btn)
 
 	if not OS.has_feature("web"):
 		var quit_btn := _make_top_util_btn("SALIR", AAATypography.COL_ACCENT_RED, func(): get_tree().quit(), 98.0)
@@ -1442,6 +1446,10 @@ var _ranking_modal: ColorRect = null
 var _ranking_lb_lbl: Label = null
 var _ranking_ach_vb: VBoxContainer = null
 var _buy_full_modal: ColorRect = null
+var _license_modal: ColorRect = null
+var _license_input: LineEdit = null
+var _license_status_lbl: Label = null
+var _license_submit_btn: Button = null
 var _turso_db: Node = null
 
 func _cycle_game_mode() -> void:
@@ -1518,6 +1526,89 @@ func _open_buy_full_modal() -> void:
 		var close_b := _make_top_util_btn("SEGUIR PROBANDO LA DEMO", AAATypography.COL_HAIRLINE, func(): _buy_full_modal.visible = false, 260.0)
 		vb.add_child(close_b)
 	_buy_full_modal.visible = true
+
+func _open_license_modal() -> void:
+	_play_ui_click(1.12)
+	var lm := get_node_or_null("/root/LicenseManager")
+	if _license_modal == null:
+		_license_modal = ColorRect.new()
+		_license_modal.name = "LicenseModal"
+		_license_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_license_modal.color = Color(0.02, 0.025, 0.04, 0.90)
+		_ui_layer.add_child(_license_modal)
+
+		var cc := CenterContainer.new()
+		cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_license_modal.add_child(cc)
+
+		var card := PanelContainer.new()
+		card.custom_minimum_size = Vector2(560, 0)
+		card.add_theme_stylebox_override("panel", AAATypography.make_luxury_panel(Color(0.28, 0.94, 0.62, 0.92), 12, 26, 22))
+		cc.add_child(card)
+
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 12)
+		card.add_child(vb)
+
+		var ttl := Label.new()
+		ttl.text = "🔑 ACTIVAR LICENCIA ULTRA (ITCH.IO)"
+		ttl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ttl.add_theme_font_size_override("font_size", 24)
+		ttl.add_theme_color_override("font_color", Color(0.32, 0.98, 0.66))
+		vb.add_child(ttl)
+
+		var desc := Label.new()
+		desc.text = "Ingresa el correo con el que compraste en itch.io o tu Download Key.\nCada compra permite activar hasta 2 dispositivos (1 Android + 1 PC)."
+		desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc.add_theme_font_size_override("font_size", 15)
+		desc.add_theme_color_override("font_color", Color(0.86, 0.90, 0.96))
+		vb.add_child(desc)
+
+		_license_input = LineEdit.new()
+		_license_input.placeholder_text = "tucorreo@gmail.com  o  clave de descarga"
+		_license_input.custom_minimum_size = Vector2(0, 50)
+		_license_input.add_theme_font_size_override("font_size", 18)
+		vb.add_child(_license_input)
+
+		_license_status_lbl = Label.new()
+		_license_status_lbl.text = ""
+		_license_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_license_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_license_status_lbl.add_theme_font_size_override("font_size", 15)
+		vb.add_child(_license_status_lbl)
+
+		_license_submit_btn = Button.new()
+		_license_submit_btn.text = "ACTIVAR EN ESTE DISPOSITIVO"
+		_license_submit_btn.custom_minimum_size = Vector2(0, 52)
+		_license_submit_btn.add_theme_font_size_override("font_size", 18)
+		AAATypography.style_luxury_button(_license_submit_btn, Color(0.22, 0.88, 0.56), true, 8)
+		_license_submit_btn.pressed.connect(func():
+			var l := get_node_or_null("/root/LicenseManager")
+			if l and l.has_method("activate_license") and _license_input:
+				_license_submit_btn.disabled = true
+				_license_status_lbl.text = "Verificando compra con itch.io..."
+				_license_status_lbl.add_theme_color_override("font_color", Color(0.82, 0.90, 1.0))
+				l.call("activate_license", _license_input.text)
+		)
+		vb.add_child(_license_submit_btn)
+
+		var close_l := _make_top_util_btn("CERRAR", AAATypography.COL_HAIRLINE, func(): _license_modal.visible = false, 180.0)
+		vb.add_child(close_l)
+
+		if lm and lm.has_signal("activation_finished"):
+			lm.connect("activation_finished", Callable(self, "_on_license_activation_finished"))
+	_license_modal.visible = true
+
+func _on_license_activation_finished(ok: bool, message: String, _used: int, _max_s: int) -> void:
+	if _license_submit_btn:
+		_license_submit_btn.disabled = false
+	if _license_status_lbl:
+		_license_status_lbl.text = message
+		_license_status_lbl.add_theme_color_override("font_color", Color(0.32, 0.98, 0.62) if ok else Color(1.0, 0.34, 0.30))
+	if ok:
+		_refresh_ui()
+		get_tree().call_deferred("reload_current_scene")
 
 func _cycle_weather_mode() -> void:
 	_play_ui_click(1.04)

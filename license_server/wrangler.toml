@@ -1,0 +1,9 @@
+name = "apex-velocity-license"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# Crea un KV Namespace gratuito en Cloudflare (`npx wrangler kv namespace create LICENSES_KV`)
+# y pega su ID aquí:
+# [[kv_namespaces]]
+# binding = "LICENSES_KV"
+# id = "PEGA_AQUI_TU_KV_ID"

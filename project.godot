@@ -22,6 +22,7 @@ config/icon="res://icon.svg"
 
 SoundManager="*res://sound_manager.gd"
 GameConfig="*res://scripts/game_config.gd"
+LicenseManager="*res://scripts/license_manager.gd"
 
 [display]
 

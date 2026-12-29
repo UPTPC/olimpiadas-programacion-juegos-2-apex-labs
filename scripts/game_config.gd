@@ -348,11 +348,12 @@ func load_data() -> void:
 			game_mode = "Carrera"
 
 func is_demo_build() -> bool:
-	if OS.has_feature("ultra_edition"):
-		return false
 	if OS.has_feature("web") and not OS.has_feature("full_web"):
 		return true
 	if OS.has_feature("android") and not OS.has_feature("ultra_edition"):
+		return true
+	var lm := get_node_or_null("/root/LicenseManager")
+	if lm and lm.has_method("is_license_valid") and not bool(lm.call("is_license_valid")):
 		return true
 	return false
 
