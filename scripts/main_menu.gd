@@ -382,9 +382,8 @@ func _build_graffiti_street_backdrop() -> void:
 	if OS.has_feature("web"):
 		var wvp := get_viewport()
 		if wvp:
-			wvp.msaa_3d = Viewport.MSAA_DISABLED
-			wvp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-			wvp.scaling_3d_scale = 0.85
+			wvp.msaa_3d = Viewport.MSAA_2X
+			wvp.scaling_3d_scale = 1.0
 	add_child(key_l)
 	key_l.look_at(Vector3(0.0, 0.65, 0.0), Vector3.UP)
 

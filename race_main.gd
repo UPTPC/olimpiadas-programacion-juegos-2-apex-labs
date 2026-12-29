@@ -1861,10 +1861,10 @@ func _apply_web_auto_tier(tier: int) -> void:
 	var use_glow: bool = false
 	var use_shadow: bool = false
 	if _web_auto_tier == 2 and not _is_mobile_web:
-		# AUTO ALTO WEB (PC): mundo completo + montañas 3D + horizonte sin pop-in
-		sc = clampf(1.0 / dpr, 0.85, 1.0)
+		# AUTO ALTO WEB (PC): nitidez ULTRA 100% nativa + MSAA 2X + mundo completo sin pop-in
+		sc = 1.0
 		far_d = 1800.0
-		use_msaa = false
+		use_msaa = true
 		use_glow = false
 		use_shadow = false
 	elif _web_auto_tier >= 1:
@@ -1953,12 +1953,12 @@ func _apply_graphics_quality(q_idx: int) -> void:
 		# ALTO OPTIMIZADO (Máxima fluidez 60 FPS en PC / Android HD 100% sin renderizado doble!)
 		if vp:
 			var dpr_a: float = clampf(DisplayServer.screen_get_scale(), 1.0, 3.0) if is_android else 1.0
-			vp.msaa_3d = Viewport.MSAA_DISABLED
+			vp.msaa_3d = Viewport.MSAA_2X if (is_web and not _is_mobile_web) else Viewport.MSAA_DISABLED
 			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if (is_web or is_android) else Viewport.SCREEN_SPACE_AA_FXAA
 			vp.use_taa = false
 			vp.use_debanding = false
 			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-			vp.scaling_3d_scale = (0.72 if _is_mobile_web else (0.85 if is_web else (clampf(1.25 / dpr_a, 0.72, 0.90) if is_android else 0.90)))
+			vp.scaling_3d_scale = (0.90 if _is_mobile_web else (1.0 if is_web else (clampf(1.25 / dpr_a, 0.72, 0.90) if is_android else 0.90)))
 		if _sun:
 			_sun.shadow_enabled = false
 		if _env:
