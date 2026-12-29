@@ -348,7 +348,13 @@ func load_data() -> void:
 			game_mode = "Carrera"
 
 func is_demo_build() -> bool:
-	return OS.has_feature("web") and not OS.has_feature("full_web")
+	if OS.has_feature("ultra_edition"):
+		return false
+	if OS.has_feature("web") and not OS.has_feature("full_web"):
+		return true
+	if OS.has_feature("android") and not OS.has_feature("ultra_edition"):
+		return true
+	return false
 
 func is_track_locked_by_demo(track_idx: int) -> bool:
 	return is_demo_build() and track_idx >= DEMO_MAX_TRACKS
