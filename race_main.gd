@@ -391,9 +391,11 @@ func _apply_desktop_aaa_environment() -> void:
 	if not _env:
 		return
 	_env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	_env.tonemap_exposure = 1.02
 	_env.adjustment_enabled = true
-	_env.adjustment_contrast = 1.10
-	_env.adjustment_saturation = 1.10
+	_env.adjustment_brightness = 1.00
+	_env.adjustment_contrast = 1.05
+	_env.adjustment_saturation = 1.02
 	if not OS.has_feature("web") and not OS.has_feature("android"):
 		_env.glow_enabled = true
 		_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
@@ -1006,11 +1008,12 @@ func _apply_track_biome_atmosphere(t_idx: int) -> void:
 		_env.ambient_light_energy = float(pf[2])
 		_env.fog_light_color = pf[3] as Color
 		_env.fog_density = float(pf[4])
-		_env.tonemap_mode = Environment.TONE_MAPPER_ACES
+		_env.tonemap_mode = Environment.TONE_MAPPER_AGX
+		_env.tonemap_exposure = 1.02
 		_env.adjustment_enabled = true
-		_env.adjustment_brightness = 1.04
-		_env.adjustment_contrast = 1.16
-		_env.adjustment_saturation = 1.24
+		_env.adjustment_brightness = 1.00
+		_env.adjustment_contrast = 1.05
+		_env.adjustment_saturation = 1.03
 	if _sun:
 		_sun.light_color = pf[5] as Color
 		_sun.light_energy = float(pf[6])
@@ -1133,74 +1136,71 @@ func _apply_weather(idx: int) -> void:
 
 	var is_web_w: bool = OS.has_feature("web")
 	if _weather_idx == 0:
-		# Balanced Coastal Dusk on desktop; bright golden daylight on WebGL2 (compensates for no HDRI/glow!)
+		# Día Soleado 5600K (AgX cinematográfico: luz blanca cálida natural + sombras azul cielo)
 		if _sun:
-			_sun.light_color = Color(1.0, 0.94, 0.84) if is_web_w else Color(1.0, 0.88, 0.74)
-			_sun.light_energy = 1.48 if is_web_w else 0.88
-			_sun.rotation_degrees = Vector3(-36, -42, 0) if is_web_w else Vector3(-22, -48, 0)
+			_sun.light_color = Color(1.0, 0.97, 0.92)
+			_sun.light_energy = 1.38 if is_web_w else 1.22
+			_sun.rotation_degrees = Vector3(-42, -38, 0)
 		if _env:
-			if is_web_w:
-				_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-				_env.ambient_light_sky_contribution = 0.90
-				_env.ambient_light_color = Color(0.72, 0.80, 0.94)
-				_env.ambient_light_energy = 0.86
-				_env.tonemap_mode = Environment.TONE_MAPPER_ACES
-				_env.tonemap_exposure = 1.08
-				_env.adjustment_enabled = true
-				_env.adjustment_brightness = 1.02
-				_env.adjustment_contrast = 1.10
-				_env.adjustment_saturation = 1.16
-				_env.fog_aerial_perspective = 0.22
-			else:
-				_env.ambient_light_color = Color(0.52, 0.64, 0.82)
-				_env.ambient_light_energy = 0.58
-				_env.fog_aerial_perspective = 0.38
-				_env.tonemap_exposure = 0.88
-			_env.fog_light_color = Color(0.68, 0.78, 0.90) if is_web_w else Color(0.62, 0.70, 0.82)
-			_env.fog_density = 0.00014 if is_web_w else 0.00020
-			_env.fog_sun_scatter = 0.28
+			_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+			_env.ambient_light_sky_contribution = 0.85
+			_env.ambient_light_color = Color(0.56, 0.68, 0.86)
+			_env.ambient_light_energy = 0.78 if is_web_w else 0.66
+			_env.tonemap_mode = Environment.TONE_MAPPER_AGX
+			_env.tonemap_exposure = 1.04 if is_web_w else 1.00
+			_env.adjustment_enabled = true
+			_env.adjustment_brightness = 1.00
+			_env.adjustment_contrast = 1.05
+			_env.adjustment_saturation = 1.02
+			_env.fog_aerial_perspective = 0.24
+			_env.fog_light_color = Color(0.68, 0.78, 0.90)
+			_env.fog_density = 0.00012 if is_web_w else 0.00016
+			_env.fog_sun_scatter = 0.26
 		if player_car and player_car.has_method("set_headlights_enabled"):
-			player_car.set_headlights_enabled(not is_web_w)
+			player_car.set_headlights_enabled(false)
 	elif _weather_idx == 1:
-		# Warm Golden Sunset (balanced exposure)
+		# Atardecer Golden Hour Real (Sol dorado 4200K + sombras azul crepúsculo — cero tinte marrón!)
 		if _sun:
-			_sun.light_color = Color(1.0, 0.64, 0.38)
-			_sun.light_energy = 0.94
-			_sun.rotation_degrees = Vector3(-16, -52, 0)
+			_sun.light_color = Color(1.0, 0.82, 0.60)
+			_sun.light_energy = 1.24
+			_sun.rotation_degrees = Vector3(-18, -50, 0)
 		if _env:
-			_env.ambient_light_color = Color(0.76, 0.56, 0.50)
-			_env.ambient_light_energy = 0.64
-			_env.fog_light_color = Color(0.84, 0.60, 0.44)
-			_env.fog_density = 0.00008
-			_env.tonemap_exposure = 0.86
+			_env.tonemap_mode = Environment.TONE_MAPPER_AGX
+			_env.ambient_light_color = Color(0.42, 0.50, 0.68)
+			_env.ambient_light_energy = 0.68
+			_env.fog_light_color = Color(0.72, 0.62, 0.56)
+			_env.fog_density = 0.00009
+			_env.tonemap_exposure = 1.00
 		if player_car and player_car.has_method("set_headlights_enabled"):
 			player_car.set_headlights_enabled(true)
 	elif _weather_idx == 2:
-		# Natural Coastal Daylight (zero white washout)
+		# Noche Real Motorsport (Cielo zafiro profundo + luz lunar fría + faros LED encendidos!)
 		if _sun:
-			_sun.light_color = Color(1.0, 0.96, 0.90)
-			_sun.light_energy = 1.05
-			_sun.rotation_degrees = Vector3(-48, -35, 0)
-		if _env:
-			_env.ambient_light_color = Color(0.66, 0.76, 0.88)
-			_env.ambient_light_energy = 0.72
-			_env.fog_light_color = Color(0.70, 0.80, 0.90)
-			_env.fog_density = 0.00008
-			_env.tonemap_exposure = 0.86
-		if player_car and player_car.has_method("set_headlights_enabled"):
-			player_car.set_headlights_enabled(false)
-	elif _weather_idx == 3:
-		# 4th Weather: Urban Rainstorm (3D Rain + Headlights + Wet Drift Physics!)
-		if _sun:
-			_sun.light_color = Color(0.66, 0.76, 0.92)
-			_sun.light_energy = 0.62
+			_sun.light_color = Color(0.56, 0.70, 0.95)
+			_sun.light_energy = 0.52
 			_sun.rotation_degrees = Vector3(-34, -40, 0)
 		if _env:
-			_env.ambient_light_color = Color(0.34, 0.42, 0.56)
+			_env.tonemap_mode = Environment.TONE_MAPPER_AGX
+			_env.ambient_light_color = Color(0.20, 0.27, 0.42)
 			_env.ambient_light_energy = 0.64
-			_env.fog_light_color = Color(0.40, 0.46, 0.56)
-			_env.fog_density = 0.00022
-			_env.tonemap_exposure = 0.88
+			_env.fog_light_color = Color(0.10, 0.14, 0.24)
+			_env.fog_density = 0.00018
+			_env.tonemap_exposure = 1.04
+		if player_car and player_car.has_method("set_headlights_enabled"):
+			player_car.set_headlights_enabled(true)
+	elif _weather_idx == 3:
+		# Lluvia / Tormenta Urbana (Gris pizarra frío + reflejos mojados + faros encendidos!)
+		if _sun:
+			_sun.light_color = Color(0.72, 0.80, 0.92)
+			_sun.light_energy = 0.78
+			_sun.rotation_degrees = Vector3(-34, -40, 0)
+		if _env:
+			_env.tonemap_mode = Environment.TONE_MAPPER_AGX
+			_env.ambient_light_color = Color(0.36, 0.44, 0.56)
+			_env.ambient_light_energy = 0.68
+			_env.fog_light_color = Color(0.42, 0.48, 0.58)
+			_env.fog_density = 0.00020
+			_env.tonemap_exposure = 1.00
 		if player_car and player_car.has_method("set_headlights_enabled"):
 			player_car.set_headlights_enabled(true)
 		if hud and _race_running:

@@ -70,23 +70,23 @@ const TRACK_BIOMES: Array[String] = [
 ]
 
 const BIOME_COLORS: Dictionary = {
-	"TODAS":    Color(0.24, 0.88, 1.0),
-	"URBANO":   Color(0.26, 0.72, 1.0),
-	"DESIERTO": Color(1.0, 0.62, 0.18),
-	"SELVA":    Color(0.18, 0.86, 0.44),
-	"NIEVE":    Color(0.62, 0.90, 1.0),
-	"RALLY":    Color(0.88, 0.50, 0.22),
+	"TODAS":    Color(0.74, 0.80, 0.88),
+	"URBANO":   Color(0.32, 0.58, 0.86),
+	"DESIERTO": Color(0.84, 0.54, 0.24),
+	"SELVA":    Color(0.24, 0.66, 0.42),
+	"NIEVE":    Color(0.64, 0.78, 0.90),
+	"RALLY":    Color(0.76, 0.44, 0.24),
 }
 
 const PAINT_SWATCHES: Array[Dictionary] = [
-	{"name": "Rojo Racing", "color": Color(0.85, 0.10, 0.10)},
-	{"name": "Azul Eléctrico", "color": Color(0.10, 0.44, 0.96)},
-	{"name": "Negro Metálico", "color": Color(0.08, 0.09, 0.11)},
-	{"name": "Blanco Perla", "color": Color(0.92, 0.94, 0.97)},
-	{"name": "Amarillo Neón", "color": Color(0.98, 0.82, 0.08)},
-	{"name": "Verde Esmeralda", "color": Color(0.08, 0.72, 0.36)},
-	{"name": "Naranja McLaren", "color": Color(0.98, 0.42, 0.06)},
-	{"name": "Morado Midnight", "color": Color(0.56, 0.16, 0.88)},
+	{"name": "Rosso Corsa", "color": Color(0.72, 0.06, 0.07)},
+	{"name": "Blu Corsa", "color": Color(0.07, 0.28, 0.68)},
+	{"name": "Obsidian Carbon", "color": Color(0.06, 0.065, 0.08)},
+	{"name": "Bianco Fuji", "color": Color(0.88, 0.89, 0.91)},
+	{"name": "Giallo Modena", "color": Color(0.88, 0.68, 0.08)},
+	{"name": "British Racing", "color": Color(0.05, 0.28, 0.16)},
+	{"name": "Papaya Spark", "color": Color(0.86, 0.32, 0.05)},
+	{"name": "Viola Midnight", "color": Color(0.28, 0.08, 0.44)},
 ]
 
 const CAR_TRIMS: Array[Dictionary] = [
@@ -364,11 +364,18 @@ func _build_graffiti_street_backdrop() -> void:
 		softbox.position = Vector3(float(lx), 4.45, 0.0)
 		add_child(softbox)
 
-	# 5. Iluminación fotográfica automotriz de 3 puntos (Key blanco neutro + Rim plateado frío + Acento trasero)
+	# 5. Iluminación fotográfica automotriz de 3 puntos (Key champaña cálido + Rim acero azulado + AgX!)
+	if _world_env and _world_env.environment:
+		_world_env.environment.tonemap_mode = Environment.TONE_MAPPER_AGX
+		_world_env.environment.tonemap_exposure = 1.04
+		_world_env.environment.adjustment_enabled = true
+		_world_env.environment.adjustment_brightness = 1.00
+		_world_env.environment.adjustment_contrast = 1.06
+		_world_env.environment.adjustment_saturation = 1.02
 	var key_l := SpotLight3D.new()
 	key_l.position = Vector3(2.8, 5.2, 4.4)
-	key_l.light_color = Color(0.98, 0.99, 1.0)
-	key_l.light_energy = 7.5
+	key_l.light_color = Color(1.0, 0.96, 0.90)
+	key_l.light_energy = 7.8
 	key_l.spot_range = 18.0
 	key_l.spot_angle = 48.0
 	key_l.shadow_enabled = not OS.has_feature("web")
@@ -383,8 +390,8 @@ func _build_graffiti_street_backdrop() -> void:
 
 	var rim_l := SpotLight3D.new()
 	rim_l.position = Vector3(-4.2, 3.4, -4.2)
-	rim_l.light_color = Color(0.84, 0.90, 1.0)
-	rim_l.light_energy = 5.2
+	rim_l.light_color = Color(0.74, 0.86, 1.0)
+	rim_l.light_energy = 5.6
 	rim_l.spot_range = 16.0
 	rim_l.spot_angle = 52.0
 	add_child(rim_l)

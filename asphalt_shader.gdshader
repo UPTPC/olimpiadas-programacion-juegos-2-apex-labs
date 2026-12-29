@@ -13,9 +13,9 @@ uniform bool use_sidewalk_tex = false;
 uniform sampler2D tex_sidewalk : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float wetness = 0.35;
 uniform vec3 surface_tint = vec3(1.0, 1.0, 1.0);
-uniform vec3 center_line_color = vec3(0.92, 0.70, 0.14);
-uniform vec3 kerb_col_a = vec3(0.86, 0.14, 0.14);
-uniform vec3 kerb_col_b = vec3(0.94, 0.95, 0.96);
+uniform vec3 center_line_color = vec3(0.84, 0.62, 0.14);
+uniform vec3 kerb_col_a = vec3(0.74, 0.09, 0.09);
+uniform vec3 kerb_col_b = vec3(0.86, 0.86, 0.83);
 uniform float road_style = 0.0; // 0=City Avenue, 1=FIA GP Circuit (Painted Kerbs), 2=Rally Dirt/Ice/Natural
 
 float hash(vec2 p) {
@@ -40,9 +40,9 @@ void fragment() {
 	float macro = noise(vec2(u * 9.0, v * 0.16));
 	float is_sidewalk = clamp(step(u, 0.105) + step(0.895, u), 0.0, 1.0);
 
-	// Base PBR surface tinted per biome (0% flat grey!)
+	// Base PBR surface tinted per biome (physically calibrated dark slate asphalt!)
 	vec2 tex_uv = vec2(u * 4.5, v * 0.30);
-	vec3 tarmac = vec3(0.22, 0.23, 0.25) * surface_tint;
+	vec3 tarmac = vec3(0.14, 0.15, 0.17) * surface_tint;
 	float pbr_rough = 0.72;
 	if (use_pbr_tex) {
 		tarmac = texture(tex_albedo, tex_uv).rgb * surface_tint * mix(0.92, 0.70, wetness);
