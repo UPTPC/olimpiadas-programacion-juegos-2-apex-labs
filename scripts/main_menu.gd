@@ -163,6 +163,7 @@ func _ready() -> void:
 	_build_menu_ui()
 	_spawn_preview_car()
 	_refresh_ui()
+	_check_legacy_free_apk_block()
 	if get_viewport():
 		get_viewport().size_changed.connect(_on_viewport_resized)
 
@@ -172,6 +173,79 @@ func _on_viewport_resized() -> void:
 	if now_portrait != _last_is_portrait:
 		_build_menu_ui()
 		_refresh_ui()
+		_check_legacy_free_apk_block()
+
+func _check_legacy_free_apk_block() -> void:
+	# Bloqueo oficial para APKs gratuitas antiguas al actualizar por OTA (NO afecta ULTRA pagada, PC ni Web Demo!)
+	if not (OS.has_feature("android") and not OS.has_feature("ultra_edition")):
+		return
+	if not _ui_layer:
+		return
+	if _ui_layer.get_node_or_null("LegacyFreeBlockedOverlay") != null:
+		return
+	if _music_player:
+		_music_player.stop()
+	var ov := ColorRect.new()
+	ov.name = "LegacyFreeBlockedOverlay"
+	ov.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ov.color = Color(0.02, 0.025, 0.04, 0.96)
+	ov.mouse_filter = Control.MOUSE_FILTER_STOP
+	_ui_layer.add_child(ov)
+
+	var cc := CenterContainer.new()
+	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ov.add_child(cc)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(560, 0)
+	card.add_theme_stylebox_override("panel", AAATypography.make_luxury_panel(AAATypography.COL_ACCENT_RED, 14, 28, 24))
+	cc.add_child(card)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 14)
+	card.add_child(vb)
+
+	var ttl := Label.new()
+	ttl.text = "🔒 VERSIÓN GRATUITA FINALIZADA"
+	ttl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ttl.add_theme_font_size_override("font_size", 28)
+	ttl.add_theme_color_override("font_color", Color(1.0, 0.34, 0.30))
+	vb.add_child(ttl)
+
+	var msg := Label.new()
+	msg.text = "Esta edición gratuita de prueba de APEX VELOCITY: GRAND PRIX ha sido descontinuada.\n\nObtén la EDICIÓN ULTRA OFICIAL (27 circuitos, 10 superdeportivos 3D, 5 modos — Android ULTRA + PC Windows ULTRA) por un único pago de $3.99 USD en APEX LABS:"
+	msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	msg.add_theme_font_size_override("font_size", 18)
+	msg.add_theme_color_override("font_color", Color(0.92, 0.95, 0.98))
+	vb.add_child(msg)
+
+	var buy_cta := Button.new()
+	buy_cta.text = "💳  COMPRAR EDICIÓN ULTRA ($3.99 USD)"
+	buy_cta.custom_minimum_size = Vector2(0, 58)
+	buy_cta.add_theme_font_size_override("font_size", 20)
+	AAATypography.style_luxury_button(buy_cta, AAATypography.COL_ACCENT_RED, true, 8)
+	buy_cta.pressed.connect(func():
+		var g := _get_gc()
+		if g and g.has_method("open_full_store_page"):
+			g.call("open_full_store_page")
+		else:
+			OS.shell_open("https://apex-labs.itch.io/apex-velocity-grand-prix")
+	)
+	vb.add_child(buy_cta)
+
+	var demo_cta := Button.new()
+	demo_cta.text = "🎮  PROBAR DEMO GRATIS EN NAVEGADOR"
+	demo_cta.custom_minimum_size = Vector2(0, 48)
+	demo_cta.add_theme_font_size_override("font_size", 17)
+	AAATypography.style_luxury_button(demo_cta, Color(0.24, 0.86, 0.62), false, 8)
+	demo_cta.pressed.connect(func():
+		OS.shell_open("https://apex-labs.itch.io/apex-velocity-grand-prix")
+	)
+	vb.add_child(demo_cta)
+
+	var exit_b := _make_top_util_btn("SALIR", AAATypography.COL_HAIRLINE, func(): get_tree().quit(), 160.0)
+	vb.add_child(exit_b)
 
 func _setup_menu_music() -> void:
 	_setup_ui_click_sfx()
