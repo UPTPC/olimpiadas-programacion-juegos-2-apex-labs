@@ -1087,6 +1087,7 @@ func _build_ground_and_water() -> void:
 			des_mat.albedo_color = Color(0.95, 0.74, 0.54) # Canyon Rally
 		des_mat.roughness = 0.92
 		des_mat.metallic = 0.0
+		des_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		if ResourceLoader.exists("res://assets_pro/biomes/sand_color.jpg"):
 			des_mat.albedo_texture = load("res://assets_pro/biomes/sand_color.jpg")
 			des_mat.uv1_scale = Vector3(75.0, 75.0, 75.0)
@@ -1147,9 +1148,9 @@ func _build_ground_and_water() -> void:
 		var gr_col: String = "res://assets_pro/street/grass/Grass004_1K-JPG_Color.jpg"
 		var gr_nrm: String = "res://assets_pro/street/grass/Grass004_1K-JPG_NormalGL.jpg"
 		var gr_rgh: String = "res://assets_pro/street/grass/Grass004_1K-JPG_Roughness.jpg"
-		if ResourceLoader.exists(gr_col) and ResourceLoader.exists(gr_nrm):
+		if ResourceLoader.exists(gr_col):
 			g_mat.set_shader_parameter("tex_albedo", load(gr_col))
-			g_mat.set_shader_parameter("tex_normal", load(gr_nrm))
+			if ResourceLoader.exists(gr_nrm): g_mat.set_shader_parameter("tex_normal", load(gr_nrm))
 			if ResourceLoader.exists(gr_rgh): g_mat.set_shader_parameter("tex_roughness", load(gr_rgh))
 			g_mat.set_shader_parameter("use_pbr_tex", true)
 		g_mesh.material_override = g_mat
@@ -5002,16 +5003,26 @@ func _build_interactive_track_features() -> void:
 	feat_root.name = "InteractiveTrackFeatures"
 	add_child(feat_root)
 
-	# 1. TURBO BOOST PADS luminosos sobre la calzada (2-3 por pista en rectas clave!)
-	var pad_mat := _sig_mat(Color(0.08, 0.86, 1.0), 0.18, 0.35, Color(0.06, 0.84, 1.0), 4.2)
-	var pad_frame := _sig_mat(Color(0.08, 0.10, 0.14), 0.35, 0.70)
+	# 1. TURBO BOOST PADS con 3 FLECHAS 3D LUMINOSAS (>>>) sobre la calzada (2-3 por pista!)
+	var pad_frame := _sig_mat(Color(0.06, 0.08, 0.12), 0.35, 0.72)
+	var pad_rail := _sig_mat(Color(0.08, 0.86, 1.0), 0.18, 0.25, Color(0.08, 0.88, 1.0), 3.4)
+	var pad_arrow := _sig_mat(Color(0.65, 0.98, 1.0), 0.10, 0.15, Color(0.30, 0.96, 1.0), 5.0)
 	var pad_fracs: Array = [0.22, 0.58, 0.82] if (track_id in [1, 8, 10, 14, 16, 22, 24]) else [0.26, 0.74]
 	for pi in range(pad_fracs.size()):
 		var d: Dictionary = _sig_road_pose(int(float(SAMPLES) * float(pad_fracs[pi])))
 		var p: Vector3 = d["p"] as Vector3
+		var fwd_d: Vector3 = (d["f"] as Vector3)
+		var right_d: Vector3 = (d["r"] as Vector3)
 		var yaw: float = float(d["yaw"])
-		_sig_box(feat_root, p + Vector3(0.0, 0.06, 0.0), Vector3(4.6, 0.09, 10.5), pad_frame, yaw, 0.0, 0.0, true)
-		_sig_box(feat_root, p + Vector3(0.0, 0.11, 0.0), Vector3(3.6, 0.06, 9.2), pad_mat, yaw, 0.0, 0.0, true)
+		# Base oscura de carbono + dos rieles cian laterales
+		_sig_box(feat_root, p + Vector3(0.0, 0.06, 0.0), Vector3(5.2, 0.08, 11.4), pad_frame, yaw, 0.0, 0.0, true)
+		_sig_box(feat_root, p + right_d * 2.38 + Vector3(0.0, 0.10, 0.0), Vector3(0.24, 0.06, 10.8), pad_rail, yaw, 0.0, 0.0, true)
+		_sig_box(feat_root, p - right_d * 2.38 + Vector3(0.0, 0.10, 0.0), Vector3(0.24, 0.06, 10.8), pad_rail, yaw, 0.0, 0.0, true)
+		# 3 Flechas direccionales 3D (>>>) apuntando en el sentido de la pista!
+		for z_off in [-3.4, 0.0, 3.4]:
+			var ac: Vector3 = p + fwd_d * float(z_off) + Vector3(0.0, 0.13, 0.0)
+			_sig_box(feat_root, ac - right_d * 0.78 - fwd_d * 0.35, Vector3(0.46, 0.07, 2.15), pad_arrow, yaw + 0.68, 0.0, 0.0, true)
+			_sig_box(feat_root, ac + right_d * 0.78 - fwd_d * 0.35, Vector3(0.46, 0.07, 2.15), pad_arrow, yaw - 0.68, 0.0, 0.0, true)
 		_boost_pads.append({"pos": p, "radius": 5.5, "name": "TURBO PAD +%d" % (pi + 1)})
 
 	# 2. RAMPAS DE SALTO en pistas de rally, dunas, puerto y volcán!

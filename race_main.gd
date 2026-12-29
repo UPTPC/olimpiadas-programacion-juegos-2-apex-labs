@@ -979,36 +979,36 @@ func _on_track_changed(t_idx: int) -> void:
 		hud.set_minimap_track(track.get_minimap_points(), str(track.track_display_name), track.get_shortcut_minimap_paths())
 
 func _apply_track_biome_atmosphere(t_idx: int) -> void:
-	# 27 Atmósferas Cinematográficas ÚNICAS (1 perfil de cielo, sol, niebla y luz por cada pista!)
+	# 27 Atmósferas Cinematográficas ÚNICAS (calibradas en AgX: contraste cálido/frío real sin lavado!)
 	# Formato: [weather_idx, amb_col, amb_e, fog_col, fog_d, sun_col, sun_e, night_glow]
 	var profiles: Array = [
-		[2, Color(0.96, 0.84, 0.72), 0.90, Color(0.84, 0.90, 0.94), 0.00018, Color(1.00, 0.90, 0.76), 1.50, 0.95], # 0 Costa Dorada Miami (sol turquesa/dorado)
-		[3, Color(0.16, 0.24, 0.54), 0.62, Color(0.06, 0.10, 0.28), 0.00042, Color(0.42, 0.72, 1.00), 0.62, 1.80], # 1 Neo Distrito Tokyo (noche cian eléctrico)
-		[1, Color(0.98, 0.82, 0.66), 0.88, Color(0.92, 0.76, 0.62), 0.00024, Color(1.00, 0.84, 0.60), 1.48, 0.80], # 2 Riviera GP Mónaco (atardecer mediterráneo)
-		[1, Color(0.96, 0.62, 0.36), 0.90, Color(0.86, 0.48, 0.26), 0.00038, Color(1.00, 0.72, 0.40), 1.56, 0.60], # 3 Canyon Rally (terracota rojizo)
-		[2, Color(0.76, 0.88, 1.00), 0.94, Color(0.82, 0.90, 0.98), 0.00034, Color(0.96, 0.98, 1.00), 1.42, 0.55], # 4 Monte Apex Alpes (aire alpino cristalino)
-		[1, Color(0.98, 0.34, 0.14), 0.88, Color(0.66, 0.18, 0.08), 0.00050, Color(1.00, 0.48, 0.18), 1.54, 1.65], # 5 Volcán Inferno (bruma magmática carmesí)
-		[1, Color(1.00, 0.80, 0.42), 0.92, Color(0.94, 0.74, 0.38), 0.00036, Color(1.00, 0.86, 0.46), 1.58, 0.50], # 6 Sahara Dunas (oro cálido abrasador)
-		[2, Color(0.58, 0.92, 0.68), 0.92, Color(0.44, 0.76, 0.56), 0.00036, Color(0.96, 0.96, 0.74), 1.46, 0.70], # 7 Selva Esmeralda (neblina verde esmeralda)
-		[2, Color(0.86, 0.90, 0.98), 0.94, Color(0.78, 0.84, 0.94), 0.00016, Color(1.00, 0.98, 0.92), 1.54, 0.85], # 8 Hyper Oval (estadio mediodía cristalino)
-		[2, Color(0.62, 0.90, 1.00), 0.92, Color(0.68, 0.92, 1.00), 0.00040, Color(0.84, 0.96, 1.00), 1.36, 1.15], # 9 Glaciar Ártico (azul glacial translúcido)
-		[2, Color(0.92, 0.90, 0.82), 0.90, Color(0.84, 0.84, 0.78), 0.00020, Color(1.00, 0.94, 0.80), 1.52, 0.65], # 10 Monza Italia (sol clásico europeo)
-		[3, Color(0.28, 0.18, 0.34), 0.58, Color(0.14, 0.10, 0.22), 0.00044, Color(0.94, 0.66, 0.32), 0.70, 1.70], # 11 Cañón Nocturno (índigo estrellado + ámbar)
-		[0, Color(0.64, 0.72, 0.80), 0.84, Color(0.56, 0.64, 0.72), 0.00034, Color(0.88, 0.92, 0.96), 1.24, 1.10], # 12 Puerto Industrial (bruma marítima metálica)
-		[1, Color(1.00, 0.78, 0.86), 0.90, Color(0.96, 0.74, 0.82), 0.00028, Color(1.00, 0.86, 0.88), 1.44, 0.85], # 13 Valle de Sakura (luz rosada cerezo)
-		[3, Color(0.32, 0.12, 0.48), 0.64, Color(0.14, 0.06, 0.26), 0.00044, Color(0.74, 0.36, 1.00), 0.68, 1.95], # 14 Ciudad Cyber 2099 (noche violeta/neón)
-		[1, Color(0.96, 0.58, 0.30), 0.88, Color(0.84, 0.46, 0.22), 0.00036, Color(1.00, 0.66, 0.30), 1.48, 0.70], # 15 Bosque Rojo Otoño (ámbar otoñal)
-		[2, Color(0.92, 0.96, 1.00), 0.98, Color(0.86, 0.94, 1.00), 0.00020, Color(1.00, 1.00, 1.00), 1.56, 0.75], # 16 Salar de Uyuni (espejo blanco radiante)
-		[2, Color(0.76, 0.88, 1.00), 0.92, Color(0.68, 0.84, 0.98), 0.00020, Color(1.00, 0.96, 0.86), 1.54, 0.70], # 17 Acantilado Azul Santorini (azul egeo)
-		[1, Color(0.86, 0.62, 0.76), 0.84, Color(0.68, 0.44, 0.62), 0.00032, Color(1.00, 0.74, 0.48), 1.38, 1.35], # 18 Circuito Fénix GP (crepúsculo violeta/oro)
-		[3, Color(0.18, 0.44, 0.42), 0.68, Color(0.10, 0.26, 0.28), 0.00040, Color(0.36, 0.92, 0.74), 0.78, 1.75], # 19 Tundra Boreal (noche aurora verde)
-		[1, Color(1.00, 0.84, 0.52), 0.92, Color(0.96, 0.78, 0.46), 0.00030, Color(1.00, 0.86, 0.48), 1.58, 0.65], # 20 Pirámides Giza (sol egipcio dorado)
-		[2, Color(0.68, 0.96, 0.86), 0.94, Color(0.56, 0.88, 0.82), 0.00024, Color(1.00, 0.96, 0.78), 1.52, 0.75], # 21 Isla Esmeralda (laguna turquesa tropical)
-		[2, Color(0.88, 0.94, 1.00), 0.94, Color(0.76, 0.86, 0.98), 0.00016, Color(1.00, 0.98, 0.88), 1.60, 0.85], # 22 Autopista Solar (azul cielo fotovoltaico)
-		[2, Color(0.66, 0.78, 0.98), 0.92, Color(0.70, 0.82, 0.98), 0.00026, Color(0.96, 0.98, 1.00), 1.48, 0.95], # 23 Cumbre Titanio (estratosfera zafiro)
-		[1, Color(0.96, 0.82, 0.46), 0.90, Color(0.84, 0.68, 0.34), 0.00024, Color(1.00, 0.86, 0.42), 1.56, 1.45], # 24 Apex Finale (oro de campeonato)
-		[0, Color(0.46, 0.78, 0.54), 0.88, Color(0.34, 0.62, 0.44), 0.00044, Color(0.88, 0.94, 0.72), 1.32, 0.80], # 25 Amazonas (selva húmeda profunda)
-		[1, Color(0.74, 0.82, 0.48), 0.88, Color(0.58, 0.66, 0.36), 0.00038, Color(1.00, 0.82, 0.44), 1.46, 1.25], # 26 Templo Maya (oro ancestral selvático)
+		[0, Color(0.54, 0.68, 0.86), 0.70, Color(0.70, 0.80, 0.90), 0.00014, Color(1.00, 0.94, 0.84), 1.36, 0.95], # 0 Costa Dorada Miami (sol tropical + sombras azul cielo)
+		[2, Color(0.18, 0.28, 0.48), 0.62, Color(0.08, 0.13, 0.26), 0.00028, Color(0.54, 0.74, 1.00), 0.68, 1.85], # 1 Neo Distrito Tokyo (noche zafiro + neón urbano)
+		[1, Color(0.46, 0.56, 0.74), 0.68, Color(0.76, 0.68, 0.62), 0.00016, Color(1.00, 0.84, 0.64), 1.32, 0.85], # 2 Riviera GP Mónaco (atardecer mediterráneo dorado)
+		[1, Color(0.48, 0.54, 0.68), 0.68, Color(0.76, 0.58, 0.44), 0.00022, Color(1.00, 0.80, 0.56), 1.38, 0.65], # 3 Canyon Rally (sol ocre + sombras frescas)
+		[0, Color(0.58, 0.72, 0.90), 0.74, Color(0.76, 0.84, 0.94), 0.00020, Color(0.98, 0.99, 1.00), 1.30, 0.55], # 4 Monte Apex Alpes (aire alpino cristalino)
+		[1, Color(0.42, 0.24, 0.22), 0.66, Color(0.44, 0.18, 0.12), 0.00032, Color(1.00, 0.58, 0.28), 1.36, 1.70], # 5 Volcán Inferno (bruma magmática carmesí)
+		[1, Color(0.52, 0.58, 0.70), 0.70, Color(0.84, 0.72, 0.50), 0.00022, Color(1.00, 0.88, 0.62), 1.40, 0.50], # 6 Sahara Dunas (oro cálido realista)
+		[0, Color(0.42, 0.62, 0.56), 0.70, Color(0.48, 0.66, 0.58), 0.00022, Color(0.98, 0.96, 0.82), 1.32, 0.70], # 7 Selva Esmeralda (luz húmeda natural)
+		[0, Color(0.56, 0.68, 0.84), 0.72, Color(0.74, 0.80, 0.90), 0.00012, Color(1.00, 0.97, 0.90), 1.38, 0.85], # 8 Hyper Oval (estadio mediodía cristalino)
+		[0, Color(0.52, 0.72, 0.88), 0.72, Color(0.68, 0.84, 0.94), 0.00024, Color(0.90, 0.96, 1.00), 1.28, 1.15], # 9 Glaciar Ártico (azul glacial limpio)
+		[0, Color(0.54, 0.66, 0.82), 0.70, Color(0.76, 0.80, 0.84), 0.00014, Color(1.00, 0.94, 0.84), 1.36, 0.65], # 10 Monza Italia (sol clásico europeo)
+		[2, Color(0.22, 0.20, 0.34), 0.58, Color(0.12, 0.11, 0.20), 0.00030, Color(0.86, 0.68, 0.44), 0.72, 1.75], # 11 Cañón Nocturno (índigo estrellado + ámbar)
+		[3, Color(0.46, 0.56, 0.68), 0.68, Color(0.50, 0.58, 0.68), 0.00022, Color(0.84, 0.90, 0.96), 1.12, 1.15], # 12 Puerto Industrial (bruma marítima metálica)
+		[1, Color(0.56, 0.58, 0.72), 0.70, Color(0.84, 0.74, 0.78), 0.00018, Color(1.00, 0.88, 0.84), 1.30, 0.85], # 13 Valle de Sakura (luz suave de cerezo)
+		[2, Color(0.22, 0.16, 0.38), 0.60, Color(0.10, 0.08, 0.22), 0.00030, Color(0.66, 0.48, 0.96), 0.72, 1.95], # 14 Ciudad Cyber 2099 (noche violeta/neón)
+		[1, Color(0.48, 0.50, 0.62), 0.68, Color(0.74, 0.54, 0.38), 0.00022, Color(1.00, 0.76, 0.48), 1.32, 0.70], # 15 Bosque Rojo Otoño (ámbar otoñal)
+		[0, Color(0.62, 0.74, 0.88), 0.76, Color(0.80, 0.88, 0.96), 0.00014, Color(1.00, 0.99, 0.97), 1.36, 0.75], # 16 Salar de Uyuni (espejo blanco natural)
+		[0, Color(0.54, 0.70, 0.88), 0.72, Color(0.68, 0.82, 0.94), 0.00014, Color(1.00, 0.95, 0.86), 1.36, 0.70], # 17 Acantilado Azul Santorini (azul egeo)
+		[1, Color(0.46, 0.46, 0.62), 0.66, Color(0.60, 0.48, 0.58), 0.00020, Color(1.00, 0.78, 0.56), 1.28, 1.35], # 18 Circuito Fénix GP (crepúsculo violeta/oro)
+		[2, Color(0.18, 0.34, 0.38), 0.62, Color(0.10, 0.20, 0.24), 0.00026, Color(0.42, 0.86, 0.74), 0.78, 1.75], # 19 Tundra Boreal (noche aurora verde)
+		[1, Color(0.52, 0.58, 0.70), 0.70, Color(0.84, 0.74, 0.54), 0.00020, Color(1.00, 0.86, 0.58), 1.38, 0.65], # 20 Pirámides Giza (sol egipcio dorado)
+		[0, Color(0.48, 0.72, 0.76), 0.72, Color(0.58, 0.80, 0.82), 0.00016, Color(1.00, 0.96, 0.84), 1.34, 0.75], # 21 Isla Esmeralda (laguna turquesa tropical)
+		[0, Color(0.56, 0.70, 0.88), 0.72, Color(0.72, 0.82, 0.94), 0.00012, Color(1.00, 0.97, 0.88), 1.38, 0.85], # 22 Autopista Solar (azul cielo limpio)
+		[0, Color(0.54, 0.68, 0.88), 0.72, Color(0.68, 0.78, 0.92), 0.00018, Color(0.96, 0.98, 1.00), 1.32, 0.95], # 23 Cumbre Titanio (estratosfera zafiro)
+		[1, Color(0.48, 0.54, 0.68), 0.70, Color(0.76, 0.66, 0.48), 0.00016, Color(1.00, 0.86, 0.54), 1.38, 1.45], # 24 Apex Finale (oro de campeonato)
+		[0, Color(0.38, 0.58, 0.48), 0.68, Color(0.38, 0.56, 0.46), 0.00026, Color(0.94, 0.95, 0.80), 1.26, 0.80], # 25 Amazonas (selva húmeda profunda)
+		[1, Color(0.48, 0.56, 0.50), 0.68, Color(0.58, 0.60, 0.44), 0.00024, Color(1.00, 0.84, 0.54), 1.32, 1.25], # 26 Templo Maya (oro ancestral selvático)
 	]
 	var pf: Array = profiles[clampi(t_idx, 0, profiles.size() - 1)] as Array
 	_apply_weather(int(pf[0]))
@@ -1018,11 +1018,11 @@ func _apply_track_biome_atmosphere(t_idx: int) -> void:
 		_env.fog_light_color = pf[3] as Color
 		_env.fog_density = float(pf[4])
 		_env.tonemap_mode = Environment.TONE_MAPPER_AGX
-		_env.tonemap_exposure = 1.02
+		_env.tonemap_exposure = 1.03
 		_env.adjustment_enabled = true
 		_env.adjustment_brightness = 1.00
-		_env.adjustment_contrast = 1.05
-		_env.adjustment_saturation = 1.03
+		_env.adjustment_contrast = 1.06
+		_env.adjustment_saturation = 1.04
 	if _sun:
 		_sun.light_color = pf[5] as Color
 		_sun.light_energy = float(pf[6])
