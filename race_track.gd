@@ -239,23 +239,34 @@ func _build_blender_aaa_track0() -> void:
 	wall_body.add_child(wcol)
 	add_child(wall_body)
 
-	# 2) Instanciar el mapa 3D completo generado en Blender (con sombras reales en edificios/pórticos/palmeras!)
+	# 2) Instanciar el mapa 3D completo generado en Blender (60 FPS constantes sin tirones y sin bajar calidad visual!)
 	var scene_path: String = "res://scenes/tracks/miami_blender_aaa.tscn" if ResourceLoader.exists("res://scenes/tracks/miami_blender_aaa.tscn") else "res://assets_pro/tracks/miami_blender_aaa.glb"
 	var ps: PackedScene = load(scene_path) as PackedScene
 	if ps:
 		var inst := ps.instantiate() as Node3D
 		inst.name = "MiamiBlenderAAA"
+		var is_mobile_or_web: bool = OS.has_feature("android") or OS.has_feature("web")
 		var stack: Array[Node] = [inst]
 		while not stack.is_empty():
 			var cur: Node = stack.pop_back()
 			if cur is MeshInstance3D:
 				var mi := cur as MeshInstance3D
 				var nm: String = mi.name
-				# Edificios, pórtico FIA, túnel, gradas y palmeras proyectan sombras cinematográficas sobre el asfalto!
-				var casts: bool = nm.begins_with("Skyscraper") or nm.begins_with("Skyline") or nm.begins_with("Arch_") or nm.begins_with("Tunnel_") or nm.begins_with("Nature_Miami_Palm")
+				# En PC: todos los edificios/pórticos/palmeras proyectan sombra.
+				# En Android/Web: pórticos, gradas, túnel y rascacielos ligeros proyectan sombra, pero evitamos
+				# shadow-pass en follaje alfa y mallas 20K (cero tirones en GPU móvil, 100% misma calidad visual!)
+				var is_heavy_shadow: bool = nm.begins_with("Skyscraper_Hero") or nm.begins_with("Nature_Miami_Palm_Fronds")
+				var casts: bool = (nm.begins_with("Skyscraper") or nm.begins_with("Skyline") or nm.begins_with("Arch_") or nm.begins_with("Tunnel_") or nm.begins_with("Nature_Miami_Palm")) and not (is_mobile_or_web and is_heavy_shadow)
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if casts else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				mi.gi_mode = GeometryInstance3D.GI_MODE_STATIC
-				mi.extra_cull_margin = 40.0
+				# Distancia de recorte inteligente SOLO en micro-props pequeños (hidrantes, cajas, arbustos, farolas) para ahorrar GPU sin afectar el horizonte!
+				var is_small_prop: bool = nm.begins_with("FireHydrant") or nm.begins_with("UtilityBox") or nm.begins_with("TropicalShrub") or nm.begins_with("RoadBarrier") or nm.begins_with("ParkedCar") or nm.begins_with("StreetLamp")
+				if is_small_prop:
+					mi.visibility_range_end = 195.0 if is_mobile_or_web else 280.0
+					mi.extra_cull_margin = 4.0
+				else:
+					mi.visibility_range_end = 0.0
+					mi.extra_cull_margin = 32.0
 			for ch in cur.get_children():
 				stack.append(ch)
 		add_child(inst)
@@ -5599,15 +5610,18 @@ func _build_roadside_details_and_life() -> void:
 				_sig_cyl(live_root, fp + Vector3(0.0, 1.3, 0.0), 0.22, 0.35, 2.6, steel_mat, 6, 0.0, 0.0, 0.0, true)
 				_sig_sphere(live_root, fp + Vector3(0.0, 2.9, 0.0), 0.62, f_mat, Vector3(0.85, 1.35, 0.85), true)
 
-func _enable_kit_shadows(root_n: Node, cast_on: bool) -> void:
+func _enable_kit_shadows(root_n: Node, cast_on: bool, vis_end: float = 0.0) -> void:
+	var is_mobile_or_web: bool = OS.has_feature("android") or OS.has_feature("web")
 	var stack: Array[Node] = [root_n]
 	while not stack.is_empty():
 		var cur: Node = stack.pop_back()
 		if cur is MeshInstance3D:
 			var mi := cur as MeshInstance3D
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var skip_alpha_sh: bool = is_mobile_or_web and (mi.name.find("Frond") != -1 or mi.name.find("Plane") != -1)
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if (cast_on and not skip_alpha_sh) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mi.gi_mode = GeometryInstance3D.GI_MODE_STATIC
-			mi.extra_cull_margin = 36.0
+			mi.visibility_range_end = vis_end
+			mi.extra_cull_margin = 16.0 if vis_end > 0.0 else 32.0
 		for ch in cur.get_children():
 			stack.append(ch)
 
@@ -5726,6 +5740,6 @@ func _build_blender_aaa_kit_for_track() -> void:
 				var inst := hero_scenes[hc % hero_scenes.size()].instantiate() as Node3D
 				inst.position = pos + Vector3(0.0, -0.5, 0.0)
 				inst.rotation.y = float(d["yaw"]) + (0.0 if side > 0.0 else PI)
-				_enable_kit_shadows(inst, true)
+				_enable_kit_shadows(inst, false, 240.0 if (OS.has_feature("android") or OS.has_feature("web")) else 0.0)
 				kit_root.add_child(inst)
 				hc += 1

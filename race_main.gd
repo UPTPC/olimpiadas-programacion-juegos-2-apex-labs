@@ -1832,9 +1832,11 @@ func _apply_ultra_photoreal_pipeline() -> void:
 	if _sun:
 		_sun.shadow_enabled = true
 		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if is_pc_ultra else DirectionalLight3D.SHADOW_ORTHOGONAL
-		_sun.directional_shadow_max_distance = 165.0 if is_pc_ultra else 125.0
-		_sun.shadow_blur = 1.25
-		_sun.shadow_bias = 0.04 if is_pc_ultra else 0.06
+		_sun.directional_shadow_max_distance = 165.0 if is_pc_ultra else 78.0
+		_sun.shadow_blur = 1.25 if is_pc_ultra else 0.0
+		_sun.shadow_bias = 0.04 if is_pc_ultra else 0.07
+		if not is_pc_ultra:
+			RenderingServer.directional_shadow_atlas_set_size(1024, false)
 	if _env:
 		if _hdri_sky_mat and _env.sky:
 			_env.sky.sky_material = _hdri_sky_mat
