@@ -2011,7 +2011,18 @@ func _build_coastal_tunnel() -> void:
 		wall_col = Color(0.54, 0.88, 1.0); cap_col = Color(0.78, 0.95, 1.0); led_c = Color(0.24, 0.96, 1.0)
 	elif track_id == 23:
 		wall_col = Color(0.74, 0.80, 0.88); cap_col = Color(0.60, 0.68, 0.78); led_c = Color(0.22, 0.76, 1.0)
-	var tun_conc: StandardMaterial3D = _make_triplanar_pbr("res://assets_pro/brooklyn/concrete/Concrete031_1K-JPG", wall_col, 0.24, 0.76)
+	var tun_conc := StandardMaterial3D.new()
+	tun_conc.albedo_color = wall_col
+	tun_conc.roughness = 0.76
+	tun_conc.uv1_triplanar = true
+	tun_conc.uv1_scale = Vector3(0.24, 0.24, 0.24)
+	if ResourceLoader.exists("res://assets_pro/pbr_textures/concrete_albedo.jpg"):
+		tun_conc.albedo_texture = load("res://assets_pro/pbr_textures/concrete_albedo.jpg") as Texture2D
+	if ResourceLoader.exists("res://assets_pro/pbr_textures/concrete_normal.jpg"):
+		tun_conc.normal_enabled = true
+		tun_conc.normal_texture = load("res://assets_pro/pbr_textures/concrete_normal.jpg") as Texture2D
+	if ResourceLoader.exists("res://assets_pro/pbr_textures/concrete_rough.jpg"):
+		tun_conc.roughness_texture = load("res://assets_pro/pbr_textures/concrete_rough.jpg") as Texture2D
 	var tun_rock: StandardMaterial3D = _make_triplanar_pbr("res://assets_pro/mountains/rock/Rock030_2K-JPG", cap_col, 0.14, 0.90)
 
 	var led_warm := StandardMaterial3D.new()
@@ -2025,6 +2036,20 @@ func _build_coastal_tunnel() -> void:
 	var tun_h: float = 8.4
 	var t_start: int = int(SAMPLES * 0.35)
 	var t_end: int = int(SAMPLES * 0.45)
+
+	# v20.0.0 ULTRA: Portales monumentales de túnel en Blender 5.3 (concreto PBR + ventiladores + LEDs de carril + Cycles AO) en entrada y salida!
+	if ResourceLoader.exists("res://assets_pro/blender_kit/kit_tunnel_portal.glb"):
+		var ps_tp := load("res://assets_pro/blender_kit/kit_tunnel_portal.glb") as PackedScene
+		if ps_tp:
+			for p_idx in [t_start, t_end]:
+				var d_tp: Dictionary = _sig_road_pose(p_idx)
+				var tp_inst := ps_tp.instantiate() as Node3D
+				if tp_inst:
+					tp_inst.position = d_tp["p"] as Vector3
+					tp_inst.rotation.y = float(d_tp["yaw"])
+					tp_inst.scale = Vector3(clampf(span_w / 22.8, 0.85, 1.30), 1.0, 1.0)
+					_enable_kit_shadows(tp_inst, true)
+					add_child(tp_inst)
 	for i in range(t_start, t_end, 2):
 		var p: Vector3 = _sample_points[i]
 		var f: Vector3 = _sample_forwards[i]

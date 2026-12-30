@@ -400,26 +400,26 @@ static func build_real_supercar(parent: Node3D, paint_col: Color, style_idx: int
 					grad_img.set_pixel(gx, gy, Color(0.90, 0.96, 1.0, fade_len))
 			var beam_tex := ImageTexture.create_from_image(grad_img)
 			var beam_mat := StandardMaterial3D.new()
-			beam_mat.albedo_color = Color(0.88, 0.95, 1.0, 0.09)
+			beam_mat.albedo_color = Color(0.88, 0.95, 1.0, 0.055)
 			beam_mat.albedo_texture = beam_tex
 			beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			beam_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 			beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			beam_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 			var beam_cyl := CylinderMesh.new()
-			beam_cyl.top_radius = 0.95
-			beam_cyl.bottom_radius = 0.14
-			beam_cyl.height = 5.4
+			beam_cyl.top_radius = 0.85
+			beam_cyl.bottom_radius = 0.10
+			beam_cyl.height = 5.0
 			beam_cyl.radial_segments = 14
 			beam_cyl.cap_top = false
 			beam_cyl.cap_bottom = false
 			beam_cyl.material = beam_mat
-			for sx in [-0.74, 0.74]:
+			for sx in [-0.72, 0.72]:
 				var bm := MeshInstance3D.new()
 				bm.name = "HeadlightBeam_" + ("L" if sx < 0.0 else "R")
 				bm.mesh = beam_cyl
-				bm.position = Vector3(sx, 0.46, -4.95)
-				bm.rotation_degrees = Vector3(-93.0, 0.0, 0.0)
+				bm.position = Vector3(sx, 0.58, -4.45)
+				bm.rotation_degrees = Vector3(-94.0, 0.0, 0.0)
 				bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				root.add_child(bm)
 

@@ -198,11 +198,25 @@ def build_aero_kit():
     # Center F1 lower diffuser brake LED
     add_box_g(bm_led, uv_led, (0.0, 0.24, 2.12), (0.11, 0.075, 0.035))
 
-    # 5. CARBON-FIBER FRONT SPLITTER & SIDE AERO SKIRTS WITH REAR WINGLETS
-    add_box_g(bm_c, uv_c, (0.0, 0.10, -2.26), (1.98, 0.035, 0.34))
+    # 5. CARBON-FIBER FRONT SPLITTER, CNC SPLITTER STRUTS, DUAL CANARDS & SIDE AERO SKIRTS (100% flush with front bumper!)
+    add_box_g(bm_c, uv_c, (0.0, 0.11, -1.96), (1.92, 0.036, 0.46))
+    # Twin CNC aluminum front splitter tie-rods anchoring into lower front grille
+    for sx in (-0.38, 0.38):
+        add_box_g(bm_a, uv_a, (sx, 0.21, -2.10), (0.014, 0.20, 0.014), (-22.0, 0, 0))
+    # Dual GT3 Carbon-Fiber Front Bumper Canards / Dive-Planes (tucked flush on bumper corners!)
     for s in (-1.0, 1.0):
+        add_box_g(bm_c, uv_c, (s * 0.96, 0.26, -1.84), (0.12, 0.022, 0.26), (12.0, s * -16.0, s * -14.0))
+        add_box_g(bm_c, uv_c, (s * 0.95, 0.38, -1.78), (0.10, 0.020, 0.20), (14.0, s * -18.0, s * -16.0))
         add_box_g(bm_c, uv_c, (s * 1.01, 0.11, 0.0), (0.12, 0.045, 2.65))
         add_box_g(bm_c, uv_c, (s * 1.06, 0.20, 1.24), (0.028, 0.20, 0.28), (0, 0, s * 8.0))
+        # Gold motorsport pinstripe along carbon side skirts
+        add_box_g(bm_g, uv_g, (s * 1.072, 0.11, 0.0), (0.008, 0.016, 2.45))
+
+    # 6. v20.0.0 ULTRA: SCULPTED GT3 CARBON ROOF AIR SCOOP (F1/Hypercar Roof Intake!)
+    add_box_g(bm_c, uv_c, (0.0, 1.18, -0.02), (0.34, 0.11, 0.56), (-6.0, 0, 0))
+    add_box_g(bm_c, uv_c, (0.0, 1.16, 0.34), (0.22, 0.08, 0.34), (-14.0, 0, 0))
+    add_box_g(bm_ti, uv_ti, (0.0, 1.19, -0.29), (0.26, 0.075, 0.04))
+    add_box_g(bm_a, uv_a, (0.0, 1.23, -0.29), (0.32, 0.016, 0.045))
 
     make_obj("Aero_Carbon", bm_c, m_carbon, smooth=False, bevel_w=0.008)
     make_obj("Aero_Aluminum", bm_a, m_alu, smooth=False, bevel_w=0.005)
@@ -211,13 +225,23 @@ def build_aero_kit():
     make_obj("Aero_LED_Tailbar", bm_led, m_led_red, smooth=False)
     make_obj("Aero_Gold_Trim", bm_g, m_gold, smooth=False)
 
+    # Lossless 1-object merge (preserves 100% geometry & materials while cutting draw calls!)
+    ms = [o for o in bpy.data.objects if o.type == "MESH"]
+    if len(ms) > 1:
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in ms:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = ms[0]
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+        bpy.ops.object.join()
+
     bpy.ops.export_scene.gltf(
         filepath=OUT_GLB,
         export_format="GLB",
         export_yup=True,
         export_materials="EXPORT",
         export_image_format="JPEG",
-        export_jpeg_quality=85,
+        export_jpeg_quality=88,
     )
     print(f"[CAR AERO OK] {OUT_GLB} ({os.path.getsize(OUT_GLB)/1024.0:.1f} KB)")
 

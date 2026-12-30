@@ -33,13 +33,20 @@ func _init() -> void:
 	sun.shadow_enabled = true
 	root_n.add_child(sun)
 
-	# Asphalt floor
+	# 2K PolyHaven Asphalt floor
 	var fl := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(60.0, 60.0)
+	pm.size = Vector2(80.0, 80.0)
 	var fm := StandardMaterial3D.new()
-	fm.albedo_color = Color(0.10, 0.11, 0.12)
-	fm.roughness = 0.55
+	fm.albedo_color = Color(0.75, 0.75, 0.78)
+	fm.uv1_scale = Vector3(12.0, 12.0, 12.0)
+	if ResourceLoader.exists("res://assets_pro/asphalt_2k/Asphalt025C_2K-JPG_Color.jpg"):
+		fm.albedo_texture = load("res://assets_pro/asphalt_2k/Asphalt025C_2K-JPG_Color.jpg") as Texture2D
+	if ResourceLoader.exists("res://assets_pro/asphalt_2k/Asphalt025C_2K-JPG_NormalGL.jpg"):
+		fm.normal_enabled = true
+		fm.normal_texture = load("res://assets_pro/asphalt_2k/Asphalt025C_2K-JPG_NormalGL.jpg") as Texture2D
+	if ResourceLoader.exists("res://assets_pro/asphalt_2k/Asphalt025C_2K-JPG_Roughness.jpg"):
+		fm.roughness_texture = load("res://assets_pro/asphalt_2k/Asphalt025C_2K-JPG_Roughness.jpg") as Texture2D
 	pm.material = fm
 	fl.mesh = pm
 	root_n.add_child(fl)
@@ -50,37 +57,28 @@ func _init() -> void:
 	root_n.add_child(car_holder)
 	factory.call("build_real_supercar", car_holder, Color(0.84, 0.06, 0.08), 0, Color(0.95, 0.72, 0.10), true, false)
 
-	# Also spawn F1 Paddock Complex + Sculpted FIA Tire Barriers + Steel Truss Bridge + LED Streetlamp!
-	if ResourceLoader.exists("res://assets_pro/blender_kit/kit_f1_paddock.glb"):
-		var pad := (load("res://assets_pro/blender_kit/kit_f1_paddock.glb") as PackedScene).instantiate() as Node3D
-		pad.position = Vector3(-16.0, 0.0, -4.0)
-		root_n.add_child(pad)
-	if ResourceLoader.exists("res://assets_pro/blender_kit/kit_steel_bridge.glb"):
-		var br := (load("res://assets_pro/blender_kit/kit_steel_bridge.glb") as PackedScene).instantiate() as Node3D
-		br.position = Vector3(0.0, 0.0, -18.0)
-		root_n.add_child(br)
-	if ResourceLoader.exists("res://assets_pro/blender_kit/kit_led_streetlamp.glb"):
-		var sl := (load("res://assets_pro/blender_kit/kit_led_streetlamp.glb") as PackedScene).instantiate() as Node3D
-		sl.position = Vector3(7.5, 0.0, -6.0)
-		sl.rotation_degrees.y = -90.0
-		root_n.add_child(sl)
-	if ResourceLoader.exists("res://assets_pro/blender_kit/kit_tire_barrier.glb"):
-		for ti in range(4):
-			var tb := (load("res://assets_pro/blender_kit/kit_tire_barrier.glb") as PackedScene).instantiate() as Node3D
-			tb.position = Vector3(-5.2, 0.0, -3.5 + float(ti) * 1.15)
-			root_n.add_child(tb)
+	# Spawn v20.0.0 ULTRA Tunnel Portal directly ahead on the 2K asphalt!
+	if ResourceLoader.exists("res://assets_pro/blender_kit/kit_tunnel_portal.glb"):
+		var tp := (load("res://assets_pro/blender_kit/kit_tunnel_portal.glb") as PackedScene).instantiate() as Node3D
+		tp.position = Vector3(0.0, 0.0, -16.0)
+		root_n.add_child(tp)
 
 	var cam := Camera3D.new()
-	cam.fov = 50.0
+	cam.fov = 44.0
 	root_n.add_child(cam)
 	cam.make_current()
-	# Wide AAA showcase shot: Supercar with volumetric headlights, PolyHaven PBR F1 Paddock, Steel Truss Bridge & LED Streetlamp
-	cam.look_at_from_position(Vector3(10.5, 4.2, 13.5), Vector3(-2.0, 3.2, -9.0), Vector3.UP)
+	# Front-3/4 ULTRA close-up showing Roof Scoop, Dual Front Canards, CNC Splitter Tie-Rods, Forged Wheels & 2K Asphalt
+	cam.look_at_from_position(Vector3(3.15, 1.35, -4.15), Vector3(0.0, 0.58, -0.35), Vector3.UP)
+	await process_frame
+	await process_frame
+	await process_frame
+	get_root().get_texture().get_image().save_png("C:/Users/ovied/.gemini/antigravity/brain/d437d2ca-a229-416e-85dd-895458bcf479/scratch/v20_car_front_ultra.png")
 
+	# Chase-cam shot looking through the supercar toward the ULTRA Tunnel Portal on 2K Asphalt!
+	cam.fov = 52.0
+	cam.look_at_from_position(Vector3(2.8, 2.3, 6.2), Vector3(0.0, 2.4, -12.0), Vector3.UP)
 	await process_frame
 	await process_frame
-	await process_frame
-	var out_v19 := "C:/Users/ovied/.gemini/antigravity/brain/d437d2ca-a229-416e-85dd-895458bcf479/scratch/v19_aaa_showcase.png"
-	get_root().get_texture().get_image().save_png(out_v19)
-	print("SAVED_V19_SHOWCASE")
+	get_root().get_texture().get_image().save_png("C:/Users/ovied/.gemini/antigravity/brain/d437d2ca-a229-416e-85dd-895458bcf479/scratch/v20_tunnel_ultra.png")
+	print("SAVED_V20_PREVIEWS")
 	quit(0)
