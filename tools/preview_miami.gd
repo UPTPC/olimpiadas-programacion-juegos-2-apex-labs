@@ -16,29 +16,33 @@ func _init() -> void:
 	sky.sky_material = psky
 	env.sky = sky
 	env.background_mode = Environment.BG_SKY
+	env.background_energy_multiplier = 0.72
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 0.48
+	env.ambient_light_sky_contribution = 0.34
+	env.ambient_light_energy = 0.38
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 0.94
+	env.tonemap_exposure = 0.78
 	env.adjustment_enabled = true
+	env.adjustment_brightness = 0.98
 	env.adjustment_contrast = 1.12
-	env.adjustment_saturation = 1.08
+	env.adjustment_saturation = 1.06
 	env.glow_enabled = true
-	env.glow_hdr_threshold = 1.15
-	env.glow_intensity = 0.48
-	env.glow_bloom = 0.14
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	env.glow_hdr_threshold = 1.55
+	env.glow_intensity = 0.28
+	env.glow_bloom = 0.08
 	env.ssao_enabled = true
 	env.ssao_radius = 2.2
 	env.ssao_intensity = 1.6
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.84, 0.68, 0.56)
-	env.fog_density = 0.00035
+	env.fog_light_color = Color(0.68, 0.56, 0.48)
+	env.fog_density = 0.00028
 	env.fog_sky_affect = 0.20
 	we.environment = env
 	root_n.add_child(we)
 
 	var sun := DirectionalLight3D.new()
-	sun.light_energy = 1.75
+	sun.light_energy = 1.05
 	sun.light_color = Color(1.0, 0.80, 0.54)
 	sun.rotation_degrees = Vector3(-18.0, 52.0, 0.0)
 	sun.shadow_enabled = true
@@ -80,12 +84,19 @@ func _init() -> void:
 	img1.save_png(out_dir + "/miami_blender_shot1_chase.png")
 	print("SAVED_SHOT_1")
 
-	# Shot 2: Sweeping aerial helicopter view over the coastal circuit, beach, and skyline
-	cam.look_at_from_position(Vector3(-92.0, 58.0, 92.0), Vector3(75.0, 6.0, -70.0), Vector3.UP)
+	# Shot 2: Test Track 2 (Riviera GP Mónaco) with our new Modular Blender AAA Kit!
+	track.queue_free()
+	await process_frame
+	var track2 := Node3D.new()
+	track2.set_script(rt_script)
+	track2.set("track_id", 2)
+	root_n.add_child(track2)
+	cam.look_at_from_position(Vector3(0.0, 3.4, 8.0), Vector3(0.0, 2.5, -55.0), Vector3.UP)
+	await process_frame
 	await process_frame
 	await process_frame
 	var img2: Image = get_root().get_texture().get_image()
 	img2.save_png(out_dir + "/miami_blender_shot2_aerial.png")
-	print("SAVED_SHOT_2")
+	print("SAVED_SHOT_2_TRACK2")
 
 	quit(0)

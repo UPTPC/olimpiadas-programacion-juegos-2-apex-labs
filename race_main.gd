@@ -398,20 +398,24 @@ func _apply_desktop_aaa_environment() -> void:
 	if not _env:
 		return
 	_env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	_env.tonemap_exposure = 1.02
+	_env.tonemap_exposure = 0.78
+	_env.background_energy_multiplier = 0.72
+	_env.ambient_light_sky_contribution = 0.35
 	_env.adjustment_enabled = true
-	_env.adjustment_brightness = 1.00
-	_env.adjustment_contrast = 1.05
-	_env.adjustment_saturation = 1.02
+	_env.adjustment_brightness = 0.98
+	_env.adjustment_contrast = 1.12
+	_env.adjustment_saturation = 1.04
 	if not OS.has_feature("web") and not OS.has_feature("android"):
 		_env.glow_enabled = true
-		_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
-		_env.glow_hdr_threshold = 1.0
+		_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+		_env.glow_hdr_threshold = 1.55
+		_env.glow_intensity = 0.28
+		_env.glow_bloom = 0.08
 		_env.ssr_enabled = true
 		_env.ssao_enabled = true
 		_env.volumetric_fog_enabled = true
-		_env.volumetric_fog_density = 0.0035
-		_env.volumetric_fog_albedo = Color(0.75, 0.84, 0.96)
+		_env.volumetric_fog_density = 0.0022
+		_env.volumetric_fog_albedo = Color(0.62, 0.70, 0.80)
 
 func _sync_race_path_from_track() -> void:
 	if not _race_path or not track:
@@ -1014,18 +1018,20 @@ func _apply_track_biome_atmosphere(t_idx: int) -> void:
 	_apply_weather(int(pf[0]))
 	if _env:
 		_env.ambient_light_color = pf[1] as Color
-		_env.ambient_light_energy = float(pf[2])
+		_env.ambient_light_energy = clampf(float(pf[2]) * 0.56, 0.24, 0.44)
+		_env.ambient_light_sky_contribution = 0.34
+		_env.background_energy_multiplier = 0.72
 		_env.fog_light_color = pf[3] as Color
 		_env.fog_density = float(pf[4])
 		_env.tonemap_mode = Environment.TONE_MAPPER_AGX
-		_env.tonemap_exposure = 1.03
+		_env.tonemap_exposure = 0.78
 		_env.adjustment_enabled = true
-		_env.adjustment_brightness = 1.00
-		_env.adjustment_contrast = 1.06
-		_env.adjustment_saturation = 1.04
+		_env.adjustment_brightness = 0.98
+		_env.adjustment_contrast = 1.12
+		_env.adjustment_saturation = 1.05
 	if _sun:
 		_sun.light_color = pf[5] as Color
-		_sun.light_energy = float(pf[6])
+		_sun.light_energy = clampf(float(pf[6]) * 0.72, 0.42, 1.02)
 	if track and track.has_method("set_night_glow_factor"):
 		track.set_night_glow_factor(float(pf[7]))
 
@@ -1145,45 +1151,48 @@ func _apply_weather(idx: int) -> void:
 
 	var is_web_w: bool = OS.has_feature("web")
 	if _weather_idx == 0:
-		# Día Soleado AAA 5600K (AgX cinematográfico: luz solar fuerte + sombras contrastadas sobre el asfalto!)
+		# Día Soleado AAA 5600K (Exposición controlada 0.78 AgX — cero deslumbramiento, contraste nítido!)
 		if _sun:
 			_sun.light_color = Color(1.0, 0.95, 0.88)
-			_sun.light_energy = 1.58 if is_web_w else 1.52
+			_sun.light_energy = 1.02 if is_web_w else 0.96
 			_sun.rotation_degrees = Vector3(-28, 48, 0)
 		if _env:
 			_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-			_env.ambient_light_sky_contribution = 0.48
-			_env.ambient_light_color = Color(0.46, 0.58, 0.78)
-			_env.ambient_light_energy = 0.58 if is_web_w else 0.52
+			_env.ambient_light_sky_contribution = 0.34
+			_env.background_energy_multiplier = 0.72
+			_env.ambient_light_color = Color(0.42, 0.54, 0.72)
+			_env.ambient_light_energy = 0.42 if is_web_w else 0.38
 			_env.tonemap_mode = Environment.TONE_MAPPER_AGX
-			_env.tonemap_exposure = 0.94 if is_web_w else 0.92
+			_env.tonemap_exposure = 0.80 if is_web_w else 0.78
 			_env.adjustment_enabled = true
-			_env.adjustment_brightness = 1.00
+			_env.adjustment_brightness = 0.98
 			_env.adjustment_contrast = 1.12
 			_env.adjustment_saturation = 1.04
-			_env.fog_aerial_perspective = 0.28
-			_env.fog_light_color = Color(0.68, 0.76, 0.88)
-			_env.fog_density = 0.00020 if is_web_w else 0.00028
-			_env.fog_sun_scatter = 0.32
+			_env.fog_aerial_perspective = 0.24
+			_env.fog_light_color = Color(0.62, 0.70, 0.82)
+			_env.fog_density = 0.00018 if is_web_w else 0.00024
+			_env.fog_sun_scatter = 0.24
 		if player_car and player_car.has_method("set_headlights_enabled"):
 			player_car.set_headlights_enabled(false)
 	elif _weather_idx == 1:
-		# Atardecer Golden Hour AAA (Forza/NFS Miami: Sol dorado bajo + sombras largas dramáticas + contraste de cine!)
+		# Atardecer Golden Hour AAA (Forza/NFS Miami: Sol dorado balanceado, cero sobreexposición!)
 		if _sun:
 			_sun.light_color = Color(1.0, 0.80, 0.54)
-			_sun.light_energy = 1.75
+			_sun.light_energy = 1.05
 			_sun.rotation_degrees = Vector3(-18, 52, 0)
 		if _env:
 			_env.tonemap_mode = Environment.TONE_MAPPER_AGX
 			_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-			_env.ambient_light_sky_contribution = 0.42
-			_env.ambient_light_color = Color(0.38, 0.46, 0.66)
-			_env.ambient_light_energy = 0.54
-			_env.fog_light_color = Color(0.76, 0.64, 0.54)
-			_env.fog_density = 0.00036
-			_env.fog_sun_scatter = 0.45
-			_env.tonemap_exposure = 0.90
+			_env.ambient_light_sky_contribution = 0.32
+			_env.background_energy_multiplier = 0.68
+			_env.ambient_light_color = Color(0.34, 0.42, 0.60)
+			_env.ambient_light_energy = 0.36
+			_env.fog_light_color = Color(0.68, 0.56, 0.48)
+			_env.fog_density = 0.00028
+			_env.fog_sun_scatter = 0.32
+			_env.tonemap_exposure = 0.78
 			_env.adjustment_enabled = true
+			_env.adjustment_brightness = 0.98
 			_env.adjustment_contrast = 1.14
 			_env.adjustment_saturation = 1.06
 		if player_car and player_car.has_method("set_headlights_enabled"):
@@ -1192,30 +1201,34 @@ func _apply_weather(idx: int) -> void:
 		# Noche Real Motorsport (Cielo zafiro profundo + luz lunar fría + faros LED encendidos!)
 		if _sun:
 			_sun.light_color = Color(0.56, 0.70, 0.95)
-			_sun.light_energy = 0.52
+			_sun.light_energy = 0.40
 			_sun.rotation_degrees = Vector3(-34, -40, 0)
 		if _env:
 			_env.tonemap_mode = Environment.TONE_MAPPER_AGX
-			_env.ambient_light_color = Color(0.20, 0.27, 0.42)
-			_env.ambient_light_energy = 0.64
-			_env.fog_light_color = Color(0.10, 0.14, 0.24)
+			_env.background_energy_multiplier = 0.42
+			_env.ambient_light_sky_contribution = 0.25
+			_env.ambient_light_color = Color(0.18, 0.24, 0.38)
+			_env.ambient_light_energy = 0.38
+			_env.fog_light_color = Color(0.08, 0.12, 0.20)
 			_env.fog_density = 0.00018
-			_env.tonemap_exposure = 1.04
+			_env.tonemap_exposure = 0.84
 		if player_car and player_car.has_method("set_headlights_enabled"):
 			player_car.set_headlights_enabled(true)
 	elif _weather_idx == 3:
 		# Lluvia / Tormenta Urbana (Gris pizarra frío + reflejos mojados + faros encendidos!)
 		if _sun:
 			_sun.light_color = Color(0.72, 0.80, 0.92)
-			_sun.light_energy = 0.78
+			_sun.light_energy = 0.56
 			_sun.rotation_degrees = Vector3(-34, -40, 0)
 		if _env:
 			_env.tonemap_mode = Environment.TONE_MAPPER_AGX
-			_env.ambient_light_color = Color(0.36, 0.44, 0.56)
-			_env.ambient_light_energy = 0.68
-			_env.fog_light_color = Color(0.42, 0.48, 0.58)
+			_env.background_energy_multiplier = 0.55
+			_env.ambient_light_sky_contribution = 0.30
+			_env.ambient_light_color = Color(0.32, 0.40, 0.52)
+			_env.ambient_light_energy = 0.40
+			_env.fog_light_color = Color(0.38, 0.44, 0.54)
 			_env.fog_density = 0.00020
-			_env.tonemap_exposure = 1.00
+			_env.tonemap_exposure = 0.80
 		if player_car and player_car.has_method("set_headlights_enabled"):
 			player_car.set_headlights_enabled(true)
 		if hud and _race_running:
@@ -1826,19 +1839,22 @@ func _apply_ultra_photoreal_pipeline() -> void:
 		if _hdri_sky_mat and _env.sky:
 			_env.sky.sky_material = _hdri_sky_mat
 		_env.tonemap_mode = Environment.TONE_MAPPER_AGX if is_pc_ultra else Environment.TONE_MAPPER_ACES
-		_env.tonemap_exposure = 0.94 if is_pc_ultra else 0.92
-		_env.ambient_light_sky_contribution = 0.55
+		_env.tonemap_exposure = 0.78 if is_pc_ultra else 0.76
+		_env.background_energy_multiplier = 0.72
+		_env.ambient_light_sky_contribution = 0.34
 		_env.adjustment_enabled = true
+		_env.adjustment_brightness = 0.98
 		_env.adjustment_contrast = 1.12
-		_env.adjustment_saturation = 0.98
+		_env.adjustment_saturation = 1.04
 		_env.fog_enabled = true
 		_env.fog_light_color = Color(0.20, 0.24, 0.32)
-		_env.fog_density = 0.0011
-		_env.fog_sky_affect = 0.30
+		_env.fog_density = 0.00065
+		_env.fog_sky_affect = 0.24
 		_env.glow_enabled = is_pc_ultra
-		_env.glow_hdr_threshold = 1.02
-		_env.glow_intensity = 0.62 if is_pc_ultra else 0.0
-		_env.glow_bloom = 0.16 if is_pc_ultra else 0.0
+		_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+		_env.glow_hdr_threshold = 1.55
+		_env.glow_intensity = 0.28 if is_pc_ultra else 0.0
+		_env.glow_bloom = 0.08 if is_pc_ultra else 0.0
 		if is_pc_ultra:
 			# v7.1.1 High-FPS UE5 Forward+ Pipeline: SDFGI (3 cascades) + SSR (32-step) + SSAO + Volumetric Fog (sin doble GI!)
 			_env.ssr_enabled = true

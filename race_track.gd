@@ -151,10 +151,12 @@ func _ready() -> void:
 	_build_unique_track_signature()
 	_build_interactive_track_features()
 	_build_roadside_details_and_life()
-	# Disable unnecessary directional shadow casting on all trackside meshes (zero messy road shadows + higher iGPU FPS!)
+	# Disable unnecessary directional shadow casting on procedural clutter (keeps 60 FPS!)
 	_disable_prop_shadows(self)
 	# Merge static trackside meshes by material into batched ArrayMeshes (cuts ~2000+ draw calls -> ~40!)
 	_batch_static_meshes()
+	# v14.0.0: Inyectar Kit Modular 3D Triple-A de Blender en TODAS las 27 pistas (cerchas FIA, gradas VIP, edificios reales, palmeras emplumadas, reflectores!)
+	_build_blender_aaa_kit_for_track()
 
 func _build_blender_aaa_track0() -> void:
 	# OPCIÓN B: Mapa 3D AAA completo generado en Blender (GLB real + físicas exactas + 60 FPS!)
@@ -2055,40 +2057,48 @@ func _build_start_gantry_and_paddock() -> void:
 	accent_mat.albedo_color = Color(0.88, 0.10, 0.08)
 	accent_mat.roughness = 0.28
 
-	# Sleek high urban street-race gantry so it never blocks the skyline, gas station, or truss bridge!
-	for s in [-1.0, 1.0]:
-		var pil := MeshInstance3D.new()
-		var pm := BoxMesh.new()
-		pm.size = Vector3(0.55, 11.2, 0.55)
-		pm.material = steel_mat
-		pil.mesh = pm
-		pil.position = Vector3(float(s) * (ROAD_WIDTH * 0.5 + 1.8), 5.6, 0.0)
-		gantry.add_child(pil)
+	var has_kit_gantry: bool = ResourceLoader.exists("res://assets_pro/blender_kit/kit_fia_gantry.glb")
+	if has_kit_gantry:
+		var g_ps := load("res://assets_pro/blender_kit/kit_fia_gantry.glb") as PackedScene
+		if g_ps:
+			var g_inst := g_ps.instantiate() as Node3D
+			g_inst.scale = Vector3(ROAD_WIDTH / 19.0, 1.0, 1.0)
+			gantry.add_child(g_inst)
+	else:
+		# Fallback si no está presente el kit Blender
+		for s in [-1.0, 1.0]:
+			var pil := MeshInstance3D.new()
+			var pm := BoxMesh.new()
+			pm.size = Vector3(0.55, 11.2, 0.55)
+			pm.material = steel_mat
+			pil.mesh = pm
+			pil.position = Vector3(float(s) * (ROAD_WIDTH * 0.5 + 1.8), 5.6, 0.0)
+			gantry.add_child(pil)
 
-	var bridge := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(ROAD_WIDTH + 4.4, 0.75, 0.65)
-	bm.material = dark_beam
-	bridge.mesh = bm
-	bridge.position = Vector3(0.0, 10.9, 0.0)
-	gantry.add_child(bridge)
+		var bridge := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(ROAD_WIDTH + 4.4, 0.75, 0.65)
+		bm.material = dark_beam
+		bridge.mesh = bm
+		bridge.position = Vector3(0.0, 10.9, 0.0)
+		gantry.add_child(bridge)
 
-	var stripe := MeshInstance3D.new()
-	var sm := BoxMesh.new()
-	sm.size = Vector3(ROAD_WIDTH + 4.5, 0.14, 0.72)
-	sm.material = accent_mat
-	stripe.mesh = sm
-	stripe.position = Vector3(0.0, 11.3, 0.0)
-	gantry.add_child(stripe)
+		var stripe := MeshInstance3D.new()
+		var sm := BoxMesh.new()
+		sm.size = Vector3(ROAD_WIDTH + 4.5, 0.14, 0.72)
+		sm.material = accent_mat
+		stripe.mesh = sm
+		stripe.position = Vector3(0.0, 11.3, 0.0)
+		gantry.add_child(stripe)
 
-	var sign_lbl := Label3D.new()
-	sign_lbl.text = "NEED FOR APEX // STREET PP"
-	sign_lbl.font_size = 54
-	sign_lbl.modulate = Color(1.0, 0.99, 0.96)
-	sign_lbl.outline_size = 8
-	sign_lbl.position = Vector3(0.0, 10.9, -0.40)
-	sign_lbl.rotation_degrees = Vector3(0, 180, 0)
-	gantry.add_child(sign_lbl)
+		var sign_lbl := Label3D.new()
+		sign_lbl.text = "NEED FOR APEX // STREET PP"
+		sign_lbl.font_size = 54
+		sign_lbl.modulate = Color(1.0, 0.99, 0.96)
+		sign_lbl.outline_size = 8
+		sign_lbl.position = Vector3(0.0, 10.9, -0.40)
+		sign_lbl.rotation_degrees = Vector3(0, 180, 0)
+		gantry.add_child(sign_lbl)
 
 	_start_lights.clear()
 	for i in range(4):
@@ -2101,13 +2111,13 @@ func _build_start_gantry_and_paddock() -> void:
 
 		var lamp := MeshInstance3D.new()
 		var sph := SphereMesh.new()
-		sph.radius = 0.24
-		sph.height = 0.48
+		sph.radius = 0.30 if has_kit_gantry else 0.24
+		sph.height = 0.60 if has_kit_gantry else 0.48
 		sph.radial_segments = 10
 		sph.rings = 6
 		sph.material = l_mat
 		lamp.mesh = sph
-		lamp.position = Vector3(-2.4 + float(i) * 1.6, 10.1, -0.38)
+		lamp.position = Vector3(((float(i) - 1.5) * 2.1) if has_kit_gantry else (-2.4 + float(i) * 1.6), 7.85 if has_kit_gantry else 10.1, -1.05 if has_kit_gantry else -0.38)
 		gantry.add_child(lamp)
 
 	if track_id in [3, 5, 6, 11, 16, 18, 20]:
@@ -5588,3 +5598,134 @@ func _build_roadside_details_and_life() -> void:
 				var fp: Vector3 = (d["p"] as Vector3) + (d["r"] as Vector3) * ((ROAD_WIDTH * 0.5 + 3.2) * s)
 				_sig_cyl(live_root, fp + Vector3(0.0, 1.3, 0.0), 0.22, 0.35, 2.6, steel_mat, 6, 0.0, 0.0, 0.0, true)
 				_sig_sphere(live_root, fp + Vector3(0.0, 2.9, 0.0), 0.62, f_mat, Vector3(0.85, 1.35, 0.85), true)
+
+func _enable_kit_shadows(root_n: Node, cast_on: bool) -> void:
+	var stack: Array[Node] = [root_n]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is MeshInstance3D:
+			var mi := cur as MeshInstance3D
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.gi_mode = GeometryInstance3D.GI_MODE_STATIC
+			mi.extra_cull_margin = 36.0
+		for ch in cur.get_children():
+			stack.append(ch)
+
+func _build_blender_aaa_kit_for_track() -> void:
+	# v14.0.0: Kit Modular 3D Triple-A de Blender aplicado a TODAS las pistas 1..26 (instanciado en GPU = 60 FPS!)
+	if track_id == 0:
+		return
+	var kit_root := Node3D.new()
+	kit_root.name = "BlenderAAAKit"
+	add_child(kit_root)
+
+	var is_urban_or_gp: bool = track_id in [1, 2, 8, 10, 12, 14, 17, 18, 22, 24]
+	var is_palm_biome: bool = track_id in [2, 6, 7, 17, 20, 21, 25, 26]
+
+	# 1. Dos puentes de sector con cerchas metálicas FIA de Blender
+	var p_gantry: String = "res://assets_pro/blender_kit/kit_fia_gantry.glb"
+	if ResourceLoader.exists(p_gantry):
+		var ps_g := load(p_gantry) as PackedScene
+		if ps_g:
+			for frac in [0.28, 0.72]:
+				var idx: int = int(float(SAMPLES) * float(frac))
+				if is_in_tunnel(_sample_dists[idx]):
+					continue
+				var d: Dictionary = _sig_road_pose(idx)
+				var inst := ps_g.instantiate() as Node3D
+				inst.position = d["p"] as Vector3
+				inst.rotation.y = float(d["yaw"])
+				inst.scale = Vector3(ROAD_WIDTH / 19.0, 1.0, 1.0)
+				_enable_kit_shadows(inst, true)
+				kit_root.add_child(inst)
+
+	# 2. Dos Gradas VIP acristaladas con cerchas de acero (recta principal y sector final)
+	var p_gs: String = "res://assets_pro/blender_kit/kit_vip_grandstand.glb"
+	if ResourceLoader.exists(p_gs):
+		var ps_gs := load(p_gs) as PackedScene
+		if ps_gs:
+			for spot in [[10, -1.0], [int(SAMPLES * 0.88), 1.0]]:
+				var idx: int = int(spot[0])
+				var side: float = float(spot[1])
+				var d: Dictionary = _sig_road_pose(idx)
+				var pos: Vector3 = (d["p"] as Vector3) + (d["r"] as Vector3) * (side * (ROAD_WIDTH * 0.5 + 14.0))
+				if not _is_clear_of_road(pos, ROAD_WIDTH * 0.5 + 8.0):
+					continue
+				var inst := ps_gs.instantiate() as Node3D
+				inst.position = pos
+				inst.rotation.y = float(d["yaw"]) + (PI * 0.5 if side > 0.0 else -PI * 0.5)
+				_enable_kit_shadows(inst, true)
+				kit_root.add_child(inst)
+
+	# 3. Seis torres altas de reflectores LED de estadio alrededor del circuito
+	var p_fl: String = "res://assets_pro/blender_kit/kit_floodlight_tower.glb"
+	if ResourceLoader.exists(p_fl):
+		var ps_fl := load(p_fl) as PackedScene
+		if ps_fl:
+			for fi in range(6):
+				var idx: int = int(float(SAMPLES) * (0.08 + float(fi) * 0.16)) % SAMPLES
+				if is_in_tunnel(_sample_dists[idx]):
+					continue
+				var side: float = 1.0 if (fi % 2 == 0) else -1.0
+				var d: Dictionary = _sig_road_pose(idx)
+				var pos: Vector3 = (d["p"] as Vector3) + (d["r"] as Vector3) * (side * (ROAD_WIDTH * 0.5 + 9.5))
+				if not _is_clear_of_road(pos, ROAD_WIDTH * 0.5 + 5.0):
+					continue
+				var inst := ps_fl.instantiate() as Node3D
+				inst.position = pos
+				inst.rotation.y = float(d["yaw"]) + (PI * 0.5 if side > 0.0 else -PI * 0.5)
+				_enable_kit_shadows(inst, false)
+				kit_root.add_child(inst)
+
+	# 4. Palmeras fotorrealistas emplumadas con recorte alfa en biomas costeros/tropicales/desierto
+	var p_palm: String = "res://assets_pro/blender_kit/kit_palm_tree.glb"
+	if is_palm_biome and ResourceLoader.exists(p_palm):
+		var ps_p := load(p_palm) as PackedScene
+		if ps_p:
+			var step_p: int = maxi(10, SAMPLES / 22)
+			for idx in range(6, SAMPLES - 6, step_p):
+				if is_in_tunnel(_sample_dists[idx]):
+					continue
+				var d: Dictionary = _sig_road_pose(idx)
+				var side: float = 1.0 if ((idx / step_p) % 2 == 0) else -1.0
+				var pos: Vector3 = (d["p"] as Vector3) + (d["r"] as Vector3) * (side * (ROAD_WIDTH * 0.5 + 7.2))
+				if not _is_clear_of_road(pos, ROAD_WIDTH * 0.5 + 5.0):
+					continue
+				var inst := ps_p.instantiate() as Node3D
+				inst.position = pos + Vector3(0.0, -0.45, 0.0)
+				inst.rotation.y = float(idx) * 1.3
+				var sc_p: float = 0.85 + float(idx % 4) * 0.12
+				inst.scale = Vector3(sc_p, sc_p, sc_p)
+				_enable_kit_shadows(inst, true)
+				kit_root.add_child(inst)
+
+	# 5. Bloques urbanos reales de artistas (SourceCityToolkit) en pistas urbanas y GP (solo ULTRA/PC para 60 FPS!)
+	var allow_city_hero: bool = is_urban_or_gp and (not OS.has_feature("web") or OS.has_feature("ultra_edition"))
+	if allow_city_hero:
+		var hero_paths: Array[String] = [
+			"res://assets_pro/blender_kit/kit_city_hero_a.glb",
+			"res://assets_pro/blender_kit/kit_city_hero_b.glb",
+		]
+		var hero_scenes: Array[PackedScene] = []
+		for hp in hero_paths:
+			if ResourceLoader.exists(hp):
+				var hps := load(hp) as PackedScene
+				if hps:
+					hero_scenes.append(hps)
+		if not hero_scenes.is_empty():
+			var step_c: int = maxi(18, SAMPLES / 12)
+			var hc: int = 0
+			for idx in range(14, SAMPLES - 14, step_c):
+				if is_in_tunnel(_sample_dists[idx]):
+					continue
+				var d: Dictionary = _sig_road_pose(idx)
+				var side: float = 1.0 if (hc % 2 == 0) else -1.0
+				var pos: Vector3 = (d["p"] as Vector3) + (d["r"] as Vector3) * (side * (ROAD_WIDTH * 0.5 + 34.0))
+				if not _is_clear_of_road(pos, ROAD_WIDTH * 0.5 + 24.0):
+					continue
+				var inst := hero_scenes[hc % hero_scenes.size()].instantiate() as Node3D
+				inst.position = pos + Vector3(0.0, -0.5, 0.0)
+				inst.rotation.y = float(d["yaw"]) + (0.0 if side > 0.0 else PI)
+				_enable_kit_shadows(inst, true)
+				kit_root.add_child(inst)
+				hc += 1
