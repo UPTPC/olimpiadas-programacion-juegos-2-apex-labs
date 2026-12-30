@@ -301,13 +301,22 @@ func save_data() -> void:
 	cfg.save_encrypted_pass(SAVE_PATH, SAVE_ENC_KEY)
 
 func load_data() -> void:
+	if not FileAccess.file_exists(SAVE_PATH):
+		return
 	var cfg := ConfigFile.new()
-	var err: Error = cfg.load_encrypted_pass(SAVE_PATH, SAVE_ENC_KEY)
+	var is_encrypted: bool = false
+	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if f != null:
+		if f.get_length() >= 4:
+			var hdr: PackedByteArray = f.get_buffer(4)
+			is_encrypted = (hdr[0] == 0x47 and hdr[1] == 0x44 and hdr[2] == 0x45 and hdr[3] == 0x43) # "GDEC"
+		f.close()
+	var err: Error = cfg.load_encrypted_pass(SAVE_PATH, SAVE_ENC_KEY) if is_encrypted else cfg.load(SAVE_PATH)
 	if err != OK:
-		# Migración automática desde guardado plano anterior
-		err = cfg.load(SAVE_PATH)
-		if err != OK:
-			return
+		return
+	if not is_encrypted:
+		# Migrar silenciosamente al formato cifrado la próxima vez que se guarde
+		pass
 	best_lap_time = float(cfg.get_value("player", "best_lap_time", 0.0))
 	var saved_tr: Variant = cfg.get_value("player", "track_records", {})
 	if saved_tr is Dictionary:

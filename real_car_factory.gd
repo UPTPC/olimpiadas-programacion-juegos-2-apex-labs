@@ -671,12 +671,17 @@ static func _merge_static_car_body(inst: Node3D, root: Node3D) -> void:
 		var entry: Dictionary = buckets[key]
 		var items: Array = entry["items"] as Array
 		var mat: Material = entry["mat"] as Material
+		if mat == null:
+			var fallback_m := StandardMaterial3D.new()
+			fallback_m.albedo_color = Color(0.12, 0.12, 0.14)
+			fallback_m.roughness = 0.55
+			mat = fallback_m
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		for it in items:
 			st.append_from(it["mesh"] as Mesh, int(it["surf"]), it["xf"] as Transform3D)
 		var merged: ArrayMesh = st.commit()
-		if mat:
+		if merged.get_surface_count() > 0:
 			merged.surface_set_material(0, mat)
 		var bmi := MeshInstance3D.new()
 		bmi.mesh = merged
