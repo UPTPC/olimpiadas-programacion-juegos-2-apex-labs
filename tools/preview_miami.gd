@@ -50,11 +50,11 @@ func _init() -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	root_n.add_child(sun)
 
-	# Instantiate RaceTrack (track_id = 0 -> loads our Blender AAA GLB!)
+	# Instantiate RaceTrack (track_id = 1 -> Neo Distrito Tokyo with Cyberpunk Neon Torii!)
 	var rt_script := load("res://race_track.gd") as GDScript
 	var track := Node3D.new()
 	track.set_script(rt_script)
-	track.set("track_id", 0)
+	track.set("track_id", 1)
 	root_n.add_child(track)
 
 	# Spawn player supercar on the start grid for scale & visual realism check
@@ -75,28 +75,28 @@ func _init() -> void:
 	var out_dir: String = "C:/Users/ovied/.gemini/antigravity/brain/d437d2ca-a229-416e-85dd-895458bcf479/scratch"
 	DirAccess.make_dir_recursive_absolute(out_dir)
 
-	# Shot 1: Chase camera behind supercar on Start Straight looking through FIA Gantry & Downtown Skyline
-	cam.look_at_from_position(Vector3(0.0, 3.2, -5.5), Vector3(0.0, 2.2, -75.0), Vector3.UP)
+	# Shot 1: Track 1 Neo Distrito Tokyo (Cyberpunk Torii Megagate!)
+	cam.look_at_from_position(Vector3(0.0, 3.4, 8.0), Vector3(0.0, 4.5, -75.0), Vector3.UP)
 	await process_frame
 	await process_frame
 	await process_frame
 	var img1: Image = get_root().get_texture().get_image()
-	img1.save_png(out_dir + "/miami_blender_shot1_chase.png")
-	print("SAVED_SHOT_1")
+	img1.save_png(out_dir + "/biome_shot1_tokyo.png")
+	print("SAVED_SHOT_1_TOKYO")
 
-	# Shot 2: Test Track 2 (Riviera GP Mónaco) with our new Modular Blender AAA Kit!
+	# Shot 2: Track 3 Canyon Rally (Sculpted Sandstone Monument Arch!)
 	track.queue_free()
 	await process_frame
 	var track2 := Node3D.new()
 	track2.set_script(rt_script)
-	track2.set("track_id", 2)
+	track2.set("track_id", 3)
 	root_n.add_child(track2)
-	cam.look_at_from_position(Vector3(0.0, 3.4, 8.0), Vector3(0.0, 2.5, -55.0), Vector3.UP)
+	cam.look_at_from_position(Vector3(0.0, 4.2, 8.0), Vector3(0.0, 6.0, -75.0), Vector3.UP)
 	await process_frame
 	await process_frame
 	await process_frame
 	var img2: Image = get_root().get_texture().get_image()
-	img2.save_png(out_dir + "/miami_blender_shot2_aerial.png")
-	print("SAVED_SHOT_2_TRACK2")
+	img2.save_png(out_dir + "/biome_shot2_canyon.png")
+	print("SAVED_SHOT_2_CANYON")
 
 	quit(0)

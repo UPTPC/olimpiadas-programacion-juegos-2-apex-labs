@@ -2152,9 +2152,8 @@ func _build_start_gantry_and_paddock() -> void:
 			_add_grandstand(start_p + right * 24.0 + fwd * 30.0, yaw + PI * 0.5)
 			_add_grandstand(start_p - right * 24.0 + fwd * 30.0, yaw - PI * 0.5)
 	else:
-		# Urban tracks (0=Costa Dorada, 1=Neo Distrito, 2=Riviera GP)
-		_add_gas_station(start_p + right * 20.5 + fwd * 30.0, yaw)
-		_add_downtown_block(start_p + right * 24.0 + fwd * 76.0, Vector3(22.0, 26.0, 32.0), Color(0.18, 0.11, 0.10), Color(0.08, 0.12, 0.18), "APEX MOTORSPORT", Color(0.86, 0.14, 0.16), -right)
+		# Urban tracks (1=Neo Distrito, 2=Riviera GP) — sin gasolinera blanca procedural que estorbaba!
+		_add_downtown_block(start_p + right * 26.0 + fwd * 76.0, Vector3(22.0, 26.0, 32.0), Color(0.18, 0.11, 0.10), Color(0.08, 0.12, 0.18), "APEX MOTORSPORT", Color(0.86, 0.14, 0.16), -right)
 		_add_downtown_block(start_p + right * 24.0 - fwd * 18.0, Vector3(20.0, 34.0, 28.0), Color(0.12, 0.15, 0.20), Color(0.07, 0.12, 0.20), "", Color.WHITE, -right)
 
 		_add_downtown_block(start_p - right * 24.0 + fwd * 22.0, Vector3(22.0, 38.0, 34.0), Color(0.11, 0.14, 0.19), Color(0.07, 0.12, 0.20), "TURBO LABS GT", Color(0.18, 0.72, 0.96), right)
@@ -5635,6 +5634,40 @@ func _build_blender_aaa_kit_for_track() -> void:
 
 	var is_urban_or_gp: bool = track_id in [1, 2, 8, 10, 12, 14, 17, 18, 22, 24]
 	var is_palm_biome: bool = track_id in [2, 6, 7, 17, 20, 21, 25, 26]
+
+	# 0. MONUMENTOS 3D ÚNICOS POR BIOMA (Blender 5.3): ¡Cada una de las 27 pistas impacta desde el primer segundo!
+	var biome_glb: String = "res://assets_pro/blender_biomes/biome_f1_suspension_bridge.glb"
+	if track_id in [1, 14]:
+		biome_glb = "res://assets_pro/blender_biomes/biome_cyber_torii_arch.glb"
+	elif track_id in [3, 6, 11, 20]:
+		biome_glb = "res://assets_pro/blender_biomes/biome_canyon_rock_arch.glb"
+	elif track_id in [4, 9, 16, 19, 23]:
+		biome_glb = "res://assets_pro/blender_biomes/biome_alpine_glacier_arch.glb"
+	elif track_id == 5:
+		biome_glb = "res://assets_pro/blender_biomes/biome_volcano_obsidian_gate.glb"
+	elif track_id in [7, 25, 26]:
+		biome_glb = "res://assets_pro/blender_biomes/biome_mayan_temple_gate.glb"
+	elif track_id in [13, 15]:
+		biome_glb = "res://assets_pro/blender_biomes/biome_sakura_shrine_gate.glb"
+	elif track_id in [12, 17, 21]:
+		biome_glb = "res://assets_pro/blender_biomes/biome_harbor_crane_arch.glb"
+
+	if ResourceLoader.exists(biome_glb):
+		var ps_bio := load(biome_glb) as PackedScene
+		if ps_bio:
+			# 3 monumentos épicos por circuito: 1 visible en la recta de salida (frac 0.055) + 2 en curvas clave!
+			for frac in [0.055, 0.49, 0.80]:
+				var idx: int = int(float(SAMPLES) * float(frac))
+				if is_in_tunnel(_sample_dists[idx]):
+					continue
+				var d: Dictionary = _sig_road_pose(idx)
+				var inst := ps_bio.instantiate() as Node3D
+				inst.position = d["p"] as Vector3
+				inst.rotation.y = float(d["yaw"])
+				var w_sc: float = clampf(ROAD_WIDTH / 19.0, 0.82, 1.25)
+				inst.scale = Vector3(w_sc, 1.0, 1.0)
+				_enable_kit_shadows(inst, true)
+				kit_root.add_child(inst)
 
 	# 1. Dos puentes de sector con cerchas metálicas FIA de Blender
 	var p_gantry: String = "res://assets_pro/blender_kit/kit_fia_gantry.glb"
