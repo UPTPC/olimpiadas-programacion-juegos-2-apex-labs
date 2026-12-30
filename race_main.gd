@@ -1145,41 +1145,47 @@ func _apply_weather(idx: int) -> void:
 
 	var is_web_w: bool = OS.has_feature("web")
 	if _weather_idx == 0:
-		# Día Soleado 5600K (AgX cinematográfico: luz blanca cálida natural + sombras azul cielo)
+		# Día Soleado AAA 5600K (AgX cinematográfico: luz solar fuerte + sombras contrastadas sobre el asfalto!)
 		if _sun:
-			_sun.light_color = Color(1.0, 0.97, 0.92)
-			_sun.light_energy = 1.38 if is_web_w else 1.22
-			_sun.rotation_degrees = Vector3(-42, -38, 0)
+			_sun.light_color = Color(1.0, 0.95, 0.88)
+			_sun.light_energy = 1.58 if is_web_w else 1.52
+			_sun.rotation_degrees = Vector3(-28, 48, 0)
 		if _env:
 			_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-			_env.ambient_light_sky_contribution = 0.85
-			_env.ambient_light_color = Color(0.56, 0.68, 0.86)
-			_env.ambient_light_energy = 0.78 if is_web_w else 0.66
+			_env.ambient_light_sky_contribution = 0.48
+			_env.ambient_light_color = Color(0.46, 0.58, 0.78)
+			_env.ambient_light_energy = 0.58 if is_web_w else 0.52
 			_env.tonemap_mode = Environment.TONE_MAPPER_AGX
-			_env.tonemap_exposure = 1.04 if is_web_w else 1.00
+			_env.tonemap_exposure = 0.94 if is_web_w else 0.92
 			_env.adjustment_enabled = true
 			_env.adjustment_brightness = 1.00
-			_env.adjustment_contrast = 1.05
-			_env.adjustment_saturation = 1.02
-			_env.fog_aerial_perspective = 0.24
-			_env.fog_light_color = Color(0.68, 0.78, 0.90)
-			_env.fog_density = 0.00012 if is_web_w else 0.00016
-			_env.fog_sun_scatter = 0.26
+			_env.adjustment_contrast = 1.12
+			_env.adjustment_saturation = 1.04
+			_env.fog_aerial_perspective = 0.28
+			_env.fog_light_color = Color(0.68, 0.76, 0.88)
+			_env.fog_density = 0.00020 if is_web_w else 0.00028
+			_env.fog_sun_scatter = 0.32
 		if player_car and player_car.has_method("set_headlights_enabled"):
 			player_car.set_headlights_enabled(false)
 	elif _weather_idx == 1:
-		# Atardecer Golden Hour Real (Sol dorado 4200K + sombras azul crepúsculo — cero tinte marrón!)
+		# Atardecer Golden Hour AAA (Forza/NFS Miami: Sol dorado bajo + sombras largas dramáticas + contraste de cine!)
 		if _sun:
-			_sun.light_color = Color(1.0, 0.82, 0.60)
-			_sun.light_energy = 1.24
-			_sun.rotation_degrees = Vector3(-18, -50, 0)
+			_sun.light_color = Color(1.0, 0.80, 0.54)
+			_sun.light_energy = 1.75
+			_sun.rotation_degrees = Vector3(-18, 52, 0)
 		if _env:
 			_env.tonemap_mode = Environment.TONE_MAPPER_AGX
-			_env.ambient_light_color = Color(0.42, 0.50, 0.68)
-			_env.ambient_light_energy = 0.68
-			_env.fog_light_color = Color(0.72, 0.62, 0.56)
-			_env.fog_density = 0.00009
-			_env.tonemap_exposure = 1.00
+			_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+			_env.ambient_light_sky_contribution = 0.42
+			_env.ambient_light_color = Color(0.38, 0.46, 0.66)
+			_env.ambient_light_energy = 0.54
+			_env.fog_light_color = Color(0.76, 0.64, 0.54)
+			_env.fog_density = 0.00036
+			_env.fog_sun_scatter = 0.45
+			_env.tonemap_exposure = 0.90
+			_env.adjustment_enabled = true
+			_env.adjustment_contrast = 1.14
+			_env.adjustment_saturation = 1.06
 		if player_car and player_car.has_method("set_headlights_enabled"):
 			player_car.set_headlights_enabled(true)
 	elif _weather_idx == 2:
