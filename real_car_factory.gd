@@ -29,6 +29,8 @@ const STRADALE_FRONT_CALIPERS: Dictionary = {
 
 static var _cached_scenes: Dictionary = {}
 static var _cached_aero_kit: PackedScene = null
+static var _cached_gt3_wheel: PackedScene = null
+static var _cached_gt3_caliper: PackedScene = null
 static var _contact_shadow_tex: ImageTexture = null
 
 static func _get_soft_contact_shadow_tex() -> ImageTexture:
@@ -249,6 +251,10 @@ static func build_real_supercar(parent: Node3D, paint_col: Color, style_idx: int
 				steer_piv.add_child(brake_pad)
 				brake_pad.position = Vector3.ZERO
 				brake_pad.basis = Basis(Vector3.UP, PI).scaled(Vector3(car_scale, car_scale, car_scale))
+			if not ghost_hologram and _mount_blender_gt3_wheel(steer_piv, spin_piv, caliper_mat, steer_piv.position.x < 0.0, maxf(steer_piv.position.y - 0.008, 0.30), 0.30):
+				wn.visible = false
+				if brake_pad:
+					brake_pad.visible = false
 			_attach_rim_blur_disc(spin_piv, wheel_blur_mat, 0.24, 0.18)
 			wheels_out.append(spin_piv)
 			if "front" in wn.name.to_lower():
@@ -260,6 +266,7 @@ static func build_real_supercar(parent: Node3D, paint_col: Color, style_idx: int
 				continue
 			var hub_n: Node3D = lambo_hubs[tag] as Node3D
 			var rotor_n: Node3D = lambo_rotors.get(tag, null) as Node3D
+			var tyre_n: Node3D = lambo_tyres.get(tag, null) as Node3D
 			var hub_xf: Transform3D = _get_relative_transform(hub_n, root)
 			var steer_piv := Node3D.new()
 			steer_piv.name = "Lambo_" + tag + "_SteerPivot"
@@ -280,6 +287,12 @@ static func build_real_supercar(parent: Node3D, paint_col: Color, style_idx: int
 				rotor_n.owner = null
 				spin_piv.add_child(rotor_n)
 				rotor_n.transform = Transform3D(rotor_xf.basis, rotor_xf.origin - hub_xf.origin)
+			if not ghost_hologram and _mount_blender_gt3_wheel(steer_piv, spin_piv, caliper_mat, steer_piv.position.x < 0.0, maxf(steer_piv.position.y - 0.008, 0.31), 0.31):
+				hub_n.visible = false
+				if rotor_n:
+					rotor_n.visible = false
+				if tyre_n:
+					tyre_n.visible = false
 			_attach_rim_blur_disc(spin_piv, wheel_blur_mat, 0.24, 0.18)
 			wheels_out.append(spin_piv)
 			if tag == "fl" or tag == "fr":
@@ -304,10 +317,12 @@ static func build_real_supercar(parent: Node3D, paint_col: Color, style_idx: int
 			steer_piv.name = "Stradale_" + tag + "_SteerPivot"
 			steer_piv.position = center
 			root.add_child(steer_piv)
+			var stradale_cal: Node3D = null
 			if STRADALE_FRONT_CALIPERS.has(tag):
 				var cname: String = STRADALE_FRONT_CALIPERS[tag]
 				if stradale_by_name.has(cname):
 					var cn: Node3D = stradale_by_name[cname] as Node3D
+					stradale_cal = cn
 					var c_xf: Transform3D = _get_relative_transform(cn, root)
 					if cn.get_parent():
 						cn.get_parent().remove_child(cn)
@@ -324,6 +339,11 @@ static func build_real_supercar(parent: Node3D, paint_col: Color, style_idx: int
 				fn.owner = null
 				spin_piv.add_child(fn)
 				fn.transform = Transform3D(f_xf.basis, f_xf.origin - center)
+			if not ghost_hologram and _mount_blender_gt3_wheel(steer_piv, spin_piv, caliper_mat, steer_piv.position.x < 0.0, maxf(taabb.size.y * 0.5, 0.30), maxf(taabb.size.x, 0.28)):
+				for fn in found_nodes:
+					fn.visible = false
+				if stradale_cal:
+					stradale_cal.visible = false
 			_attach_rim_blur_disc(spin_piv, wheel_blur_mat, taabb.size.y * 0.34, taabb.size.x * 0.78)
 			wheels_out.append(spin_piv)
 			if tag == "fl" or tag == "fr":
@@ -380,6 +400,56 @@ static func build_real_supercar(parent: Node3D, paint_col: Color, style_idx: int
 		"headlight_mat": head_mat,
 		"wheel_blur_mat": wheel_blur_mat,
 	}
+
+static func _mount_blender_gt3_wheel(steer_piv: Node3D, spin_piv: Node3D, caliper_mat: Material, is_left: bool, radius_hint: float, width_hint: float) -> bool:
+	# v18.0.0: Rines forjados GT3 Center-Lock + llantas semi-slick + discos cerámicos + pinzas Brembo 6 pistones (Blender 5.3)
+	if _cached_gt3_wheel == null and ResourceLoader.exists("res://assets_pro/blender_cars/car_gt3_wheel.glb"):
+		_cached_gt3_wheel = load("res://assets_pro/blender_cars/car_gt3_wheel.glb") as PackedScene
+	if _cached_gt3_caliper == null and ResourceLoader.exists("res://assets_pro/blender_cars/car_gt3_caliper.glb"):
+		_cached_gt3_caliper = load("res://assets_pro/blender_cars/car_gt3_caliper.glb") as PackedScene
+	if _cached_gt3_wheel == null:
+		return false
+
+	var r_sc: float = clampf(radius_hint / 0.340, 0.86, 1.18)
+	var w_sc: float = clampf(width_hint / 0.280, 0.88, 1.22)
+
+	var w_inst := _cached_gt3_wheel.instantiate() as Node3D
+	if w_inst:
+		w_inst.name = "GT3ForgedWheel"
+		w_inst.scale = Vector3(w_sc, r_sc, r_sc)
+		if is_left:
+			w_inst.rotation_degrees.y = 180.0
+		var st: Array[Node] = [w_inst]
+		while not st.is_empty():
+			var c: Node = st.pop_back()
+			if c is MeshInstance3D:
+				(c as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			for ch in c.get_children():
+				st.append(ch)
+		spin_piv.add_child(w_inst)
+
+	if _cached_gt3_caliper != null:
+		var c_inst := _cached_gt3_caliper.instantiate() as Node3D
+		if c_inst:
+			c_inst.name = "GT3BremboCaliper"
+			c_inst.scale = Vector3(w_sc, r_sc, r_sc)
+			if is_left:
+				c_inst.rotation_degrees.y = 180.0
+			var stc: Array[Node] = [c_inst]
+			while not stc.is_empty():
+				var cc: Node = stc.pop_back()
+				if cc is MeshInstance3D:
+					var mi := cc as MeshInstance3D
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					if mi.mesh != null and caliper_mat != null:
+						for s in range(mi.mesh.get_surface_count()):
+							var sm: Material = mi.mesh.surface_get_material(s)
+							if sm != null and "brembo_caliper" in sm.resource_name.to_lower():
+								mi.set_surface_override_material(s, caliper_mat)
+				for ch in cc.get_children():
+					stc.append(ch)
+			steer_piv.add_child(c_inst)
+	return true
 
 static func _attach_rim_blur_disc(spin_piv: Node3D, blur_mat: StandardMaterial3D, radius: float, width: float) -> void:
 	if not blur_mat or radius < 0.08:

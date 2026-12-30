@@ -50,16 +50,36 @@ func _init() -> void:
 	root_n.add_child(car_holder)
 	factory.call("build_real_supercar", car_holder, Color(0.84, 0.06, 0.08), 0, Color(0.95, 0.72, 0.10), true, false)
 
+	# Also spawn F1 Paddock Complex + Sculpted FIA Tire Barriers in background so we inspect all v18.0.0 assets!
+	if ResourceLoader.exists("res://assets_pro/blender_kit/kit_f1_paddock.glb"):
+		var pad := (load("res://assets_pro/blender_kit/kit_f1_paddock.glb") as PackedScene).instantiate() as Node3D
+		pad.position = Vector3(-16.0, 0.0, -4.0)
+		root_n.add_child(pad)
+	if ResourceLoader.exists("res://assets_pro/blender_kit/kit_tire_barrier.glb"):
+		for ti in range(4):
+			var tb := (load("res://assets_pro/blender_kit/kit_tire_barrier.glb") as PackedScene).instantiate() as Node3D
+			tb.position = Vector3(-5.2, 0.0, -3.5 + float(ti) * 1.15)
+			root_n.add_child(tb)
+
 	var cam := Camera3D.new()
-	cam.fov = 48.0
+	cam.fov = 44.0
 	root_n.add_child(cam)
 	cam.make_current()
-	cam.look_at_from_position(Vector3(2.4, 1.45, 4.4), Vector3(0.0, 0.65, 0.4), Vector3.UP)
+	# Shot 1: Low side-3/4 close-up showing Forged Y-Spoke Wheels, Ceramic Rotors, Brembo Calipers & GT3 Carbon Wing
+	cam.look_at_from_position(Vector3(3.35, 1.05, 2.75), Vector3(0.0, 0.52, 0.25), Vector3.UP)
 
 	await process_frame
 	await process_frame
 	await process_frame
-	var out_p := "C:/Users/ovied/.gemini/antigravity/brain/d437d2ca-a229-416e-85dd-895458bcf479/scratch/car_gt3_aero_preview.png"
-	get_root().get_texture().get_image().save_png(out_p)
-	print("SAVED_CAR_PREVIEW")
+	var out_car := "C:/Users/ovied/.gemini/antigravity/brain/d437d2ca-a229-416e-85dd-895458bcf479/scratch/car_gt3_wheels_preview.png"
+	get_root().get_texture().get_image().save_png(out_car)
+
+	# Shot 2: Wide motorsport shot showing F1 Pit Lane Paddock Complex + Race Control Tower + Tire Barriers + Supercar
+	cam.fov = 52.0
+	cam.look_at_from_position(Vector3(14.5, 5.8, 22.0), Vector3(-10.0, 5.5, -6.0), Vector3.UP)
+	await process_frame
+	await process_frame
+	var out_pad := "C:/Users/ovied/.gemini/antigravity/brain/d437d2ca-a229-416e-85dd-895458bcf479/scratch/f1_paddock_preview.png"
+	get_root().get_texture().get_image().save_png(out_pad)
+	print("SAVED_V18_PREVIEWS")
 	quit(0)

@@ -2280,7 +2280,21 @@ func trigger_victory_fireworks(world_pos: Vector3) -> void:
 		gp.draw_pass_1 = qm
 		add_child(gp)
 
+var _cached_f1_paddock: PackedScene = null
+var _cached_tire_barrier: PackedScene = null
+
 func _add_paddock_complex(pos: Vector3, yaw: float) -> void:
+	# v18.0.0: Complejo de Boxes y Torre de Control F1 en Blender 5.3 con Cycles AO
+	if _cached_f1_paddock == null and ResourceLoader.exists("res://assets_pro/blender_kit/kit_f1_paddock.glb"):
+		_cached_f1_paddock = load("res://assets_pro/blender_kit/kit_f1_paddock.glb") as PackedScene
+	if _cached_f1_paddock != null:
+		var inst := _cached_f1_paddock.instantiate() as Node3D
+		if inst:
+			inst.position = pos
+			inst.rotation.y = yaw
+			_enable_kit_shadows(inst, true)
+			add_child(inst)
+			return
 	var root := Node3D.new()
 	root.position = pos
 	root.rotation.y = yaw
@@ -4061,6 +4075,24 @@ func _add_braking_board(pos: Vector3, fwd: Vector3, label_txt: String, board_mat
 	root.add_child(lbl)
 
 func _add_tire_stack(pos: Vector3, mat: Material) -> void:
+	# v18.0.0: Barrera de neumáticos FIA 3D esculpida en Blender 5.3 (toros con banda FIA roja/blanca y Cycles AO)
+	if _cached_tire_barrier == null and ResourceLoader.exists("res://assets_pro/blender_kit/kit_tire_barrier.glb"):
+		_cached_tire_barrier = load("res://assets_pro/blender_kit/kit_tire_barrier.glb") as PackedScene
+	if _cached_tire_barrier != null:
+		var inst := _cached_tire_barrier.instantiate() as Node3D
+		if inst:
+			inst.position = pos
+			var st: Array[Node] = [inst]
+			while not st.is_empty():
+				var c: Node = st.pop_back()
+				if c is MeshInstance3D:
+					var mi := c as MeshInstance3D
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					mi.visibility_range_end = 185.0
+				for ch in c.get_children():
+					st.append(ch)
+			add_child(inst)
+			return
 	for row in range(2):
 		var tire := MeshInstance3D.new()
 		var tc := CylinderMesh.new()
@@ -5755,6 +5787,20 @@ func _build_blender_aaa_kit_for_track() -> void:
 				inst.rotation.y = float(d["yaw"]) + (PI * 0.5 if side > 0.0 else -PI * 0.5)
 				_enable_kit_shadows(inst, true)
 				kit_root.add_child(inst)
+
+	# 2b. v18.0.0: Complejo de Boxes y Torre de Control F1 (Blender 5.3 + Cycles AO) frente a la Grada VIP en la recta de salida!
+	var p_pad: String = "res://assets_pro/blender_kit/kit_f1_paddock.glb"
+	if ResourceLoader.exists(p_pad):
+		var ps_pad := load(p_pad) as PackedScene
+		if ps_pad:
+			var d_pad: Dictionary = _sig_road_pose(10)
+			var pos_pad: Vector3 = (d_pad["p"] as Vector3) + (d_pad["r"] as Vector3) * (ROAD_WIDTH * 0.5 + 14.5)
+			if _is_clear_of_road(pos_pad, ROAD_WIDTH * 0.5 + 8.0):
+				var inst_pad := ps_pad.instantiate() as Node3D
+				inst_pad.position = pos_pad
+				inst_pad.rotation.y = float(d_pad["yaw"])
+				_enable_kit_shadows(inst_pad, true)
+				kit_root.add_child(inst_pad)
 
 	# 3. Seis torres altas de reflectores LED de estadio alrededor del circuito
 	var p_fl: String = "res://assets_pro/blender_kit/kit_floodlight_tower.glb"
