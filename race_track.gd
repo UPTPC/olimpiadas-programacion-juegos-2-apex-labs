@@ -289,14 +289,18 @@ func _build_blender_aaa_track0() -> void:
 				var casts: bool = (nm.begins_with("Skyscraper") or nm.begins_with("Skyline") or nm.begins_with("Arch_") or nm.begins_with("Tunnel_") or nm.begins_with("Nature_Miami_Palm")) and not (is_mobile_or_web and is_heavy_shadow)
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if casts else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				mi.gi_mode = GeometryInstance3D.GI_MODE_STATIC
-				# Distancia de recorte inteligente SOLO en micro-props pequeños (hidrantes, cajas, arbustos, farolas) para ahorrar GPU sin afectar el horizonte!
-				var is_small_prop: bool = nm.begins_with("FireHydrant") or nm.begins_with("UtilityBox") or nm.begins_with("TropicalShrub") or nm.begins_with("RoadBarrier") or nm.begins_with("ParkedCar") or nm.begins_with("StreetLamp")
+				# Distancia de recorte inteligente por tamaño AABB real en micro-props (farolas, rocas, arbustos, hidrantes, barreras, autos estacionados)
+				# ¡100% de calidad y polígonos originales de cerca, cero trabajo inútil de GPU a >150m!
+				var is_landmark: bool = nm.begins_with("Road_") or nm.begins_with("Terrain_") or nm.begins_with("Arch_") or nm.begins_with("Tunnel_") or nm.begins_with("Skyscraper") or nm.begins_with("Skyline") or nm.begins_with("City_") or nm.begins_with("Nature_Miami_Palm")
+				var aabb_len: float = mi.mesh.get_aabb().size.length() if mi.mesh != null else 0.0
+				var is_small_prop: bool = (not is_landmark) and (aabb_len > 0.01 and aabb_len < 11.0)
 				if is_small_prop:
-					mi.visibility_range_end = 195.0 if is_mobile_or_web else 280.0
-					mi.extra_cull_margin = 4.0
+					mi.visibility_range_end = 145.0 if is_mobile_or_web else 210.0
+					mi.visibility_range_end_margin = 18.0
+					mi.extra_cull_margin = 2.0
 				else:
 					mi.visibility_range_end = 0.0
-					mi.extra_cull_margin = 32.0
+					mi.extra_cull_margin = 24.0
 			for ch in cur.get_children():
 				stack.append(ch)
 		add_child(inst)
