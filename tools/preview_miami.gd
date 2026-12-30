@@ -9,29 +9,38 @@ func _init() -> void:
 	var env := Environment.new()
 	var sky := Sky.new()
 	var psky := PanoramaSkyMaterial.new()
-	if ResourceLoader.exists("res://assets_pro/sky_dusk_2k.hdr"):
+	if ResourceLoader.exists("res://assets_pro/tracks/venice_sunset_2k.hdr"):
+		psky.panorama = load("res://assets_pro/tracks/venice_sunset_2k.hdr")
+	elif ResourceLoader.exists("res://assets_pro/sky_dusk_2k.hdr"):
 		psky.panorama = load("res://assets_pro/sky_dusk_2k.hdr")
 	sky.sky_material = psky
 	env.sky = sky
 	env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 0.45
+	env.ambient_light_sky_contribution = 0.48
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 0.88
+	env.tonemap_exposure = 0.94
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.12
+	env.adjustment_saturation = 1.08
+	env.glow_enabled = true
+	env.glow_hdr_threshold = 1.15
+	env.glow_intensity = 0.48
+	env.glow_bloom = 0.14
 	env.ssao_enabled = true
 	env.ssao_radius = 2.2
 	env.ssao_intensity = 1.6
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.76, 0.80, 0.86)
-	env.fog_density = 0.00045
-	env.fog_sky_affect = 0.25
+	env.fog_light_color = Color(0.84, 0.68, 0.56)
+	env.fog_density = 0.00035
+	env.fog_sky_affect = 0.20
 	we.environment = env
 	root_n.add_child(we)
 
 	var sun := DirectionalLight3D.new()
-	sun.light_energy = 1.85
-	sun.light_color = Color(1.0, 0.88, 0.72)
-	sun.rotation_degrees = Vector3(-24.0, 52.0, 0.0)
+	sun.light_energy = 1.75
+	sun.light_color = Color(1.0, 0.80, 0.54)
+	sun.rotation_degrees = Vector3(-18.0, 52.0, 0.0)
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 320.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS

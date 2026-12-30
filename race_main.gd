@@ -6,7 +6,7 @@ extends Node3D
 
 # Scripts cargados dinámicamente (sin preload fijo) para que las actualizaciones OTA en línea
 # reemplacen botones, música, física y HUD al instante sin tener que cerrar la app.
-const REAL_HDRI_PATH: String = "res://assets_pro/sky_dusk_2k.hdr"
+const REAL_HDRI_PATH: String = "res://assets_pro/tracks/venice_sunset_2k.hdr"
 
 static func _load_script(path: String) -> GDScript:
 	return load(path) as GDScript

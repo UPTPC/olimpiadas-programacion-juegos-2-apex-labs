@@ -960,12 +960,13 @@ def import_glb_as_single_template(filepath, target_height=None, decimate_ratio=N
 
 
 def build_real_city_skyline(b_pts, b_fwds, b_rights):
+    # A) 5 Tall Glass & Brick Skyscrapers (mid-row & skyline backdrop)
     city_defs = [
-        ("modern-office-skyscraper.glb", 76.0, 0.72),
-        ("modern-office-building.glb",   50.0, 0.72),
-        ("city-block-corner-building.glb", 38.0, 0.72),
-        ("brick-apartment-building.glb", 32.0, 0.72),
-        ("new-york-city-building.glb",   58.0, 0.72),
+        ("modern-office-skyscraper.glb", 78.0, 0.70),
+        ("modern-office-building.glb",   52.0, 0.70),
+        ("city-block-corner-building.glb", 38.0, 0.70),
+        ("brick-apartment-building.glb", 32.0, 0.70),
+        ("new-york-city-building.glb",   58.0, 0.70),
     ]
     templates = []
     for fname, tgt_h, dec in city_defs:
@@ -973,7 +974,23 @@ def build_real_city_skyline(b_pts, b_fwds, b_rights):
         if tmpl:
             templates.append(tmpl)
 
-    if not templates:
+    # B) 3 Ultra-Detailed Artist-Modeled SourceCityToolkit Blocks (storefronts, balconies, blinds, rooftop bar!)
+    sc_dir = r"C:\Juegos\packs\source_city"
+    sc_defs = [
+        ("Apartment_3.glb",             26.0, 0.36),
+        ("Apartment_6_Rooftop_Bar.glb", 28.0, 0.42),
+        ("Market_Day.glb",              22.0, 0.24),
+    ]
+    hero_blocks = []
+    for fname, tgt_h, dec in sc_defs:
+        fpath = os.path.join(sc_dir, fname)
+        if os.path.exists(fpath):
+            tmpl = import_glb_as_single_template(fpath, target_height=tgt_h, decimate_ratio=dec)
+            if tmpl:
+                hero_blocks.append(tmpl)
+                print(f"[INFO] Loaded ARTIST HERO BLOCK: {fname} ({len(tmpl.data.polygons)} tris)")
+
+    if not templates and not hero_blocks:
         return
 
     placed = []
@@ -986,28 +1003,38 @@ def build_real_city_skyline(b_pts, b_fwds, b_rights):
     bm_podium = bmesh.new(); uv_pod = bm_podium.loops.layers.uv.new("UVMap")
 
     count = 0
-    # Dense first-row downtown boulevard street canyon (every 5 samples!)
+    # Dense first-row downtown boulevard street canyon: alternate ARTIST HERO BLOCKS + tall glass skyscrapers!
     for i in range(0, SAMPLES, 5):
         if is_in_tunnel(i / float(SAMPLES)):
             continue
         p, r, f = b_pts[i], b_rights[i], b_fwds[i]
         yaw = math.atan2(f.y, f.x)
         for side in (-1.0, 1.0):
-            cand_dist = HALF_W + 25.0 + (i % 3) * 6.5
+            # Keep grandstand footprints clear
+            if (side < 0 and 4 <= i <= 20) or (side > 0 and 234 <= i <= 252):
+                continue
+            use_hero = bool(hero_blocks) and (count % 2 == 0)
+            cand_dist = HALF_W + (38.0 if use_hero else 26.0) + (i % 3) * 5.0
             pos = p + r * (side * cand_dist)
             if pos.x < -78.0:
                 continue
             d_road, near_z = min_dist_to_road((pos.x, pos.y), b_pts, step=2)
-            if d_road < HALF_W + 18.0:
+            if d_road < HALF_W + (28.0 if use_hero else 18.0):
                 continue
-            rad = 15.5
+            rad = 26.0 if use_hero else 15.5
             if any((pos.x - px) ** 2 + (pos.y - py) ** 2 < (rad + pr) ** 2 for (px, py, pr) in placed):
                 continue
-            tmpl = templates[count % len(templates)]
-            sc_z = 0.88 + (count % 4) * 0.16
-            sc_xy = 0.92 + (count % 3) * 0.10
-            inst = bpy.data.objects.new(f"Skyscraper_{count:02d}", tmpl.data)
-            inst.location = Vector((pos.x, pos.y, near_z - 0.50))
+            if use_hero:
+                tmpl = hero_blocks[(count // 2) % len(hero_blocks)]
+                sc_xy, sc_z = 0.56, 0.85
+                inst = bpy.data.objects.new(f"Skyscraper_Hero_{count:02d}", tmpl.data)
+                inst.location = Vector((pos.x, pos.y, near_z - 4.2))
+            else:
+                tmpl = templates[count % len(templates)]
+                sc_z = 0.90 + (count % 4) * 0.16
+                sc_xy = 0.92 + (count % 3) * 0.10
+                inst = bpy.data.objects.new(f"Skyscraper_{count:02d}", tmpl.data)
+                inst.location = Vector((pos.x, pos.y, near_z - 0.50))
             inst.rotation_euler = Euler((0.0, 0.0, yaw + (0.0 if side > 0 else math.pi)), "XYZ")
             inst.scale = Vector((sc_xy, sc_xy, sc_z))
             bpy.context.collection.objects.link(inst)
@@ -1050,6 +1077,45 @@ def build_real_props_and_palms(b_pts, b_fwds, b_rights):
     barrier_tmpl = import_glb_as_single_template(os.path.join(ASSETS_PRO, "props", "concrete_road_barrier", "concrete_road_barrier_1k.gltf"), target_height=1.05, decimate_ratio=0.40)
     shrub_tmpl = import_glb_as_single_template(os.path.join(ASSETS_PRO, "props", "shrub_02", "shrub_02_1k.gltf"), target_height=1.75, decimate_ratio=0.22)
     boulder_tmpl = import_glb_as_single_template(os.path.join(ASSETS_PRO, "props", "boulder_01", "boulder_01_1k.gltf"), target_height=2.2, decimate_ratio=0.30)
+    car_tmpl = import_glb_as_single_template(os.path.join(ASSETS_PRO, "props", "covered_car", "covered_car_1k.gltf"), target_height=1.48, decimate_ratio=0.32)
+    hydrant_tmpl = import_glb_as_single_template(os.path.join(ASSETS_PRO, "props", "fire_hydrant", "fire_hydrant_1k.gltf"), target_height=0.92, decimate_ratio=0.35)
+    ubox_tmpl = import_glb_as_single_template(os.path.join(ASSETS_PRO, "props", "utility_box_01", "utility_box_01_1k.gltf"), target_height=1.65, decimate_ratio=0.35)
+
+    # Parked paddock/boulevard cars & realistic urban sidewalk micro-details (hydrants, utility boxes!)
+    if car_tmpl:
+        for ci, idx in enumerate([6, 14, 34, 62, 138, 178, 214, 248]):
+            p, r, f = b_pts[idx], b_rights[idx], b_fwds[idx]
+            side = 1.0 if (ci % 2 == 0) else -1.0
+            pos = p + r * (side * (HALF_W + 7.5))
+            d_r, near_z = min_dist_to_road((pos.x, pos.y), b_pts, step=2)
+            if d_r < HALF_W + 5.5:
+                continue
+            inst = bpy.data.objects.new(f"ParkedCar_{ci:02d}", car_tmpl.data)
+            inst.location = Vector((pos.x, pos.y, near_z - 0.30))
+            inst.rotation_euler = Euler((0.0, 0.0, math.atan2(f.y, f.x)), "XYZ")
+            bpy.context.collection.objects.link(inst)
+
+    if hydrant_tmpl:
+        for hi, idx in enumerate(range(8, SAMPLES, 24)):
+            if is_in_tunnel(idx / float(SAMPLES)):
+                continue
+            p, r, f = b_pts[idx], b_rights[idx], b_fwds[idx]
+            side = 1.0 if (hi % 2 == 0) else -1.0
+            inst = bpy.data.objects.new(f"FireHydrant_{hi:02d}", hydrant_tmpl.data)
+            inst.location = p + r * (side * (HALF_W + 2.8)) + Vector((0, 0, 0.20))
+            inst.rotation_euler = Euler((0.0, 0.0, math.atan2(f.y, f.x)), "XYZ")
+            bpy.context.collection.objects.link(inst)
+
+    if ubox_tmpl:
+        for ui, idx in enumerate(range(16, SAMPLES, 30)):
+            if is_in_tunnel(idx / float(SAMPLES)):
+                continue
+            p, r, f = b_pts[idx], b_rights[idx], b_fwds[idx]
+            side = -1.0 if (ui % 2 == 0) else 1.0
+            inst = bpy.data.objects.new(f"UtilityBox_{ui:02d}", ubox_tmpl.data)
+            inst.location = p + r * (side * (HALF_W + 3.4)) + Vector((0, 0, 0.20))
+            inst.rotation_euler = Euler((0.0, 0.0, math.atan2(f.y, f.x)), "XYZ")
+            bpy.context.collection.objects.link(inst)
 
     if lamp_tmpl:
         lc = 0
@@ -1219,12 +1285,15 @@ def main():
     build_real_city_skyline(b_pts, b_fwds, b_rights)
     build_real_props_and_palms(b_pts, b_fwds, b_rights)
 
+    # Keep VRAM lean for locked 60 FPS on Android/PC: cap large building/prop textures to 512px (hero road/foliage stay 1024px!)
     for img in bpy.data.images:
         try:
             w, h = img.size[0], img.size[1]
-            if w > 1024 or h > 1024:
-                scale = 1024.0 / float(max(w, h))
-                img.scale(max(256, int(w * scale)), max(256, int(h * scale)))
+            nm = img.name.lower()
+            cap = 1024 if any(k in nm for k in ("asphalt", "palm", "fia_", "concrete034", "plaza_paver")) else 512
+            if w > cap or h > cap:
+                scale = float(cap) / float(max(w, h))
+                img.scale(max(128, int(w * scale)), max(128, int(h * scale)))
         except Exception:
             pass
 
