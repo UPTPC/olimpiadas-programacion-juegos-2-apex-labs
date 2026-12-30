@@ -2698,11 +2698,10 @@ func _ensure_shared_bldg_mats() -> void:
 		_bldg_beacon_mesh_shared.material = bm_mat
 
 const CITY_GLB_PATHS: Array[String] = [
-	"res://assets_pro/city_glbs/modern-office-skyscraper.glb",
-	"res://assets_pro/city_glbs/new-york-city-building.glb",
-	"res://assets_pro/city_glbs/modern-office-building.glb",
-	"res://assets_pro/city_glbs/brick-apartment-building.glb",
-	"res://assets_pro/city_glbs/city-block-corner-building.glb",
+	"res://assets_pro/blender_buildings/bldg_glass_tower_aaa.glb",
+	"res://assets_pro/blender_buildings/bldg_miami_condo_aaa.glb",
+	"res://assets_pro/blender_buildings/bldg_brooklyn_loft_aaa.glb",
+	"res://assets_pro/blender_buildings/bldg_cyber_hq_aaa.glb",
 ]
 var _city_glb_scenes: Array[PackedScene] = []
 var _city_glb_aabbs: Array[AABB] = []
@@ -2760,15 +2759,16 @@ func _add_downtown_block(pos: Vector3, sz: Vector3, wall_c: Color, glass_c: Colo
 			root_g.rotation.y = yaw
 			add_child(root_g)
 			_register_structure(pos, maxf(sz.x, sz.z) * 0.55)
-			var sx: float = sz.x / maxf(ab.size.x, 0.01)
-			var sy: float = sz.y / maxf(ab.size.y, 0.01)
-			var sz_sc: float = sz.z / maxf(ab.size.z, 0.01)
-			inst.scale = Vector3(sx, sy, sz_sc)
-			var cx: float = (ab.position.x + ab.size.x * 0.5) * sx
-			var cz: float = (ab.position.z + ab.size.z * 0.5) * sz_sc
+			# v21.0.0 ULTRA: Escala arquitectónica proporcional limpia (nunca aplasta ni estira los rascacielos de Blender!)
+			var base_w: float = maxf(ab.size.x, ab.size.z)
+			var xz_sc: float = clampf(minf(sz.x, sz.z) / maxf(base_w, 0.01), 0.72, 1.38)
+			var sy: float = clampf(sz.y / maxf(ab.size.y, 0.01), 0.78, 1.35)
+			inst.scale = Vector3(xz_sc, sy, xz_sc)
+			var cx: float = (ab.position.x + ab.size.x * 0.5) * xz_sc
+			var cz: float = (ab.position.z + ab.size.z * 0.5) * xz_sc
 			var min_y: float = ab.position.y * sy
 			inst.position = Vector3(-cx, -min_y - 0.35, -cz)
-			var bldg_vis: float = 185.0 if (OS.has_feature("web") or OS.has_feature("android")) else 265.0
+			var bldg_vis: float = 220.0 if (OS.has_feature("web") or OS.has_feature("android")) else 360.0
 			_optimize_glb_meshes(inst, bldg_vis)
 			root_g.add_child(inst)
 			# Sombra de contacto (Ambient Occlusion) en la base del edificio para integrarlo al suelo sin parecer pegado!
@@ -3958,10 +3958,22 @@ func _add_utility_pole(pos: Vector3, road_fwd: Vector3) -> void:
 	_h_box(root, Vector3(0.0, 8.6, 0.0), Vector3(2.4, 0.16, 0.16), wood_m)
 	_h_box(root, Vector3(0.0, 7.8, 0.0), Vector3(1.8, 0.14, 0.14), wood_m)
 
+var _cached_brooklyn_loft: PackedScene = null
+
 func _add_brooklyn_brownstone(pos: Vector3, yaw: float, seed_i: int) -> void:
-	# Authentic Pritty Brooklyn / NYC Brick Tenement, Brownstone Walk-Up & Corner Bodega!
-	# oeatures: Real aged Bricks051 PBR, Concrete031 lintels/parapet, Black Iron oire Escapes
-	# with diagonal ladders, Corner Bodega / Deli Awnings & glowing storefronts, Brownstone Stoops!
+	# v21.0.0 ULTRA: Edificio NYC Brick & Limestone Loft de Blender 5.3 con fachada fotográfica de ladrillo + tanque de agua + Cycles AO!
+	if _cached_brooklyn_loft == null and ResourceLoader.exists("res://assets_pro/blender_buildings/bldg_brooklyn_loft_aaa.glb"):
+		_cached_brooklyn_loft = load("res://assets_pro/blender_buildings/bldg_brooklyn_loft_aaa.glb") as PackedScene
+	if _cached_brooklyn_loft != null:
+		var inst := _cached_brooklyn_loft.instantiate() as Node3D
+		if inst:
+			inst.position = pos + Vector3(0.0, -0.35, 0.0)
+			inst.rotation.y = yaw
+			var sc: float = 0.68 + float(absi(seed_i) % 3) * 0.08
+			inst.scale = Vector3(sc, sc * (0.85 + float(absi(seed_i) % 2) * 0.18), sc)
+			_enable_kit_shadows(inst, true, 210.0 if (OS.has_feature("android") or OS.has_feature("web")) else 0.0)
+			add_child(inst)
+			return
 	var root := Node3D.new()
 	root.position = pos
 	root.rotation.y = yaw

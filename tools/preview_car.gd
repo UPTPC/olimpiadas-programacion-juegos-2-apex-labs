@@ -57,28 +57,27 @@ func _init() -> void:
 	root_n.add_child(car_holder)
 	factory.call("build_real_supercar", car_holder, Color(0.84, 0.06, 0.08), 0, Color(0.95, 0.72, 0.10), true, false)
 
-	# Spawn v20.0.0 ULTRA Tunnel Portal directly ahead on the 2K asphalt!
-	if ResourceLoader.exists("res://assets_pro/blender_kit/kit_tunnel_portal.glb"):
-		var tp := (load("res://assets_pro/blender_kit/kit_tunnel_portal.glb") as PackedScene).instantiate() as Node3D
-		tp.position = Vector3(0.0, 0.0, -16.0)
-		root_n.add_child(tp)
+	# Spawn all 4 v21.0.0 ULTRA Architectural Blender Skyscrapers along the 2K asphalt boulevard!
+	var bldgs := [
+		["res://assets_pro/blender_buildings/bldg_glass_tower_aaa.glb",   Vector3(-28.0, 0.0, -24.0)],
+		["res://assets_pro/blender_buildings/bldg_miami_condo_aaa.glb",   Vector3(-4.0,  0.0, -34.0)],
+		["res://assets_pro/blender_buildings/bldg_brooklyn_loft_aaa.glb", Vector3(20.0,  0.0, -30.0)],
+		["res://assets_pro/blender_buildings/bldg_cyber_hq_aaa.glb",      Vector3(42.0,  0.0, -24.0)],
+	]
+	for item in bldgs:
+		if ResourceLoader.exists(item[0]):
+			var bi := (load(item[0]) as PackedScene).instantiate() as Node3D
+			bi.position = item[1]
+			root_n.add_child(bi)
 
 	var cam := Camera3D.new()
-	cam.fov = 44.0
+	cam.fov = 56.0
 	root_n.add_child(cam)
 	cam.make_current()
-	# Front-3/4 ULTRA close-up showing Roof Scoop, Dual Front Canards, CNC Splitter Tie-Rods, Forged Wheels & 2K Asphalt
-	cam.look_at_from_position(Vector3(3.15, 1.35, -4.15), Vector3(0.0, 0.58, -0.35), Vector3.UP)
+	cam.look_at_from_position(Vector3(6.0, 12.0, 36.0), Vector3(6.0, 22.0, -24.0), Vector3.UP)
 	await process_frame
 	await process_frame
 	await process_frame
-	get_root().get_texture().get_image().save_png("C:/Users/ovied/.gemini/antigravity/brain/d437d2ca-a229-416e-85dd-895458bcf479/scratch/v20_car_front_ultra.png")
-
-	# Chase-cam shot looking through the supercar toward the ULTRA Tunnel Portal on 2K Asphalt!
-	cam.fov = 52.0
-	cam.look_at_from_position(Vector3(2.8, 2.3, 6.2), Vector3(0.0, 2.4, -12.0), Vector3.UP)
-	await process_frame
-	await process_frame
-	get_root().get_texture().get_image().save_png("C:/Users/ovied/.gemini/antigravity/brain/d437d2ca-a229-416e-85dd-895458bcf479/scratch/v20_tunnel_ultra.png")
-	print("SAVED_V20_PREVIEWS")
+	get_root().get_texture().get_image().save_png("C:/Users/ovied/.gemini/antigravity/brain/d437d2ca-a229-416e-85dd-895458bcf479/scratch/v21_buildings_ultra.png")
+	print("SAVED_V21_BUILDINGS")
 	quit(0)
