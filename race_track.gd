@@ -185,6 +185,8 @@ func _ready() -> void:
 	_batch_static_meshes()
 	# v14.0.0: Inyectar Kit Modular 3D Triple-A de Blender en TODAS las 27 pistas (cerchas FIA, gradas VIP, edificios reales, palmeras emplumadas, reflectores!)
 	_build_blender_aaa_kit_for_track()
+	# v19.0.0: Marcas de frenado de caucho en curvas + cajones de parrilla de salida FIA (2 draw calls totales!)
+	_build_track_skid_and_grid_decals()
 
 func _build_blender_aaa_track0() -> void:
 	# OPCIÓN B: Mapa 3D AAA completo generado en Blender (GLB real + físicas exactas + 60 FPS!)
@@ -2881,8 +2883,30 @@ func _add_downtown_block(pos: Vector3, sz: Vector3, wall_c: Color, glass_c: Colo
 		lbl.rotation_degrees = Vector3(0, 180, 0)
 		bb.add_child(lbl)
 
+var _cached_led_streetlamp: PackedScene = null
+var _cached_steel_bridge: PackedScene = null
+
 func _add_streetlamp(pos: Vector3, inward_dir: Vector3, with_light: bool) -> void:
 	_lamp_toggle += 1
+	# v19.0.0: Farola LED arquitectónica de autopista en Blender 5.3 con PBR de metal (220 tris = 60 FPS!)
+	if _cached_led_streetlamp == null and ResourceLoader.exists("res://assets_pro/blender_kit/kit_led_streetlamp.glb"):
+		_cached_led_streetlamp = load("res://assets_pro/blender_kit/kit_led_streetlamp.glb") as PackedScene
+	if _cached_led_streetlamp != null:
+		var l_inst := _cached_led_streetlamp.instantiate() as Node3D
+		if l_inst:
+			l_inst.position = pos
+			l_inst.rotation.y = atan2(inward_dir.x, inward_dir.z)
+			var st: Array[Node] = [l_inst]
+			while not st.is_empty():
+				var c: Node = st.pop_back()
+				if c is MeshInstance3D:
+					var mi := c as MeshInstance3D
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					mi.visibility_range_end = 210.0
+				for ch in c.get_children():
+					st.append(ch)
+			add_child(l_inst)
+			return
 	if _shared_lamp_bulb_mat == null:
 		_shared_lamp_bulb_mat = StandardMaterial3D.new()
 		_shared_lamp_bulb_mat.albedo_color = Color(1.0, 0.86, 0.56)
@@ -3122,7 +3146,20 @@ func _add_gas_station(pos: Vector3, yaw: float) -> void:
 		root.add_child(glow_l)
 
 func _add_steel_truss_bridge(pos: Vector3, yaw: float) -> void:
-	# Industrial Steel Truss Railway Overpass Bridge (signature Apex Velocity street skyline!)
+	# v19.0.0: Puente metálico de cerchas Warren en Blender 5.3 con texturas PBR reales de PolyHaven + Cycles AO!
+	if _cached_steel_bridge == null and ResourceLoader.exists("res://assets_pro/blender_kit/kit_steel_bridge.glb"):
+		_cached_steel_bridge = load("res://assets_pro/blender_kit/kit_steel_bridge.glb") as PackedScene
+	if _cached_steel_bridge != null:
+		var b_inst := _cached_steel_bridge.instantiate() as Node3D
+		if b_inst:
+			b_inst.name = "SteelTrussBridge_Blender"
+			b_inst.position = pos
+			b_inst.rotation.y = yaw
+			b_inst.scale = Vector3(clampf((ROAD_WIDTH + 10.0) / 29.0, 0.85, 1.35), 1.0, 1.0)
+			_enable_kit_shadows(b_inst, true)
+			add_child(b_inst)
+			return
+	# Fallback procedural
 	var root := Node3D.new()
 	root.name = "SteelTrussBridge"
 	root.position = pos
@@ -5874,3 +5911,91 @@ func _build_blender_aaa_kit_for_track() -> void:
 				_enable_kit_shadows(inst, false, 240.0 if (OS.has_feature("android") or OS.has_feature("web")) else 0.0)
 				kit_root.add_child(inst)
 				hc += 1
+
+func _build_track_skid_and_grid_decals() -> void:
+	# v19.0.0: Calcomanías de asfalto AAA (marcas de frenado de caucho antes de curvas cerradas + cajones de parrilla FIA P1..P8)
+	# Todo fusionado en 2 únicos ArrayMesh -> 2 draw calls para todo el circuito = 60 FPS!
+	if _sample_points.size() < 24:
+		return
+
+	var st_skid := SurfaceTool.new()
+	st_skid.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var skid_tris: int = 0
+	var n_pts: int = _sample_points.size()
+	for i in range(4, n_pts - 4):
+		var p_prev: Vector3 = _sample_points[(i - 2 + n_pts) % n_pts]
+		var p_cur: Vector3 = _sample_points[i]
+		var p_next: Vector3 = _sample_points[(i + 2) % n_pts]
+		var f0: Vector3 = (p_cur - p_prev).normalized()
+		var f1: Vector3 = (p_next - p_cur).normalized()
+		var turn_dot: float = f0.dot(f1)
+		if turn_dot < 0.988:
+			var right_v: Vector3 = f0.cross(Vector3.UP).normalized()
+			var p_a: Vector3 = p_cur + Vector3(0.0, 0.032, 0.0)
+			var p_b: Vector3 = _sample_points[(i + 1) % n_pts] + Vector3(0.0, 0.032, 0.0)
+			for wheel_off in [-1.05, 0.65, -0.35, 1.35]:
+				var hw: float = 0.22
+				var c_a: Vector3 = p_a + right_v * float(wheel_off)
+				var c_b: Vector3 = p_b + right_v * float(wheel_off)
+				var v0: Vector3 = c_a - right_v * hw
+				var v1: Vector3 = c_a + right_v * hw
+				var v2: Vector3 = c_b + right_v * hw
+				var v3: Vector3 = c_b - right_v * hw
+				st_skid.set_normal(Vector3.UP); st_skid.add_vertex(v0)
+				st_skid.set_normal(Vector3.UP); st_skid.add_vertex(v1)
+				st_skid.set_normal(Vector3.UP); st_skid.add_vertex(v2)
+				st_skid.set_normal(Vector3.UP); st_skid.add_vertex(v0)
+				st_skid.set_normal(Vector3.UP); st_skid.add_vertex(v2)
+				st_skid.set_normal(Vector3.UP); st_skid.add_vertex(v3)
+				skid_tris += 2
+
+	if skid_tris > 0:
+		var skid_mat := StandardMaterial3D.new()
+		skid_mat.albedo_color = Color(0.02, 0.02, 0.025, 0.42)
+		skid_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		skid_mat.roughness = 0.34
+		skid_mat.metallic = 0.05
+		var skid_mi := MeshInstance3D.new()
+		skid_mi.name = "AsphaltBrakingSkidMarks"
+		skid_mi.mesh = st_skid.commit()
+		skid_mi.material_override = skid_mat
+		skid_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(skid_mi)
+
+	var st_grid := SurfaceTool.new()
+	st_grid.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var start_d: Dictionary = _sig_road_pose(0)
+	var s_p: Vector3 = start_d["p"] as Vector3
+	var s_f: Vector3 = (start_d["f"] as Vector3).normalized()
+	var s_r: Vector3 = (start_d["r"] as Vector3).normalized()
+	var add_quad := func(center: Vector3, half_w: float, half_l: float) -> void:
+		var y_off := Vector3(0.0, 0.036, 0.0)
+		var q0: Vector3 = center + y_off - s_r * half_w - s_f * half_l
+		var q1: Vector3 = center + y_off + s_r * half_w - s_f * half_l
+		var q2: Vector3 = center + y_off + s_r * half_w + s_f * half_l
+		var q3: Vector3 = center + y_off - s_r * half_w + s_f * half_l
+		st_grid.set_normal(Vector3.UP); st_grid.add_vertex(q0)
+		st_grid.set_normal(Vector3.UP); st_grid.add_vertex(q1)
+		st_grid.set_normal(Vector3.UP); st_grid.add_vertex(q2)
+		st_grid.set_normal(Vector3.UP); st_grid.add_vertex(q0)
+		st_grid.set_normal(Vector3.UP); st_grid.add_vertex(q2)
+		st_grid.set_normal(Vector3.UP); st_grid.add_vertex(q3)
+
+	for slot in range(8):
+		var lat: float = -3.2 if (slot % 2 == 0) else 3.2
+		var back_dist: float = 5.5 + float(slot) * 5.2
+		var slot_c: Vector3 = s_p - s_f * back_dist + s_r * lat
+		add_quad.call(slot_c + s_f * 1.4, 1.35, 0.14)
+		add_quad.call(slot_c - s_r * 1.25 + s_f * 0.45, 0.12, 0.95)
+		add_quad.call(slot_c + s_r * 1.25 + s_f * 0.45, 0.12, 0.95)
+
+	var grid_mat := StandardMaterial3D.new()
+	grid_mat.albedo_color = Color(0.92, 0.93, 0.95, 0.82)
+	grid_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	grid_mat.roughness = 0.62
+	var grid_mi := MeshInstance3D.new()
+	grid_mi.name = "FIAStartingGridPaint"
+	grid_mi.mesh = st_grid.commit()
+	grid_mi.material_override = grid_mat
+	grid_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(grid_mi)

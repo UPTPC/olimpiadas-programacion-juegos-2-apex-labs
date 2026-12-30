@@ -53,7 +53,23 @@ void fragment() {
 	vec2 sample_uv = clamp(uv + drop_off, vec2(0.001), vec2(0.999));
 	vec3 col = texture(screen_tex, sample_uv).rgb;
 	col += vec3(0.75, 0.86, 1.0) * glint;
-	// Chromatic aberration removed to keep high-speed & Nitro driving 100% razor-sharp
+
+	// v19.0.0: Subtle AAA Filmic Split-Tone Color Grading (warm golden highlights, deep cool shadows, crisp micro-contrast & soft optical vignette — 100% razor-sharp!)
+	if (photo_filter == 0) {
+		float luma = dot(col, vec3(0.299, 0.587, 0.114));
+		vec3 shadow_tint = col * vec3(0.96, 0.99, 1.05);
+		vec3 hi_tint = col * vec3(1.04, 1.01, 0.96);
+		col = mix(shadow_tint, hi_tint, smoothstep(0.18, 0.78, luma));
+		// Gentle filmic S-curve contrast without crushing blacks or clipping skies
+		col = mix(col, smoothstep(0.0, 1.0, col), 0.14);
+		// Subtle cinema lens vignette + Nitro peripheral energy boost
+		float vig = mix(1.0, 0.86, smoothstep(0.46, 0.88, dist));
+		col *= vig;
+		if (nitro_amount > 0.02) {
+			float rim = smoothstep(0.42, 0.85, dist) * clamp(nitro_amount, 0.0, 1.0);
+			col += vec3(0.04, 0.14, 0.24) * rim * 0.65;
+		}
+	}
 
 	// Interactive Photo Mode Cinema Filters
 	if (photo_filter == 1) {

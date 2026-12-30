@@ -50,11 +50,20 @@ func _init() -> void:
 	root_n.add_child(car_holder)
 	factory.call("build_real_supercar", car_holder, Color(0.84, 0.06, 0.08), 0, Color(0.95, 0.72, 0.10), true, false)
 
-	# Also spawn F1 Paddock Complex + Sculpted FIA Tire Barriers in background so we inspect all v18.0.0 assets!
+	# Also spawn F1 Paddock Complex + Sculpted FIA Tire Barriers + Steel Truss Bridge + LED Streetlamp!
 	if ResourceLoader.exists("res://assets_pro/blender_kit/kit_f1_paddock.glb"):
 		var pad := (load("res://assets_pro/blender_kit/kit_f1_paddock.glb") as PackedScene).instantiate() as Node3D
 		pad.position = Vector3(-16.0, 0.0, -4.0)
 		root_n.add_child(pad)
+	if ResourceLoader.exists("res://assets_pro/blender_kit/kit_steel_bridge.glb"):
+		var br := (load("res://assets_pro/blender_kit/kit_steel_bridge.glb") as PackedScene).instantiate() as Node3D
+		br.position = Vector3(0.0, 0.0, -18.0)
+		root_n.add_child(br)
+	if ResourceLoader.exists("res://assets_pro/blender_kit/kit_led_streetlamp.glb"):
+		var sl := (load("res://assets_pro/blender_kit/kit_led_streetlamp.glb") as PackedScene).instantiate() as Node3D
+		sl.position = Vector3(7.5, 0.0, -6.0)
+		sl.rotation_degrees.y = -90.0
+		root_n.add_child(sl)
 	if ResourceLoader.exists("res://assets_pro/blender_kit/kit_tire_barrier.glb"):
 		for ti in range(4):
 			var tb := (load("res://assets_pro/blender_kit/kit_tire_barrier.glb") as PackedScene).instantiate() as Node3D
@@ -62,24 +71,16 @@ func _init() -> void:
 			root_n.add_child(tb)
 
 	var cam := Camera3D.new()
-	cam.fov = 44.0
+	cam.fov = 50.0
 	root_n.add_child(cam)
 	cam.make_current()
-	# Shot 1: Low side-3/4 close-up showing Forged Y-Spoke Wheels, Ceramic Rotors, Brembo Calipers & GT3 Carbon Wing
-	cam.look_at_from_position(Vector3(3.35, 1.05, 2.75), Vector3(0.0, 0.52, 0.25), Vector3.UP)
+	# Wide AAA showcase shot: Supercar with volumetric headlights, PolyHaven PBR F1 Paddock, Steel Truss Bridge & LED Streetlamp
+	cam.look_at_from_position(Vector3(10.5, 4.2, 13.5), Vector3(-2.0, 3.2, -9.0), Vector3.UP)
 
 	await process_frame
 	await process_frame
 	await process_frame
-	var out_car := "C:/Users/ovied/.gemini/antigravity/brain/d437d2ca-a229-416e-85dd-895458bcf479/scratch/car_gt3_wheels_preview.png"
-	get_root().get_texture().get_image().save_png(out_car)
-
-	# Shot 2: Wide motorsport shot showing F1 Pit Lane Paddock Complex + Race Control Tower + Tire Barriers + Supercar
-	cam.fov = 52.0
-	cam.look_at_from_position(Vector3(14.5, 5.8, 22.0), Vector3(-10.0, 5.5, -6.0), Vector3.UP)
-	await process_frame
-	await process_frame
-	var out_pad := "C:/Users/ovied/.gemini/antigravity/brain/d437d2ca-a229-416e-85dd-895458bcf479/scratch/f1_paddock_preview.png"
-	get_root().get_texture().get_image().save_png(out_pad)
-	print("SAVED_V18_PREVIEWS")
+	var out_v19 := "C:/Users/ovied/.gemini/antigravity/brain/d437d2ca-a229-416e-85dd-895458bcf479/scratch/v19_aaa_showcase.png"
+	get_root().get_texture().get_image().save_png(out_v19)
+	print("SAVED_V19_SHOWCASE")
 	quit(0)
