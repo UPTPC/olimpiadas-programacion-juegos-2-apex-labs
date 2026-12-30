@@ -57,6 +57,14 @@ void fragment() {
 	float tire_wear = clamp(track_l + track_r, 0.0, 1.0) * (1.0 - is_sidewalk);
 	tarmac *= (1.0 - tire_wear * (road_style > 1.5 ? 0.24 : 0.18));
 
+	// Realistic asphalt tar-crack seams, repaired tarmac patches & aggregate micro-grain (AAA surface breakup!)
+	float patch_n = noise(vec2(u * 2.8, v * 0.045));
+	float tarmac_patch = smoothstep(0.62, 0.74, patch_n) * (1.0 - is_sidewalk) * step(road_style, 1.5);
+	float crack_wave = abs(noise(vec2(u * 14.0, v * 0.38)) - 0.5);
+	float tar_crack = (1.0 - smoothstep(0.0, 0.018, crack_wave)) * smoothstep(0.45, 0.75, macro) * (1.0 - is_sidewalk) * step(road_style, 1.5);
+	float micro_grain = (noise(vec2(u * 48.0, v * 2.4)) - 0.5) * 0.06;
+	tarmac = tarmac * (1.0 - tarmac_patch * 0.18) * (1.0 - tar_crack * 0.48) + vec3(micro_grain);
+
 	// Road markings adapted per style (City / GP / Rally)
 	float dash_seg = step(0.42, fract(v * 0.068));
 	float yellow_l = smoothstep(0.0055, 0.002, abs(u - 0.486));

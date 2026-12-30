@@ -84,8 +84,8 @@ func _get_ph_prop(prop_id: String) -> PackedScene:
 	return _ph_props[prop_id] as PackedScene
 
 func _spawn_ph_prop(prop_id: String, pos: Vector3, yaw: float, sc: Vector3, max_vis_dist: float = 165.0) -> Node3D:
-	# Híbrido v7.1.1: Modelos 3D fotogramétricos reales en PC Forward+ con recorte inteligente por distancia (60 FPS sin perder detalles!)
-	if OS.has_feature("android") or OS.has_feature("web"):
+	# Modelos 3D fotogramétricos reales en PC Forward+ y Android ULTRA (60 FPS sin perder detalles!)
+	if (OS.has_feature("android") or OS.has_feature("web")) and not OS.has_feature("ultra_edition"):
 		return null
 	var ps: PackedScene = _get_ph_prop(prop_id)
 	if ps == null:
@@ -1155,18 +1155,23 @@ func _build_ground_and_water() -> void:
 			g_mat.set_shader_parameter("use_pbr_tex", true)
 		g_mesh.material_override = g_mat
 	var ground_mat: Material = g_mesh.material_override
-	# v7.3.1: Dividir el suelo visual en 6x6 losas de 185m (evita que el frustum culling de WebGL2/Android oculte el terreno gigante!)
-	var tile_sz: float = 185.0
-	var tile_box := BoxMesh.new()
-	tile_box.size = Vector3(tile_sz, 1.0, tile_sz)
-	for tx in range(-3, 3):
-		for tz in range(-3, 3):
-			var tm := MeshInstance3D.new()
-			tm.mesh = tile_box
-			tm.material_override = ground_mat
-			tm.position = Vector3(130.0 + (float(tx) + 0.5) * tile_sz, -0.95, (float(tz) + 0.5) * tile_sz)
-			tm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			ground_body.add_child(tm)
+	if track_id == 0:
+		# FASE 1 AAA: Terreno 3D costero esculpido real (playa dorada + dunas + colinas verdes + AO bajo la carretera!)
+		_build_miami_aaa_terrain(ground_body)
+		_build_miami_aaa_reflection_probes()
+	else:
+		# v7.3.1: Dividir el suelo visual en 6x6 losas de 185m (evita que el frustum culling de WebGL2/Android oculte el terreno gigante!)
+		var tile_sz: float = 185.0
+		var tile_box := BoxMesh.new()
+		tile_box.size = Vector3(tile_sz, 1.0, tile_sz)
+		for tx in range(-3, 3):
+			for tz in range(-3, 3):
+				var tm := MeshInstance3D.new()
+				tm.mesh = tile_box
+				tm.material_override = ground_mat
+				tm.position = Vector3(130.0 + (float(tx) + 0.5) * tile_sz, -0.95, (float(tz) + 0.5) * tile_sz)
+				tm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				ground_body.add_child(tm)
 	g_mesh.free()
 
 	var g_col := CollisionShape3D.new()
@@ -1204,6 +1209,109 @@ func _build_ground_and_water() -> void:
 				wt.position = Vector3(-1620.0 + (float(ox) + 0.5) * 600.0, -0.45, (float(oz) + 0.5) * 600.0)
 				wt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				ocean_root.add_child(wt)
+
+func _build_miami_aaa_terrain(parent: Node3D) -> void:
+	# Terreno 3D costero esculpido con malla real (SurfaceTool + vertex-color biome blend + AO bajo carretera!)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var gx_n: int = 52
+	var gz_n: int = 52
+	var x_min: float = -440.0
+	var x_max: float = 680.0
+	var z_min: float = -540.0
+	var z_max: float = 540.0
+	var verts: Array[Vector3] = []
+	var cols: Array[Color] = []
+	var uvs: Array[Vector2] = []
+	verts.resize((gx_n + 1) * (gz_n + 1))
+	cols.resize((gx_n + 1) * (gz_n + 1))
+	uvs.resize((gx_n + 1) * (gz_n + 1))
+
+	for iz in range(gz_n + 1):
+		var fz: float = float(iz) / float(gz_n)
+		var wz: float = lerpf(z_min, z_max, fz)
+		for ix in range(gx_n + 1):
+			var fx: float = float(ix) / float(gx_n)
+			var wx: float = lerpf(x_min, x_max, fx)
+			var min_d_sq: float = 1e9
+			var near_y: float = 0.0
+			for si in range(0, _sample_points.size(), 3):
+				var sp: Vector3 = _sample_points[si]
+				var dx: float = wx - sp.x
+				var dz: float = wz - sp.z
+				var d2: float = dx * dx + dz * dz
+				if d2 < min_d_sq:
+					min_d_sq = d2
+					near_y = sp.y
+			var min_d: float = sqrt(min_d_sq)
+			var hill_n: float = (sin(wx * 0.011 + wz * 0.008) * 0.55 + cos(wx * 0.023 - wz * 0.019) * 0.45)
+			var inland_fac: float = clampf((wx - 220.0) / 360.0, 0.0, 1.0)
+			var beach_fac: float = clampf((-210.0 - wx) / 180.0, 0.0, 1.0)
+			var raw_h: float = -0.46 + inland_fac * (4.0 + hill_n * 11.0) + maxf(0.0, hill_n) * 1.8 - beach_fac * 1.65
+			var road_blend: float = smoothstep(18.0, 48.0, min_d)
+			var h: float = lerpf(near_y - 0.52, raw_h, road_blend)
+			if min_d < 22.0:
+				h = minf(h, near_y - 0.50)
+
+			var col_grass := Color(0.24, 0.36, 0.20)
+			var col_dune := Color(0.76, 0.68, 0.52)
+			var col_hill := Color(0.20, 0.30, 0.18)
+			var vc: Color = col_grass.lerp(col_hill, inland_fac * 0.7)
+			vc = vc.lerp(col_dune, clampf(beach_fac * 1.15, 0.0, 1.0))
+			var road_ao: float = lerpf(0.58, 1.0, smoothstep(10.0, 28.0, min_d))
+			vc = Color(vc.r * road_ao, vc.g * road_ao, vc.b * road_ao, 1.0)
+
+			var idx: int = iz * (gx_n + 1) + ix
+			verts[idx] = Vector3(wx, h, wz)
+			cols[idx] = vc
+			uvs[idx] = Vector2(fx * 55.0, fz * 55.0)
+
+	for iz in range(gz_n):
+		for ix in range(gx_n):
+			var i00: int = iz * (gx_n + 1) + ix
+			var i10: int = i00 + 1
+			var i01: int = i00 + (gx_n + 1)
+			var i11: int = i01 + 1
+			for tri in [[i00, i10, i11], [i00, i11, i01]]:
+				for vi in tri:
+					st.set_color(cols[vi])
+					st.set_uv(uvs[vi])
+					st.add_vertex(verts[vi])
+
+	st.generate_normals()
+	var t_mesh := MeshInstance3D.new()
+	t_mesh.name = "MiamiAAASculptedTerrain"
+	t_mesh.mesh = st.commit()
+	var t_mat := StandardMaterial3D.new()
+	t_mat.vertex_color_use_as_albedo = true
+	t_mat.roughness = 0.90
+	t_mat.metallic = 0.0
+	t_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	if ResourceLoader.exists("res://assets_pro/street/grass/Grass004_1K-JPG_Color.jpg"):
+		t_mat.albedo_texture = load("res://assets_pro/street/grass/Grass004_1K-JPG_Color.jpg") as Texture2D
+	t_mesh.material_override = t_mat
+	t_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	t_mesh.extra_cull_margin = 60.0
+	parent.add_child(t_mesh)
+
+func _build_miami_aaa_reflection_probes() -> void:
+	# 4 ReflectionProbes pre-horneados (UPDATE_ONCE = 0 costo por frame!) para reflejos reales de edificios y mar!
+	if _sample_points.size() < 20:
+		return
+	var probes_root := Node3D.new()
+	probes_root.name = "MiamiReflectionProbes"
+	add_child(probes_root)
+	for frac in [0.04, 0.28, 0.54, 0.78]:
+		var d: Dictionary = _sig_road_pose(int(float(SAMPLES) * float(frac)))
+		var p: Vector3 = d["p"] as Vector3
+		var rp := ReflectionProbe.new()
+		rp.update_mode = ReflectionProbe.UPDATE_ONCE
+		rp.intensity = 0.85
+		rp.max_distance = 320.0
+		rp.size = Vector3(260.0, 95.0, 260.0)
+		rp.box_projection = true
+		rp.position = p + Vector3(0.0, 14.0, 0.0)
+		probes_root.add_child(rp)
 
 # ============================================================
 # 3D ELEVATED ASPHALT RIBBON, VIADUCT EMBANKMENTS & PUARDRAILS
@@ -2382,8 +2490,8 @@ func _ensure_city_glbs_loaded() -> void:
 	if _city_glb_loaded:
 		return
 	_city_glb_loaded = true
-	# En Android y Web usar rascacielos esculpidos con texturas fotográficas 2K/1K (cero congelamientos ni OOM!)
-	if OS.has_feature("android") or OS.has_feature("web"):
+	# Cargar rascacielos 3D .glb reales en PC ULTRA, Android ULTRA y en Web si están incluidos en el paquete!
+	if OS.has_feature("android") and not OS.has_feature("ultra_edition"):
 		return
 	for p in CITY_GLB_PATHS:
 		if ResourceLoader.exists(p):
@@ -2440,6 +2548,20 @@ func _add_downtown_block(pos: Vector3, sz: Vector3, wall_c: Color, glass_c: Colo
 			var bldg_vis: float = 185.0 if (OS.has_feature("web") or OS.has_feature("android")) else 265.0
 			_optimize_glb_meshes(inst, bldg_vis)
 			root_g.add_child(inst)
+			# Sombra de contacto (Ambient Occlusion) en la base del edificio para integrarlo al suelo sin parecer pegado!
+			var ao_mi := MeshInstance3D.new()
+			var ao_pm := PlaneMesh.new()
+			ao_pm.size = Vector2(sz.x + 5.5, sz.z + 5.5)
+			var ao_mat := StandardMaterial3D.new()
+			ao_mat.albedo_color = Color(0.03, 0.035, 0.045, 0.52)
+			ao_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			ao_mat.roughness = 1.0
+			ao_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			ao_pm.material = ao_mat
+			ao_mi.mesh = ao_pm
+			ao_mi.position = Vector3(0.0, 0.09, 0.0)
+			ao_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root_g.add_child(ao_mi)
 			return
 	var bmat: ShaderMaterial = _get_next_building_mat(wall_c, glass_c)
 	var root := Node3D.new()
@@ -4673,17 +4795,27 @@ func _build_unique_track_signature() -> void:
 	var step_side: int = maxi(10, SAMPLES / 18)
 
 	match track_id:
-		0: # COSTA DORADA · MIAMI ART DECO (arcos turquesa/rosa neón + palmeras luminosas + sombrillas playeras)
-			var deco_w := _sig_mat(Color(0.96, 0.94, 0.90), 0.38, 0.1)
-			var neon_pk := _sig_mat(Color(1.0, 0.32, 0.68), 0.2, 0.1, Color(1.0, 0.28, 0.66), 3.4)
-			var neon_tq := _sig_mat(Color(0.14, 0.94, 0.92), 0.2, 0.1, Color(0.10, 0.92, 0.90), 3.4)
-			for ai in arch_idxs:
-				_sig_arch(root, ai, ROAD_WIDTH + 4.0, 10.5, 0.85, deco_w, neon_tq, neon_pk)
+		0: # COSTA DORADA · MIAMI AAA (bulevar arquitectónico de acero + iluminación costera + props 3D reales!)
+			var deco_w := _sig_mat(Color(0.86, 0.85, 0.82), 0.42, 0.18)
+			var steel_m := _sig_mat(Color(0.14, 0.16, 0.20), 0.32, 0.72)
+			var warm_led := _sig_mat(Color(1.0, 0.86, 0.62), 0.18, 0.1, Color(1.0, 0.82, 0.52), 2.8)
+			var tq_led := _sig_mat(Color(0.18, 0.82, 0.88), 0.2, 0.1, Color(0.14, 0.78, 0.86), 2.4)
+			for ai in [int(SAMPLES * 0.22), int(SAMPLES * 0.56), int(SAMPLES * 0.84)]:
+				_sig_arch(root, ai, ROAD_WIDTH + 4.4, 10.5, 0.75, steel_m, deco_w, tq_led)
 			for i in range(4, SAMPLES, step_side):
 				var d := _sig_ground_pose(i)
-				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 6.5) * (1.0 if (i % 2 == 0) else -1.0)
-				_sig_cyl(root, p + Vector3(0, 1.8, 0), 0.12, 0.12, 3.6, deco_w, 6)
-				_sig_cyl(root, p + Vector3(0, 3.7, 0), 0.2, 2.8, 0.9, neon_pk if (i % 4 == 0) else neon_tq, 8)
+				var s_side: float = 1.0 if (i % 2 == 0) else -1.0
+				var p: Vector3 = d["p"] + d["r"] * (ROAD_WIDTH * 0.5 + 4.6) * s_side
+				if not _is_clear_of_road(p, ROAD_WIDTH * 0.5 + 2.5):
+					continue
+				# Farolas 3D fotogramétricas reales en ULTRA; postes arquitectónicos modernos en Web Demo
+				if _spawn_ph_prop("street_lamp_01" if (i % 4 == 0) else "street_lamp_02", p, float(d["yaw"]), Vector3(1.15, 1.15, 1.15), 220.0) == null:
+					_sig_cyl(root, p + Vector3(0, 3.6, 0), 0.10, 0.15, 7.2, steel_m, 8, 0.0, 0.0, 0.0, true)
+					_sig_box(root, p - d["r"] * (1.2 * s_side) + Vector3(0, 7.1, 0), Vector3(2.4, 0.14, 0.35), steel_m, float(d["yaw"]), 0.0, 0.0, true)
+					_sig_box(root, p - d["r"] * (2.0 * s_side) + Vector3(0, 6.96, 0), Vector3(0.85, 0.10, 0.32), warm_led, float(d["yaw"]), 0.0, 0.0, true)
+				if i % 8 == 0:
+					_spawn_ph_prop("concrete_road_barrier", p - d["r"] * (1.8 * s_side), float(d["yaw"]), Vector3(1.1, 1.1, 1.1), 190.0)
+					_spawn_ph_prop("shrub_02", p + d["r"] * (2.8 * s_side), float(d["yaw"]), Vector3(1.6, 1.4, 1.6), 190.0)
 		1: # NEO DISTRITO · TOKYO MIDNIGHT (monorriel elevado + torres neón cian/magenta verticales)
 			var steel := _sig_mat(Color(0.12, 0.14, 0.20), 0.35, 0.75)
 			var n_cy := _sig_mat(Color(0.10, 0.92, 1.0), 0.15, 0.1, Color(0.08, 0.88, 1.0), 4.2)
