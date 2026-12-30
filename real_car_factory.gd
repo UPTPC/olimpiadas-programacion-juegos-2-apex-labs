@@ -28,6 +28,7 @@ const STRADALE_FRONT_CALIPERS: Dictionary = {
 }
 
 static var _cached_scenes: Dictionary = {}
+static var _cached_aero_kit: PackedScene = null
 static var _contact_shadow_tex: ImageTexture = null
 
 static func _get_soft_contact_shadow_tex() -> ImageTexture:
@@ -115,25 +116,25 @@ static func build_real_supercar(parent: Node3D, paint_col: Color, style_idx: int
 		else:
 			pivot.rotation_degrees.y = -90.0
 
-	# 3. Ultra-Photorealistic Showroom Automotive PBR Materials (0 extra FPS cost!)
+	# 3. Ultra-Photorealistic Showroom Automotive PBR Materials (v17.0.0: Liquid Metallic Clearcoat + Dark Smoked Glass!)
 	var paint_mat := StandardMaterial3D.new()
 	paint_mat.albedo_color = paint_col
-	paint_mat.metallic = 0.86
-	paint_mat.roughness = 0.14
+	paint_mat.metallic = 0.72
+	paint_mat.roughness = 0.11
 	paint_mat.clearcoat_enabled = true
 	paint_mat.clearcoat = 1.0
-	paint_mat.clearcoat_roughness = 0.03
+	paint_mat.clearcoat_roughness = 0.02
 	paint_mat.rim_enabled = true
-	paint_mat.rim = 0.24
-	paint_mat.rim_tint = 0.35
+	paint_mat.rim = 0.36
+	paint_mat.rim_tint = 0.28
 
 	var caliper_mat := StandardMaterial3D.new()
 	caliper_mat.albedo_color = caliper_col
-	caliper_mat.metallic = 0.82
-	caliper_mat.roughness = 0.14
+	caliper_mat.metallic = 0.85
+	caliper_mat.roughness = 0.12
 	caliper_mat.clearcoat_enabled = true
 	caliper_mat.clearcoat = 1.0
-	caliper_mat.clearcoat_roughness = 0.03
+	caliper_mat.clearcoat_roughness = 0.02
 
 	var tail_mat := StandardMaterial3D.new()
 	tail_mat.albedo_color = Color(1.0, 0.04, 0.06)
@@ -148,16 +149,16 @@ static func build_real_supercar(parent: Node3D, paint_col: Color, style_idx: int
 	head_mat.emission_energy_multiplier = 6.5
 
 	var glass_mat := StandardMaterial3D.new()
-	glass_mat.albedo_color = Color(0.02, 0.04, 0.07, 0.56 if is_player else 0.82)
+	glass_mat.albedo_color = Color(0.015, 0.025, 0.045, 0.72 if is_player else 0.88)
 	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass_mat.metallic = 0.45
-	glass_mat.roughness = 0.02
+	glass_mat.metallic = 0.74
+	glass_mat.roughness = 0.015
 	glass_mat.clearcoat_enabled = true
 	glass_mat.clearcoat = 1.0
 	glass_mat.clearcoat_roughness = 0.01
 	glass_mat.rim_enabled = true
 	glass_mat.rim = 0.55
-	glass_mat.rim_tint = 0.35
+	glass_mat.rim_tint = 0.30
 
 	var ghost_mat: StandardMaterial3D = null
 	if ghost_hologram:
@@ -331,13 +332,35 @@ static func build_real_supercar(parent: Node3D, paint_col: Color, style_idx: int
 	# 5b. Batch static non-wheel GLB body meshes by material (cuts ~100+ PlayerCar draw calls -> ~15!)
 	_merge_static_car_body(inst, root)
 
-	# 6. Soft Feathered Oval Ground Contact Shadow directly under the car (zero harsh box shadows behind the car!)
+	# 5c. v17.0.0: Montar Kit Aerodinámico GT3 en Fibra de Carbono de Blender 5.3 (Alerón cuello de cisne, difusor 6 aletas, 4 escapes de titanio y barra LED trasera!)
+	if not ghost_hologram:
+		if _cached_aero_kit == null and ResourceLoader.exists("res://assets_pro/blender_cars/car_gt3_aero_kit.glb"):
+			_cached_aero_kit = load("res://assets_pro/blender_cars/car_gt3_aero_kit.glb") as PackedScene
+		if _cached_aero_kit != null:
+			var aero := _cached_aero_kit.instantiate() as Node3D
+			if aero:
+				aero.name = "GT3CarbonAeroKit"
+				# Ajuste milimétrico según el modelo de carrocería (0=APEX GT3, 1=Valkyrie V12, 2=Stradale RS)
+				if idx == 1:
+					aero.scale = Vector3(1.02, 0.96, 1.01)
+				elif idx == 2:
+					aero.scale = Vector3(0.98, 0.98, 0.98)
+				var a_st: Array[Node] = [aero]
+				while not a_st.is_empty():
+					var ac: Node = a_st.pop_back()
+					if ac is MeshInstance3D:
+						(ac as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if is_player else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					for ach in ac.get_children():
+						a_st.append(ach)
+				root.add_child(aero)
+
+	# 6. Soft Feathered Oval Ground Contact Shadow directly under the car (v17.0.0: más profunda y realista!)
 	if not ghost_hologram:
 		var csh := MeshInstance3D.new()
 		var cp := PlaneMesh.new()
-		cp.size = Vector2(2.22, 4.72)
+		cp.size = Vector2(2.34, 4.86)
 		var cmat := StandardMaterial3D.new()
-		cmat.albedo_color = Color(0.0, 0.0, 0.0, 0.62)
+		cmat.albedo_color = Color(0.0, 0.0, 0.0, 0.80)
 		cmat.albedo_texture = _get_soft_contact_shadow_tex()
 		cmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
