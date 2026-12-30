@@ -136,6 +136,9 @@ func _ready() -> void:
 	_shortcut_chevron_mats.clear()
 	_init_real_building_materials()
 	_build_curve()
+	if track_id == 0 and ResourceLoader.exists("res://assets_pro/tracks/miami_blender_aaa.glb"):
+		_build_blender_aaa_track0()
+		return
 	_build_ground_and_water()
 	_build_road_and_guardrails()
 	_build_racing_line()
@@ -152,6 +155,134 @@ func _ready() -> void:
 	_disable_prop_shadows(self)
 	# Merge static trackside meshes by material into batched ArrayMeshes (cuts ~2000+ draw calls -> ~40!)
 	_batch_static_meshes()
+
+func _build_blender_aaa_track0() -> void:
+	# OPCIÓN B: Mapa 3D AAA completo generado en Blender (GLB real + físicas exactas + 60 FPS!)
+	# 1) Colisionadores físicos invisibles exactos (suelo + carretera + muros de seguridad) + Océano animado
+	var ground_body := StaticBody3D.new()
+	ground_body.name = "GroundBody"
+	var g_col := CollisionShape3D.new()
+	var g_sh := BoxShape3D.new()
+	g_sh.size = Vector3(1100.0, 1.0, 1100.0)
+	g_col.shape = g_sh
+	g_col.position = Vector3(130.0, -0.70, 0.0)
+	ground_body.add_child(g_col)
+	add_child(ground_body)
+
+	var ocean_root := Node3D.new()
+	ocean_root.name = "OceanWaterTiles"
+	add_child(ocean_root)
+	var wp := PlaneMesh.new()
+	wp.size = Vector2(600.0, 600.0)
+	var wmat := ShaderMaterial.new()
+	wmat.shader = OceanShader
+	for ox in range(-2, 2):
+		for oz in range(-2, 2):
+			var wt := MeshInstance3D.new()
+			wt.mesh = wp
+			wt.material_override = wmat
+			wt.position = Vector3(-1620.0 + (float(ox) + 0.5) * 600.0, -0.45, (float(oz) + 0.5) * 600.0)
+			wt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			ocean_root.add_child(wt)
+
+	var half_w: float = ROAD_WIDTH * 0.5
+	var rail_offset: float = half_w + 0.65
+	var col_h: float = 3.8
+	var road_col_verts := PackedVector3Array()
+	var wall_col_verts := PackedVector3Array()
+	for i in range(SAMPLES):
+		var i_next: int = (i + 1) % SAMPLES
+		var p0: Vector3 = _sample_points[i]
+		var p1: Vector3 = _sample_points[i_next]
+		var f0: Vector3 = _sample_forwards[i]
+		var f1: Vector3 = _sample_forwards[i_next]
+		var r0: Vector3 = f0.cross(Vector3.UP).normalized()
+		var r1: Vector3 = f1.cross(Vector3.UP).normalized()
+		var cbl: Vector3 = p0 - r0 * (rail_offset + 0.5) + Vector3(0, -0.35, 0)
+		var cbr: Vector3 = p0 + r0 * (rail_offset + 0.5) + Vector3(0, -0.35, 0)
+		var ctl: Vector3 = p1 - r1 * (rail_offset + 0.5) + Vector3(0, -0.35, 0)
+		var ctr: Vector3 = p1 + r1 * (rail_offset + 0.5) + Vector3(0, -0.35, 0)
+		road_col_verts.append(cbl); road_col_verts.append(ctl); road_col_verts.append(ctr)
+		road_col_verts.append(cbl); road_col_verts.append(ctr); road_col_verts.append(cbr)
+		for side in [-1.0, 1.0]:
+			var s: float = float(side)
+			if _is_shortcut_portal(i, s):
+				continue
+			var w_b0: Vector3 = p0 + r0 * (rail_offset * s)
+			var w_b1: Vector3 = p1 + r1 * (rail_offset * s)
+			var c_t0: Vector3 = w_b0 + Vector3(0, col_h, 0)
+			var c_t1: Vector3 = w_b1 + Vector3(0, col_h, 0)
+			if s > 0.0:
+				wall_col_verts.append(w_b0); wall_col_verts.append(c_t0); wall_col_verts.append(c_t1)
+				wall_col_verts.append(w_b0); wall_col_verts.append(c_t1); wall_col_verts.append(w_b1)
+			else:
+				wall_col_verts.append(w_b0); wall_col_verts.append(c_t1); wall_col_verts.append(c_t0)
+				wall_col_verts.append(w_b0); wall_col_verts.append(w_b1); wall_col_verts.append(c_t1)
+
+	var road_body := StaticBody3D.new()
+	road_body.name = "RoadSurfaceCollision"
+	var rcol := CollisionShape3D.new()
+	var rpoly := ConcavePolygonShape3D.new()
+	rpoly.set_faces(road_col_verts)
+	rcol.shape = rpoly
+	road_body.add_child(rcol)
+	add_child(road_body)
+
+	var wall_body := StaticBody3D.new()
+	wall_body.name = "PuardrailCollision"
+	var wcol := CollisionShape3D.new()
+	var wpoly := ConcavePolygonShape3D.new()
+	wpoly.set_faces(wall_col_verts)
+	wcol.shape = wpoly
+	wall_body.add_child(wcol)
+	add_child(wall_body)
+
+	# 2) Instanciar el mapa 3D completo generado en Blender (con sombras reales en edificios/pórticos/palmeras!)
+	var scene_path: String = "res://scenes/tracks/miami_blender_aaa.tscn" if ResourceLoader.exists("res://scenes/tracks/miami_blender_aaa.tscn") else "res://assets_pro/tracks/miami_blender_aaa.glb"
+	var ps: PackedScene = load(scene_path) as PackedScene
+	if ps:
+		var inst := ps.instantiate() as Node3D
+		inst.name = "MiamiBlenderAAA"
+		var stack: Array[Node] = [inst]
+		while not stack.is_empty():
+			var cur: Node = stack.pop_back()
+			if cur is MeshInstance3D:
+				var mi := cur as MeshInstance3D
+				var nm: String = mi.name
+				# Edificios, pórtico FIA, túnel, gradas y palmeras proyectan sombras cinematográficas sobre el asfalto!
+				var casts: bool = nm.begins_with("Skyscraper") or nm.begins_with("Skyline") or nm.begins_with("Arch_") or nm.begins_with("Tunnel_") or nm.begins_with("Nature_Miami_Palm")
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if casts else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mi.gi_mode = GeometryInstance3D.GI_MODE_STATIC
+				mi.extra_cull_margin = 40.0
+			for ch in cur.get_children():
+				stack.append(ch)
+		add_child(inst)
+
+	# 3) Luces de semáforo FIA en el pórtico de salida de Blender (3-2-1-GO)
+	_start_lights.clear()
+	var p_sf: Vector3 = _sample_points[0]
+	var f_sf: Vector3 = _sample_forwards[0]
+	var r_sf: Vector3 = f_sf.cross(Vector3.UP).normalized()
+	for li in range(4):
+		var l_mat := StandardMaterial3D.new()
+		l_mat.albedo_color = Color(0.18, 0.18, 0.18)
+		l_mat.emission_enabled = true
+		l_mat.emission = Color(0.08, 0.08, 0.08)
+		l_mat.emission_energy_multiplier = 0.2
+		_start_lights.append(l_mat)
+		var lamp := MeshInstance3D.new()
+		var sp := SphereMesh.new()
+		sp.radius = 0.34; sp.height = 0.68; sp.radial_segments = 10; sp.rings = 6
+		sp.material = l_mat
+		lamp.mesh = sp
+		lamp.position = p_sf + r_sf * ((float(li) - 1.5) * 2.1) - f_sf * 1.15 + Vector3(0.0, 7.85, 0.0)
+		lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(lamp)
+
+	# 4) Línea de trazada [L], Turbo Pads con flechas 3D, y helicóptero/yates vivos!
+	_build_racing_line()
+	_build_interactive_track_features()
+	_build_living_world()
 
 func _process(delta: float) -> void:
 	_anim_time += delta
@@ -1156,9 +1287,8 @@ func _build_ground_and_water() -> void:
 		g_mesh.material_override = g_mat
 	var ground_mat: Material = g_mesh.material_override
 	if track_id == 0:
-		# FASE 1 AAA: Terreno 3D costero esculpido real (playa dorada + dunas + colinas verdes + AO bajo la carretera!)
+		# Fallback si no está presente el GLB de Blender
 		_build_miami_aaa_terrain(ground_body)
-		_build_miami_aaa_reflection_probes()
 	else:
 		# v7.3.1: Dividir el suelo visual en 6x6 losas de 185m (evita que el frustum culling de WebGL2/Android oculte el terreno gigante!)
 		var tile_sz: float = 185.0

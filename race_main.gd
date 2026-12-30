@@ -1811,18 +1811,19 @@ func _apply_ultra_photoreal_pipeline() -> void:
 		vp.use_taa = is_pc_ultra
 		vp.use_debanding = is_pc_ultra
 	if _sun:
-		_sun.shadow_enabled = is_pc_ultra
+		_sun.shadow_enabled = true
 		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if is_pc_ultra else DirectionalLight3D.SHADOW_ORTHOGONAL
-		_sun.directional_shadow_max_distance = 125.0 if is_pc_ultra else 85.0
+		_sun.directional_shadow_max_distance = 165.0 if is_pc_ultra else 125.0
 		_sun.shadow_blur = 1.25
-		_sun.shadow_bias = 0.04
+		_sun.shadow_bias = 0.04 if is_pc_ultra else 0.06
 	if _env:
 		if _hdri_sky_mat and _env.sky:
 			_env.sky.sky_material = _hdri_sky_mat
 		_env.tonemap_mode = Environment.TONE_MAPPER_AGX if is_pc_ultra else Environment.TONE_MAPPER_ACES
-		_env.tonemap_exposure = 1.04
+		_env.tonemap_exposure = 0.94 if is_pc_ultra else 0.92
+		_env.ambient_light_sky_contribution = 0.55
 		_env.adjustment_enabled = true
-		_env.adjustment_contrast = 1.10
+		_env.adjustment_contrast = 1.12
 		_env.adjustment_saturation = 0.98
 		_env.fog_enabled = true
 		_env.fog_light_color = Color(0.20, 0.24, 0.32)
