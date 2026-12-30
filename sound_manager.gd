@@ -10,7 +10,7 @@ const OTA_SLOT_B: String = "user://apex_patch_b.pck"
 const OTA_LEGACY: String = "user://apex_patch.pck"
 const OTA_ACTIVE_FILE: String = "user://apex_active_slot.txt"
 const APK_VER_PATH: String = "user://apex_apk_ver.txt"
-const APP_BUILD_CODE: String = "15.0.0"
+const APP_BUILD_CODE: String = "15.1.0"
 
 func _init() -> void:
 	var prev_ver: String = ""

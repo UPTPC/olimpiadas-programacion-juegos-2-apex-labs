@@ -68,6 +68,34 @@ var _night_emissive_mats: Array[StandardMaterial3D] = []
 var _placed_structures: Array[Vector3] = [] # (x, z, footprint_radius) to guarantee ZERO building overlap!
 var _road_mat: ShaderMaterial = null
 var _ph_props: Dictionary = {}
+var _scenery_glb_cache: Dictionary = {}
+
+func _spawn_blender_scenery(glb_path: String, pos: Vector3, yaw: float, sc: Vector3, vis_end: float = 260.0) -> Node3D:
+	if not _scenery_glb_cache.has(glb_path):
+		_scenery_glb_cache[glb_path] = (load(glb_path) as PackedScene) if ResourceLoader.exists(glb_path) else null
+	var ps: PackedScene = _scenery_glb_cache[glb_path] as PackedScene
+	if ps == null:
+		return null
+	var inst := ps.instantiate() as Node3D
+	if inst == null:
+		return null
+	inst.position = pos
+	inst.rotation.y = yaw
+	inst.scale = sc
+	var is_mob: bool = OS.has_feature("android") or OS.has_feature("web")
+	var stack: Array[Node] = [inst]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is MeshInstance3D:
+			var mi := cur as MeshInstance3D
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.gi_mode = GeometryInstance3D.GI_MODE_STATIC
+			mi.visibility_range_end = vis_end if (is_mob and vis_end > 0.0) else 0.0
+			mi.extra_cull_margin = 18.0
+		for ch in cur.get_children():
+			stack.append(ch)
+	add_child(inst)
+	return inst
 var _lamp_toggle: int = 0
 var _palm_frond_mat: StandardMaterial3D = null
 var _oak_canopy_mat: StandardMaterial3D = null
@@ -2951,6 +2979,12 @@ func _ensure_shared_tree_meshes() -> void:
 
 func _add_urban_leafy_tree(pos: Vector3) -> void:
 	var g_pos := Vector3(pos.x, minf(pos.y, -0.75), pos.z)
+	# v15.1.0: Reemplaza los conos/esferas infantiles con árboles 3D fotorrealistas de Blender (60 FPS!)
+	var use_pine: bool = track_id in [4, 9, 15, 19, 23]
+	var tree_glb: String = "res://assets_pro/blender_scenery/scenery_pine_tree.glb" if use_pine else "res://assets_pro/blender_scenery/scenery_tropical_tree.glb"
+	var sc_t: float = randf_range(0.85, 1.25)
+	if _spawn_blender_scenery(tree_glb, g_pos, randf_range(0.0, TAU), Vector3(sc_t, sc_t, sc_t), 230.0) != null:
+		return
 	if ResourceLoader.exists("res://assets_pro/tree_real.glb"):
 		var packed := load("res://assets_pro/tree_real.glb") as PackedScene
 		if packed:
@@ -3526,6 +3560,10 @@ var _alpine_snow_mat: StandardMaterial3D = null
 func _add_canyon_mesa(pos: Vector3, sz: Vector3) -> void:
 	# Anclar mesetas al suelo (y = -0.9) para que NUNCA floten sobre la arena!
 	pos = Vector3(pos.x, minf(pos.y, -0.9), pos.z)
+	# v15.1.0: Mesetas estratificadas esculpidas en Blender con PBR real (reemplaza los cilindros naranjas!)
+	var sc_m := Vector3(sz.x / 20.0, sz.y / 24.0, sz.z / 20.0)
+	if _spawn_blender_scenery("res://assets_pro/blender_scenery/scenery_canyon_mesa.glb", pos, randf_range(0.0, TAU), sc_m, 0.0) != null:
+		return
 	var bld := _spawn_ph_prop("boulder_01", pos + Vector3(0.0, sz.y * 0.22, 0.0), randf_range(0.0, TAU), Vector3(sz.x * 0.55, sz.y * 0.45, sz.z * 0.55))
 	if bld != null:
 		return
@@ -3561,6 +3599,10 @@ func _add_canyon_mesa(pos: Vector3, sz: Vector3) -> void:
 func _add_alpine_peak(pos: Vector3, radius: float, height: float) -> void:
 	# Anclar picos alpinos al suelo (y = -0.9) para que NUNCA floten!
 	pos = Vector3(pos.x, minf(pos.y, -0.9), pos.z)
+	# v15.1.0: Picos alpinos escarpados nevados esculpidos en Blender con PBR real!
+	var sc_a := Vector3(radius / 14.0, height / 35.0, radius / 14.0)
+	if _spawn_blender_scenery("res://assets_pro/blender_scenery/scenery_alpine_peak.glb", pos, randf_range(0.0, TAU), sc_a, 0.0) != null:
+		return
 	_spawn_ph_prop("boulder_01", pos + Vector3(0.0, height * 0.14, 0.0), randf_range(0.0, TAU), Vector3(radius * 0.65, height * 0.28, radius * 0.65))
 	if _alpine_rock_mat == null:
 		_alpine_rock_mat = StandardMaterial3D.new()
@@ -4162,6 +4204,10 @@ func _ensure_botanical_foliage_mats() -> void:
 		_oak_canopy_mat.backlight = Color(0.24, 0.38, 0.12)
 
 func _add_palm_tree(pos: Vector3, trunk_mat: Material, _leaf_mat: Material) -> void:
+	# v15.1.0: Palmera emplumada fotorrealista de Blender (corteza anillada + 16 hojas alfa, 60 FPS!)
+	var sc_p: float = randf_range(0.85, 1.22)
+	if _spawn_blender_scenery("res://assets_pro/blender_kit/kit_palm_tree.glb", pos, randf_range(0.0, TAU), Vector3(sc_p, sc_p, sc_p), 240.0) != null:
+		return
 	# PC Forward+ UE5 Showcase: Real 3D Photogrammetry Coastal Tree (island_tree_01) with 175m LOD culling!
 	var s_ph: float = randf_range(1.45, 2.05)
 	if _spawn_ph_prop("island_tree_01", pos, randf_range(0.0, TAU), Vector3(s_ph, s_ph, s_ph), 175.0) != null:
@@ -4205,6 +4251,12 @@ func _add_palm_tree(pos: Vector3, trunk_mat: Material, _leaf_mat: Material) -> v
 		add_child(f_card)
 
 func _add_cypress_tree(pos: Vector3, trunk_mat: Material, _leaf_mat: Material) -> void:
+	# v15.1.0: Pino emplumado o árbol frondoso real de Blender (cero conos ni esferas!)
+	var use_fir_b: bool = track_id in [4, 8, 9, 15, 19, 23]
+	var c_glb: String = "res://assets_pro/blender_scenery/scenery_pine_tree.glb" if use_fir_b else "res://assets_pro/blender_scenery/scenery_tropical_tree.glb"
+	var sc_c: float = randf_range(0.88, 1.25)
+	if _spawn_blender_scenery(c_glb, pos, randf_range(0.0, TAU), Vector3(sc_c, sc_c, sc_c), 230.0) != null:
+		return
 	# PC Forward+ UE5 Showcase: Real 3D Photogrammetry Pine (fir_tree_01) or Broad Urban Tree (jacaranda_tree) with 175m LOD culling!
 	var use_fir: bool = track_id in [4, 8, 9, 15, 19, 23]
 	var tree_id: String = "fir_tree_01" if use_fir else "jacaranda_tree"
