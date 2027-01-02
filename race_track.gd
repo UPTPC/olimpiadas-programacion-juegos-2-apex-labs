@@ -5962,6 +5962,21 @@ func _build_blender_aaa_kit_for_track() -> void:
 				_enable_kit_shadows(inst_pad, true)
 				kit_root.add_child(inst_pad)
 
+	# 2c. v24.0.0 ULTRA: Pantalla gigante LED de Telemetría y Clasificación FIA (Blender 5.3 + Cycles AO) junto a la recta principal!
+	var p_jmb: String = "res://assets_pro/blender_kit/kit_fia_jumbotron_aaa.glb"
+	if ResourceLoader.exists(p_jmb):
+		var ps_jmb := load(p_jmb) as PackedScene
+		if ps_jmb:
+			var idx_j: int = mini(22, SAMPLES - 4)
+			var d_j: Dictionary = _sig_road_pose(idx_j)
+			var pos_j: Vector3 = (d_j["p"] as Vector3) + (d_j["r"] as Vector3) * (ROAD_WIDTH * 0.5 + 11.5)
+			if _is_clear_of_road(pos_j, ROAD_WIDTH * 0.5 + 5.5):
+				var inst_j := ps_jmb.instantiate() as Node3D
+				inst_j.position = pos_j
+				inst_j.rotation.y = float(d_j["yaw"]) - 0.35
+				_enable_kit_shadows(inst_j, true, 280.0 if (OS.has_feature("android") or OS.has_feature("web")) else 0.0)
+				kit_root.add_child(inst_j)
+
 	# 3. Seis torres altas de reflectores LED de estadio alrededor del circuito
 	var p_fl: String = "res://assets_pro/blender_kit/kit_floodlight_tower.glb"
 	if ResourceLoader.exists(p_fl):

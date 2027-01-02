@@ -692,7 +692,7 @@ func _build_menu_ui() -> void:
 	var gc_hdr := _get_gc()
 	var is_demo_hdr: bool = (gc_hdr != null and gc_hdr.has_method("is_demo_build") and bool(gc_hdr.call("is_demo_build")))
 	var is_ultra_lbl: bool = OS.has_feature("ultra_edition") or (not OS.has_feature("web") and not OS.has_feature("android"))
-	const MENU_BUILD_VERSION: String = "23.0.0"
+	const MENU_BUILD_VERSION: String = "24.0.0"
 	t_lbl.text = ("APEX VELOCITY · v" + MENU_BUILD_VERSION + " DEMO") if is_demo_hdr else (("APEX VELOCITY · v" + MENU_BUILD_VERSION + " ULTRA") if is_ultra_lbl else ("APEX VELOCITY · v" + MENU_BUILD_VERSION))
 	t_lbl.add_theme_font_override("font", AAATypography.get_title_font())
 	t_lbl.add_theme_font_size_override("font_size", 28)

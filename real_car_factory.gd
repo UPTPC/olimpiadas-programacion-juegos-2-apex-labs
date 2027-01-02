@@ -13,6 +13,7 @@ const CAR_GLB_PATHS: Array[String] = [
 	"res://assets_pro/supercar_real.glb",
 	"res://assets_pro/valkyrie_v12.glb",
 	"res://assets_pro/stradale_rs.glb",
+	"res://assets_pro/blender_cars/hypercar_lemans_v24.glb",
 ]
 
 # Stradale RS flat-hierarchy wheel mesh groupings (normalized with "_" because Godot 4 converts "." -> "_" on GLB import!)
@@ -119,8 +120,12 @@ static func build_real_supercar(parent: Node3D, paint_col: Color, style_idx: int
 		var cz: float = (aabb.position.z + aabb.size.z * 0.5) * sc * 1.02
 		var min_y: float = aabb.position.y * sc * 0.94
 		inst.position = Vector3(-cx, -min_y + 0.008, -cz)
-		# Style 0 (APEX GT3) faces +Z -> 180 deg; Styles 1 (Valkyrie) & 2 (Stradale) face -X -> -90 deg!
-		if idx == 0:
+		# Style 0 (APEX GT3) faces +Z -> 180 deg; Styles 1 (Valkyrie) & 2 (Stradale) face -X -> -90 deg; Style 3 (Le Mans Hypercar) already faces -Z!
+		if idx == 3:
+			inst.scale = Vector3(1.0, 1.0, 1.0)
+			inst.position = Vector3(0.0, 0.0, 0.0)
+			pivot.rotation_degrees.y = 0.0
+		elif idx == 0:
 			pivot.rotation_degrees.y = 90.0 if aabb.size.x > aabb.size.z * 1.15 else 180.0
 		else:
 			pivot.rotation_degrees.y = -90.0
@@ -356,6 +361,29 @@ static func build_real_supercar(parent: Node3D, paint_col: Color, style_idx: int
 			if tag == "fl" or tag == "fr":
 				front_pivots.append(steer_piv)
 
+	elif idx == 3:
+		# v24.0.0 ULTRA: 4.º Chasis exclusivo Le Mans Hypercar (Blender 5.3) con 4 ruedas forjadas GT3 + pinzas Brembo 6 pistones!
+		var lemans_hubs: Array = [
+			["fl", Vector3(-0.96, 0.34, -1.40), true,  0.34, 0.30, true],
+			["fr", Vector3( 0.96, 0.34, -1.40), false, 0.34, 0.30, true],
+			["rl", Vector3(-0.98, 0.36,  1.36), true,  0.36, 0.33, false],
+			["rr", Vector3( 0.98, 0.36,  1.36), false, 0.36, 0.33, false],
+		]
+		for h in lemans_hubs:
+			var steer_piv := Node3D.new()
+			steer_piv.name = "LeMans_" + str(h[0]) + "_SteerPivot"
+			steer_piv.position = h[1] as Vector3
+			root.add_child(steer_piv)
+			var spin_piv := Node3D.new()
+			spin_piv.name = "LeMans_" + str(h[0]) + "_SpinPivot"
+			steer_piv.add_child(spin_piv)
+			if not ghost_hologram:
+				_mount_blender_gt3_wheel(steer_piv, spin_piv, caliper_mat, bool(h[2]), float(h[3]), float(h[4]))
+			_attach_rim_blur_disc(spin_piv, wheel_blur_mat, float(h[3]) * 0.70, float(h[4]) * 0.78)
+			wheels_out.append(spin_piv)
+			if bool(h[5]):
+				front_pivots.append(steer_piv)
+
 	# 5b. Batch static non-wheel GLB body meshes by material (cuts ~100+ PlayerCar draw calls -> ~15!)
 	_merge_static_car_body(inst, root)
 
@@ -579,6 +607,20 @@ static func _apply_car_materials(mi: MeshInstance3D, lname: String, idx: int, pa
 			elif mname == "fanali":
 				mi.set_surface_override_material(s, head_mat)
 			elif mname == "luci":
+				mi.set_surface_override_material(s, tail_mat)
+
+	elif idx == 3:
+		# LE MANS HYPERCAR (v24.0.0 Blender 5.3)
+		for s in range(surf_count):
+			var sm: Material = mi.mesh.surface_get_material(s)
+			var mname: String = sm.resource_name.to_lower() if sm else ""
+			if "hyper_paint" in mname:
+				mi.set_surface_override_material(s, paint_mat)
+			elif "hyper_glass" in mname:
+				mi.set_surface_override_material(s, glass_mat)
+			elif "hyper_headlight" in mname:
+				mi.set_surface_override_material(s, head_mat)
+			elif "hyper_taillight" in mname:
 				mi.set_surface_override_material(s, tail_mat)
 
 static func _compute_true_aabb(root_n: Node3D) -> AABB:

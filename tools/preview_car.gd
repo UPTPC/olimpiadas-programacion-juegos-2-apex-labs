@@ -51,31 +51,34 @@ func _init() -> void:
 	fl.mesh = pm
 	root_n.add_child(fl)
 
-	# Spawn our real upgraded supercar (Style 0 APEX GT3 in Rosso Corsa!) via RealCarFactory!
+	# Spawn our NEW Style 3 Le Mans Hypercar (Blender 5.3) + Giant FIA Broadcast LED Jumbotron!
 	var factory := load("res://real_car_factory.gd") as GDScript
 	var car_holder := Node3D.new()
 	root_n.add_child(car_holder)
-	factory.call("build_real_supercar", car_holder, Color(0.84, 0.06, 0.08), 0, Color(0.95, 0.72, 0.10), true, false)
+	factory.call("build_real_supercar", car_holder, Color(0.86, 0.06, 0.09), 3, Color(0.95, 0.72, 0.10), true, false)
 
-	# Spawn v23.0.0 ULTRA Enclosed Glass Skybridge + Illuminated Glass Bus Shelter + Supercar on 2K Asphalt!
-	if ResourceLoader.exists("res://assets_pro/blender_kit/kit_glass_skybridge_aaa.glb"):
-		var sb := (load("res://assets_pro/blender_kit/kit_glass_skybridge_aaa.glb") as PackedScene).instantiate() as Node3D
-		sb.position = Vector3(0.0, 0.0, -18.0)
-		root_n.add_child(sb)
-	if ResourceLoader.exists("res://assets_pro/blender_kit/kit_bus_shelter_aaa.glb"):
-		var bs := (load("res://assets_pro/blender_kit/kit_bus_shelter_aaa.glb") as PackedScene).instantiate() as Node3D
-		bs.position = Vector3(7.2, 0.0, -4.5)
-		bs.rotation_degrees.y = -90.0
-		root_n.add_child(bs)
+	if ResourceLoader.exists("res://assets_pro/blender_kit/kit_fia_jumbotron_aaa.glb"):
+		var jb := (load("res://assets_pro/blender_kit/kit_fia_jumbotron_aaa.glb") as PackedScene).instantiate() as Node3D
+		jb.position = Vector3(-4.0, 0.0, -16.0)
+		jb.rotation_degrees.y = 18.0
+		root_n.add_child(jb)
 
 	var cam := Camera3D.new()
-	cam.fov = 52.0
+	cam.fov = 46.0
 	root_n.add_child(cam)
 	cam.make_current()
-	cam.look_at_from_position(Vector3(-4.5, 2.8, 10.5), Vector3(1.5, 3.6, -12.0), Vector3.UP)
+	# Shot 1: Front-3/4 close-up of the new 4th Chassis Le Mans Hypercar!
+	cam.look_at_from_position(Vector3(3.4, 1.35, -4.1), Vector3(0.0, 0.58, -0.2), Vector3.UP)
 	await process_frame
 	await process_frame
 	await process_frame
-	get_root().get_texture().get_image().save_png("C:/Users/ovied/.gemini/antigravity/brain/d437d2ca-a229-416e-85dd-895458bcf479/scratch/v23_skybridge_shelter_ultra.png")
-	print("SAVED_V23_SHOWCASE")
+	get_root().get_texture().get_image().save_png("C:/Users/ovied/.gemini/antigravity/brain/d437d2ca-a229-416e-85dd-895458bcf479/scratch/v24_lemans_hypercar.png")
+
+	# Shot 2: Rear-3/4 chase shot showing Le Mans Hypercar + Giant Glowing FIA Broadcast LED Jumbotron!
+	cam.fov = 52.0
+	cam.look_at_from_position(Vector3(5.5, 3.2, 8.5), Vector3(-2.5, 5.2, -14.0), Vector3.UP)
+	await process_frame
+	await process_frame
+	get_root().get_texture().get_image().save_png("C:/Users/ovied/.gemini/antigravity/brain/d437d2ca-a229-416e-85dd-895458bcf479/scratch/v24_fia_jumbotron.png")
+	print("SAVED_V24_PREVIEWS")
 	quit(0)
