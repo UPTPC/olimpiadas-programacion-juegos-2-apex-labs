@@ -13,7 +13,6 @@ const CAR_GLB_PATHS: Array[String] = [
 	"res://assets_pro/supercar_real.glb",
 	"res://assets_pro/valkyrie_v12.glb",
 	"res://assets_pro/stradale_rs.glb",
-	"res://assets_pro/blender_cars/hypercar_lemans_v24.glb",
 ]
 
 # Stradale RS flat-hierarchy wheel mesh groupings (normalized with "_" because Godot 4 converts "." -> "_" on GLB import!)
@@ -61,7 +60,7 @@ static func prewarm_all_models() -> void:
 		_cached_gt3_caliper = load("res://assets_pro/blender_cars/car_gt3_caliper.glb") as PackedScene
 
 static func _get_scene(style_idx: int) -> PackedScene:
-	var idx: int = clampi(style_idx, 0, CAR_GLB_PATHS.size() - 1)
+	var idx: int = absi(style_idx) % CAR_GLB_PATHS.size()
 	if not _cached_scenes.has(idx):
 		var path: String = CAR_GLB_PATHS[idx]
 		if ResourceLoader.exists(path):
@@ -71,7 +70,7 @@ static func _get_scene(style_idx: int) -> PackedScene:
 	return _cached_scenes.get(idx, null) as PackedScene
 
 static func build_real_supercar(parent: Node3D, paint_col: Color, style_idx: int = 0, caliper_col: Color = Color(0.84, 0.10, 0.10), is_player: bool = false, ghost_hologram: bool = false) -> Dictionary:
-	var idx: int = clampi(style_idx, 0, CAR_GLB_PATHS.size() - 1)
+	var idx: int = absi(style_idx) % CAR_GLB_PATHS.size()
 	var scene: PackedScene = _get_scene(idx)
 	if scene == null:
 		return {}
@@ -120,12 +119,8 @@ static func build_real_supercar(parent: Node3D, paint_col: Color, style_idx: int
 		var cz: float = (aabb.position.z + aabb.size.z * 0.5) * sc * 1.02
 		var min_y: float = aabb.position.y * sc * 0.94
 		inst.position = Vector3(-cx, -min_y + 0.008, -cz)
-		# Style 0 (APEX GT3) faces +Z -> 180 deg; Styles 1 (Valkyrie) & 2 (Stradale) face -X -> -90 deg; Style 3 (Le Mans Hypercar) already faces -Z!
-		if idx == 3:
-			inst.scale = Vector3(1.0, 1.0, 1.0)
-			inst.position = Vector3(0.0, 0.0, 0.0)
-			pivot.rotation_degrees.y = 0.0
-		elif idx == 0:
+		# Style 0 (APEX GT3) faces +Z -> 180 deg; Styles 1 (Valkyrie) & 2 (Stradale) face -X -> -90 deg!
+		if idx == 0:
 			pivot.rotation_degrees.y = 90.0 if aabb.size.x > aabb.size.z * 1.15 else 180.0
 		else:
 			pivot.rotation_degrees.y = -90.0

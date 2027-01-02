@@ -2719,10 +2719,13 @@ func _ensure_shared_bldg_mats() -> void:
 		_bldg_beacon_mesh_shared.material = bm_mat
 
 const CITY_GLB_PATHS: Array[String] = [
-	"res://assets_pro/blender_buildings/bldg_glass_tower_aaa.glb",
-	"res://assets_pro/blender_buildings/bldg_miami_condo_aaa.glb",
-	"res://assets_pro/blender_buildings/bldg_brooklyn_loft_aaa.glb",
-	"res://assets_pro/blender_buildings/bldg_cyber_hq_aaa.glb",
+	"res://assets_pro/city_glbs/modern-office-skyscraper.glb",
+	"res://assets_pro/city_glbs/new-york-city-building.glb",
+	"res://assets_pro/city_glbs/modern-office-building.glb",
+	"res://assets_pro/city_glbs/brick-apartment-building.glb",
+	"res://assets_pro/city_glbs/city-block-corner-building.glb",
+	"res://assets_pro/blender_kit/kit_city_hero_a.glb",
+	"res://assets_pro/blender_kit/kit_city_hero_b.glb",
 ]
 var _city_glb_scenes: Array[PackedScene] = []
 var _city_glb_aabbs: Array[AABB] = []
@@ -3817,15 +3820,15 @@ func _add_city_neon_sign(pos: Vector3, yaw: float, txt: String, col: Color, vert
 var _cached_modern_villa: PackedScene = null
 
 func _add_neighborhood_house(pos: Vector3, yaw: float, seed_i: int) -> void:
-	# v22.0.0 ULTRA: Villa Costera Contemporánea en Blender 5.3 (concreto PBR + celosías de cedro + cristal reflectante + Cycles AO, 1 objeto!)
-	if _cached_modern_villa == null and ResourceLoader.exists("res://assets_pro/blender_buildings/bldg_modern_villa_aaa.glb"):
-		_cached_modern_villa = load("res://assets_pro/blender_buildings/bldg_modern_villa_aaa.glb") as PackedScene
+	# v25.0.0 ULTRA: Edificios residenciales REALES modelados por artistas (city_glbs) en lugar de cajas de Python!
+	if _cached_modern_villa == null and ResourceLoader.exists("res://assets_pro/city_glbs/city-block-corner-building.glb"):
+		_cached_modern_villa = load("res://assets_pro/city_glbs/city-block-corner-building.glb") as PackedScene
 	if _cached_modern_villa != null:
 		var v_inst := _cached_modern_villa.instantiate() as Node3D
 		if v_inst:
-			v_inst.position = pos
+			v_inst.position = pos + Vector3(0.0, -0.35, 0.0)
 			v_inst.rotation.y = yaw + (PI if (absi(seed_i) % 2 == 1) else 0.0)
-			var sc: float = 0.88 + float(absi(seed_i) % 3) * 0.10
+			var sc: float = 0.85 + float(absi(seed_i) % 3) * 0.08
 			v_inst.scale = Vector3(sc, sc, sc)
 			_enable_kit_shadows(v_inst, true, 210.0 if (OS.has_feature("android") or OS.has_feature("web")) else 0.0)
 			add_child(v_inst)
@@ -4009,16 +4012,16 @@ func _add_utility_pole(pos: Vector3, road_fwd: Vector3) -> void:
 var _cached_brooklyn_loft: PackedScene = null
 
 func _add_brooklyn_brownstone(pos: Vector3, yaw: float, seed_i: int) -> void:
-	# v21.0.0 ULTRA: Edificio NYC Brick & Limestone Loft de Blender 5.3 con fachada fotográfica de ladrillo + tanque de agua + Cycles AO!
-	if _cached_brooklyn_loft == null and ResourceLoader.exists("res://assets_pro/blender_buildings/bldg_brooklyn_loft_aaa.glb"):
-		_cached_brooklyn_loft = load("res://assets_pro/blender_buildings/bldg_brooklyn_loft_aaa.glb") as PackedScene
+	# v25.0.0 ULTRA: Edificio de ladrillo REAL modelado por artistas (brick-apartment-building.glb)!
+	if _cached_brooklyn_loft == null and ResourceLoader.exists("res://assets_pro/city_glbs/brick-apartment-building.glb"):
+		_cached_brooklyn_loft = load("res://assets_pro/city_glbs/brick-apartment-building.glb") as PackedScene
 	if _cached_brooklyn_loft != null:
 		var inst := _cached_brooklyn_loft.instantiate() as Node3D
 		if inst:
 			inst.position = pos + Vector3(0.0, -0.35, 0.0)
 			inst.rotation.y = yaw
-			var sc: float = 0.68 + float(absi(seed_i) % 3) * 0.08
-			inst.scale = Vector3(sc, sc * (0.85 + float(absi(seed_i) % 2) * 0.18), sc)
+			var sc: float = 0.90 + float(absi(seed_i) % 3) * 0.08
+			inst.scale = Vector3(sc, sc, sc)
 			_enable_kit_shadows(inst, true, 210.0 if (OS.has_feature("android") or OS.has_feature("web")) else 0.0)
 			add_child(inst)
 			return
