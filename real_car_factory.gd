@@ -51,6 +51,13 @@ static func _get_soft_contact_shadow_tex() -> ImageTexture:
 static func prewarm_all_models() -> void:
 	for i in range(CAR_GLB_PATHS.size()):
 		_get_scene(i)
+	# v23.0.0: Precalentar kit aero, rines forjados y pinzas Brembo en RAM para cero pausas al iniciar carrera!
+	if _cached_aero_kit == null and ResourceLoader.exists("res://assets_pro/blender_cars/car_gt3_aero_kit.glb"):
+		_cached_aero_kit = load("res://assets_pro/blender_cars/car_gt3_aero_kit.glb") as PackedScene
+	if _cached_gt3_wheel == null and ResourceLoader.exists("res://assets_pro/blender_cars/car_gt3_wheel.glb"):
+		_cached_gt3_wheel = load("res://assets_pro/blender_cars/car_gt3_wheel.glb") as PackedScene
+	if _cached_gt3_caliper == null and ResourceLoader.exists("res://assets_pro/blender_cars/car_gt3_caliper.glb"):
+		_cached_gt3_caliper = load("res://assets_pro/blender_cars/car_gt3_caliper.glb") as PackedScene
 
 static func _get_scene(style_idx: int) -> PackedScene:
 	var idx: int = clampi(style_idx, 0, CAR_GLB_PATHS.size() - 1)

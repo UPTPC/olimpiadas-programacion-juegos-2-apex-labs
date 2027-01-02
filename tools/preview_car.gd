@@ -57,25 +57,25 @@ func _init() -> void:
 	root_n.add_child(car_holder)
 	factory.call("build_real_supercar", car_holder, Color(0.84, 0.06, 0.08), 0, Color(0.95, 0.72, 0.10), true, false)
 
-	# Spawn v22.0.0 ULTRA Modern Coastal Villa + MUTCD Cantilever Traffic Signal + Supercar on 2K Asphalt!
-	if ResourceLoader.exists("res://assets_pro/blender_buildings/bldg_modern_villa_aaa.glb"):
-		var v := (load("res://assets_pro/blender_buildings/bldg_modern_villa_aaa.glb") as PackedScene).instantiate() as Node3D
-		v.position = Vector3(-9.5, 0.0, -10.0)
-		root_n.add_child(v)
-	if ResourceLoader.exists("res://assets_pro/blender_kit/kit_traffic_signal_aaa.glb"):
-		var ts := (load("res://assets_pro/blender_kit/kit_traffic_signal_aaa.glb") as PackedScene).instantiate() as Node3D
-		ts.position = Vector3(6.5, 0.0, -8.0)
-		ts.rotation_degrees.y = -90.0
-		root_n.add_child(ts)
+	# Spawn v23.0.0 ULTRA Enclosed Glass Skybridge + Illuminated Glass Bus Shelter + Supercar on 2K Asphalt!
+	if ResourceLoader.exists("res://assets_pro/blender_kit/kit_glass_skybridge_aaa.glb"):
+		var sb := (load("res://assets_pro/blender_kit/kit_glass_skybridge_aaa.glb") as PackedScene).instantiate() as Node3D
+		sb.position = Vector3(0.0, 0.0, -18.0)
+		root_n.add_child(sb)
+	if ResourceLoader.exists("res://assets_pro/blender_kit/kit_bus_shelter_aaa.glb"):
+		var bs := (load("res://assets_pro/blender_kit/kit_bus_shelter_aaa.glb") as PackedScene).instantiate() as Node3D
+		bs.position = Vector3(7.2, 0.0, -4.5)
+		bs.rotation_degrees.y = -90.0
+		root_n.add_child(bs)
 
 	var cam := Camera3D.new()
 	cam.fov = 52.0
 	root_n.add_child(cam)
 	cam.make_current()
-	cam.look_at_from_position(Vector3(7.5, 3.6, 10.5), Vector3(-2.5, 2.8, -8.0), Vector3.UP)
+	cam.look_at_from_position(Vector3(-4.5, 2.8, 10.5), Vector3(1.5, 3.6, -12.0), Vector3.UP)
 	await process_frame
 	await process_frame
 	await process_frame
-	get_root().get_texture().get_image().save_png("C:/Users/ovied/.gemini/antigravity/brain/d437d2ca-a229-416e-85dd-895458bcf479/scratch/v22_villa_signal_ultra.png")
-	print("SAVED_V22_SHOWCASE")
+	get_root().get_texture().get_image().save_png("C:/Users/ovied/.gemini/antigravity/brain/d437d2ca-a229-416e-85dd-895458bcf479/scratch/v23_skybridge_shelter_ultra.png")
+	print("SAVED_V23_SHOWCASE")
 	quit(0)

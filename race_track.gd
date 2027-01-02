@@ -3273,7 +3273,21 @@ var _gs_red_shared: StandardMaterial3D = null
 var _gs_blue_shared: StandardMaterial3D = null
 var _gs_roof_shared: StandardMaterial3D = null
 
+var _cached_vip_grandstand: PackedScene = null
+var _cached_bus_shelter: PackedScene = null
+
 func _add_grandstand(pos: Vector3, yaw: float) -> void:
+	# v23.0.0 ULTRA: Grada VIP de Blender 5.3 con Cycles AO reemplazando las cajas procedurales antiguas!
+	if _cached_vip_grandstand == null and ResourceLoader.exists("res://assets_pro/blender_kit/kit_vip_grandstand.glb"):
+		_cached_vip_grandstand = load("res://assets_pro/blender_kit/kit_vip_grandstand.glb") as PackedScene
+	if _cached_vip_grandstand != null:
+		var gs_inst := _cached_vip_grandstand.instantiate() as Node3D
+		if gs_inst:
+			gs_inst.position = pos
+			gs_inst.rotation.y = yaw
+			_enable_kit_shadows(gs_inst, true, 240.0 if (OS.has_feature("android") or OS.has_feature("web")) else 0.0)
+			add_child(gs_inst)
+			return
 	var root := Node3D.new()
 	root.position = pos
 	root.rotation.y = yaw
@@ -4116,7 +4130,26 @@ func _add_street_dumpster(pos: Vector3, yaw: float) -> void:
 	_h_box(root, Vector3(1.85, 0.22, -0.22), Vector3(0.48, 0.44, 0.48), lid_mat)
 
 func _add_bus_shelter(pos: Vector3, yaw: float) -> void:
-	# Authentic NYC / Brooklyn Plass & Steel Transit Bus Shelter with Illuminated City Ad Box!
+	# v23.0.0 ULTRA: Parada de autobús acristalada con mupi luminoso en Blender 5.3 + Cycles AO (1 objeto = 60 FPS!)
+	if _cached_bus_shelter == null and ResourceLoader.exists("res://assets_pro/blender_kit/kit_bus_shelter_aaa.glb"):
+		_cached_bus_shelter = load("res://assets_pro/blender_kit/kit_bus_shelter_aaa.glb") as PackedScene
+	if _cached_bus_shelter != null:
+		var bs_inst := _cached_bus_shelter.instantiate() as Node3D
+		if bs_inst:
+			bs_inst.position = pos
+			bs_inst.rotation.y = yaw
+			var st: Array[Node] = [bs_inst]
+			while not st.is_empty():
+				var c: Node = st.pop_back()
+				if c is MeshInstance3D:
+					var mi := c as MeshInstance3D
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					mi.visibility_range_end = 175.0 if (OS.has_feature("android") or OS.has_feature("web")) else 270.0
+				for ch in c.get_children():
+					st.append(ch)
+			add_child(bs_inst)
+			return
+	# Fallback procedural
 	var root := Node3D.new()
 	root.position = pos
 	root.rotation.y = yaw
@@ -5881,6 +5914,21 @@ func _build_blender_aaa_kit_for_track() -> void:
 				inst.scale = Vector3(ROAD_WIDTH / 19.0, 1.0, 1.0)
 				_enable_kit_shadows(inst, true)
 				kit_root.add_child(inst)
+
+	# 1b. v23.0.0 ULTRA: Puente peatonal acristalado urbano (Skybridge) en pistas urbanas y GP (estilo Singapur/Tokio/Miami!)
+	var p_skyb: String = "res://assets_pro/blender_kit/kit_glass_skybridge_aaa.glb"
+	if is_urban_or_gp and ResourceLoader.exists(p_skyb):
+		var ps_sb := load(p_skyb) as PackedScene
+		if ps_sb:
+			var idx_sb: int = int(float(SAMPLES) * 0.62)
+			if not is_in_tunnel(_sample_dists[idx_sb]):
+				var d_sb: Dictionary = _sig_road_pose(idx_sb)
+				var inst_sb := ps_sb.instantiate() as Node3D
+				inst_sb.position = d_sb["p"] as Vector3
+				inst_sb.rotation.y = float(d_sb["yaw"])
+				inst_sb.scale = Vector3(clampf((ROAD_WIDTH + 8.0) / 27.0, 0.85, 1.32), 1.0, 1.0)
+				_enable_kit_shadows(inst_sb, true)
+				kit_root.add_child(inst_sb)
 
 	# 2. Dos Gradas VIP acristaladas con cerchas de acero (recta principal y sector final)
 	var p_gs: String = "res://assets_pro/blender_kit/kit_vip_grandstand.glb"

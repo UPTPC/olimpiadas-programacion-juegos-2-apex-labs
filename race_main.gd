@@ -2007,7 +2007,7 @@ func _apply_graphics_quality(q_idx: int) -> void:
 	elif _gfx_quality == 1:
 		# ULTRA CINEMATOGRÁFICO (GPU Dedicada: SSR Reflejos Espejo + SSAO + Sombras HD 4-Split!)
 		if vp:
-			vp.msaa_3d = Viewport.MSAA_DISABLED if is_web else Viewport.MSAA_4X
+			vp.msaa_3d = Viewport.MSAA_DISABLED if is_web else Viewport.MSAA_2X
 			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 			vp.use_taa = false
 			vp.use_debanding = not is_web
@@ -2015,12 +2015,12 @@ func _apply_graphics_quality(q_idx: int) -> void:
 			vp.scaling_3d_scale = 0.72 if is_web else 1.0
 		if _sun:
 			_sun.shadow_enabled = true
-			_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-			_sun.directional_shadow_max_distance = 140.0
+			_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			_sun.directional_shadow_max_distance = 125.0
 		if _env:
 			_env.glow_enabled = not is_web
 			_env.ssr_enabled = not is_web
-			_env.ssr_max_steps = 48
+			_env.ssr_max_steps = 24
 			_env.ssr_fade_in = 0.15
 			_env.ssr_fade_out = 2.0
 			_env.ssao_enabled = not is_web
