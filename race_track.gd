@@ -2370,8 +2370,29 @@ func _add_raised_sidewalks(_start_p: Vector3, _fwd: Vector3, _right: Vector3, _y
 	# Curved Concrete034 sidewalks & 0.26m curbs are built directly into the spline ribbon — no protruding straight box!
 	return
 
+var _cached_traffic_signal: PackedScene = null
+
 func _add_traffic_light(pos: Vector3, arm_dir: Vector3, road_fwd: Vector3, street_name: String = "OAKWOOD AVE") -> void:
-	# Hyper-Realistic American MUTCD Cantilever Traffic Signal Assembly:
+	# v22.0.0 ULTRA: Semáforo cantiléver americano MUTCD en Blender 5.3 con PBR metálico + Cycles AO (1 solo objeto = 60 FPS!)
+	if _cached_traffic_signal == null and ResourceLoader.exists("res://assets_pro/blender_kit/kit_traffic_signal_aaa.glb"):
+		_cached_traffic_signal = load("res://assets_pro/blender_kit/kit_traffic_signal_aaa.glb") as PackedScene
+	if _cached_traffic_signal != null:
+		var t_inst := _cached_traffic_signal.instantiate() as Node3D
+		if t_inst:
+			t_inst.position = pos
+			t_inst.rotation.y = atan2(arm_dir.x, arm_dir.z)
+			var st: Array[Node] = [t_inst]
+			while not st.is_empty():
+				var c: Node = st.pop_back()
+				if c is MeshInstance3D:
+					var mi := c as MeshInstance3D
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					mi.visibility_range_end = 190.0 if (OS.has_feature("android") or OS.has_feature("web")) else 290.0
+				for ch in c.get_children():
+					st.append(ch)
+			add_child(t_inst)
+			return
+	# Fallback procedural
 	# Palvanized steel mast + concrete base + dual signal heads with black/yellow retro-reflective
 	# backplates + individual sun-visor hoods over each LED lens + Pedestrian Crosswalk Box + Street Sign!
 	var pole_mat := StandardMaterial3D.new()
@@ -3779,9 +3800,22 @@ func _add_city_neon_sign(pos: Vector3, yaw: float, txt: String, col: Color, vert
 		lbl.font_size = 56; lbl.modulate = col; lbl.outline_size = 6
 		sn.add_child(lbl)
 
+var _cached_modern_villa: PackedScene = null
+
 func _add_neighborhood_house(pos: Vector3, yaw: float, seed_i: int) -> void:
-	# 5 Completely Distinct Hyper-Realistic American Suburban House Styles!
-	# (0=Colonial Clapboard, 1=California Ranch, 2=Craftsman Brick, 3=Modern US Villa, 4=Cape Cod Dormer)
+	# v22.0.0 ULTRA: Villa Costera Contemporánea en Blender 5.3 (concreto PBR + celosías de cedro + cristal reflectante + Cycles AO, 1 objeto!)
+	if _cached_modern_villa == null and ResourceLoader.exists("res://assets_pro/blender_buildings/bldg_modern_villa_aaa.glb"):
+		_cached_modern_villa = load("res://assets_pro/blender_buildings/bldg_modern_villa_aaa.glb") as PackedScene
+	if _cached_modern_villa != null:
+		var v_inst := _cached_modern_villa.instantiate() as Node3D
+		if v_inst:
+			v_inst.position = pos
+			v_inst.rotation.y = yaw + (PI if (absi(seed_i) % 2 == 1) else 0.0)
+			var sc: float = 0.88 + float(absi(seed_i) % 3) * 0.10
+			v_inst.scale = Vector3(sc, sc, sc)
+			_enable_kit_shadows(v_inst, true, 210.0 if (OS.has_feature("android") or OS.has_feature("web")) else 0.0)
+			add_child(v_inst)
+			return
 	var root := Node3D.new()
 	root.position = pos
 	root.rotation.y = yaw

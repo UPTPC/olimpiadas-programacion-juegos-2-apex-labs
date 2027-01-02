@@ -57,27 +57,25 @@ func _init() -> void:
 	root_n.add_child(car_holder)
 	factory.call("build_real_supercar", car_holder, Color(0.84, 0.06, 0.08), 0, Color(0.95, 0.72, 0.10), true, false)
 
-	# Spawn all 4 v21.0.0 ULTRA Architectural Blender Skyscrapers along the 2K asphalt boulevard!
-	var bldgs := [
-		["res://assets_pro/blender_buildings/bldg_glass_tower_aaa.glb",   Vector3(-28.0, 0.0, -24.0)],
-		["res://assets_pro/blender_buildings/bldg_miami_condo_aaa.glb",   Vector3(-4.0,  0.0, -34.0)],
-		["res://assets_pro/blender_buildings/bldg_brooklyn_loft_aaa.glb", Vector3(20.0,  0.0, -30.0)],
-		["res://assets_pro/blender_buildings/bldg_cyber_hq_aaa.glb",      Vector3(42.0,  0.0, -24.0)],
-	]
-	for item in bldgs:
-		if ResourceLoader.exists(item[0]):
-			var bi := (load(item[0]) as PackedScene).instantiate() as Node3D
-			bi.position = item[1]
-			root_n.add_child(bi)
+	# Spawn v22.0.0 ULTRA Modern Coastal Villa + MUTCD Cantilever Traffic Signal + Supercar on 2K Asphalt!
+	if ResourceLoader.exists("res://assets_pro/blender_buildings/bldg_modern_villa_aaa.glb"):
+		var v := (load("res://assets_pro/blender_buildings/bldg_modern_villa_aaa.glb") as PackedScene).instantiate() as Node3D
+		v.position = Vector3(-9.5, 0.0, -10.0)
+		root_n.add_child(v)
+	if ResourceLoader.exists("res://assets_pro/blender_kit/kit_traffic_signal_aaa.glb"):
+		var ts := (load("res://assets_pro/blender_kit/kit_traffic_signal_aaa.glb") as PackedScene).instantiate() as Node3D
+		ts.position = Vector3(6.5, 0.0, -8.0)
+		ts.rotation_degrees.y = -90.0
+		root_n.add_child(ts)
 
 	var cam := Camera3D.new()
-	cam.fov = 56.0
+	cam.fov = 52.0
 	root_n.add_child(cam)
 	cam.make_current()
-	cam.look_at_from_position(Vector3(6.0, 12.0, 36.0), Vector3(6.0, 22.0, -24.0), Vector3.UP)
+	cam.look_at_from_position(Vector3(7.5, 3.6, 10.5), Vector3(-2.5, 2.8, -8.0), Vector3.UP)
 	await process_frame
 	await process_frame
 	await process_frame
-	get_root().get_texture().get_image().save_png("C:/Users/ovied/.gemini/antigravity/brain/d437d2ca-a229-416e-85dd-895458bcf479/scratch/v21_buildings_ultra.png")
-	print("SAVED_V21_BUILDINGS")
+	get_root().get_texture().get_image().save_png("C:/Users/ovied/.gemini/antigravity/brain/d437d2ca-a229-416e-85dd-895458bcf479/scratch/v22_villa_signal_ultra.png")
+	print("SAVED_V22_SHOWCASE")
 	quit(0)
